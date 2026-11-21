@@ -1,0 +1,786 @@
+package com.odinwinchester.windowshome
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.AlertDialog
+import android.app.role.RoleManager
+import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.SharedPreferences
+import android.graphics.Color
+import android.graphics.Rect
+import android.graphics.Typeface
+import android.net.Uri
+import android.location.Location
+import android.location.LocationManager
+import android.os.CancellationSignal
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.DragEvent
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowInsets
+import android.view.inputmethod.InputMethodManager
+import android.widget.BaseAdapter
+import android.widget.ListView
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import android.window.OnBackInvokedDispatcher
+import org.json.JSONArray
+import kotlin.math.roundToInt
+import java.util.concurrent.Executors
+
+class LauncherActivity : Activity() {
+    private lateinit var prefs: SharedPreferences
+    private lateinit var root: LinearLayout
+    private lateinit var body: FrameLayout
+    private lateinit var appList: ListView
+    private var appRows = emptyList<DrawerRow>()
+    private var appsQuery = ""
+    private val appReader = Executors.newSingleThreadExecutor()
+    private var appReadVersion = 0
+
+    private sealed interface DrawerRow {
+        data class Section(val letter: String) : DrawerRow
+        data class App(val entry: InstalledApp) : DrawerRow
+        data object Empty : DrawerRow
+    }
+    private lateinit var data: TileData
+    private lateinit var weather: Weather
+    private lateinit var drawer: AppDrawer
+    private lateinit var coordinator: TileCoordinator
+    private var apps = emptyList<InstalledApp>()
+    private var tiles = emptyList<Tile>()
+    private var photoSelection = emptyList<Uri>()
+    private var page = Page.HOME
+    private var editing = false
+    private var homeScroll = 0
+    private val motionTimes = mutableMapOf<String, Long>()
+    private var tileViews = emptyList<TileFace>()
+    private var photoForTile: String? = null
+    private var running = false
+    private var locationRequest: CancellationSignal? = null
+    private var lastCalendarMinute = -1L
+    private var pressedX = 0f
+    private var pressedY = 0f
+    private var back: android.window.OnBackInvokedCallback? = null
+    private val timeEvents = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            lastCalendarMinute = -1
+            refreshVisibleData()
+            coordinator.redraw()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        prefs = getSharedPreferences("limiar", MODE_PRIVATE)
+        val persisted = prefs.getString("tiles", null)
+        tiles = if (persisted == null) initialTiles() else runCatching { TileCodec.decode(persisted) }.getOrElse {
+            runCatching { TileCodec.decode(prefs.getString("tiles_previous", "[]") ?: "[]") }.getOrDefault(emptyList())
+        }
+        val selection = runCatching { JSONArray(prefs.getString("photos", "[]")) }.getOrDefault(JSONArray())
+        photoSelection = (0 until selection.length()).map { Uri.parse(selection.getString(it)) }
+        page = savedInstanceState?.getString("page")?.let(Page::valueOf) ?: Page.HOME
+        editing = savedInstanceState?.getBoolean("edit") ?: false
+        homeScroll = savedInstanceState?.getInt("scroll") ?: 0
+        appsQuery = savedInstanceState?.getString("query").orEmpty()
+        photoForTile = savedInstanceState?.getString("photoTile")
+        savedInstanceState?.getBundle("motion")?.let { bundle ->
+            for (key in bundle.keySet()) motionTimes[key] = bundle.getLong(key)
+        }
+        root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xff15191f.toInt())
+        }
+        root.setOnApplyWindowInsetsListener { view, insets ->
+            val bars = if (Build.VERSION.SDK_INT >= 30)
+                insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
+            else {
+                @Suppress("DEPRECATION")
+                android.graphics.Insets.of(insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
+                    insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
+            }
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+        if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
+        setContentView(root)
+        data = TileData(applicationContext) { if (running) coordinator.redraw() }
+        weather = Weather(prefs) { if (running) coordinator.redraw() }
+        coordinator = TileCoordinator(::minute)
+        drawer = AppDrawer(this) { if (running) refreshApps() }
+        if (Build.VERSION.SDK_INT >= 33) {
+            val callback = android.window.OnBackInvokedCallback { goBack() }
+            back = callback
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
+        }
+        render()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        drawer.start()
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_DATE_CHANGED)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+        }
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(timeEvents, filter, RECEIVER_NOT_EXPORTED)
+        else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(timeEvents, filter)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        running = true
+        releaseUnusedImageAccess()
+        NoticeFeed.changed = { runOnUiThread { if (running) coordinator.redraw() } }
+        refreshApps()
+        refreshVisibleData()
+        coordinator.setActive(true)
+        coordinator.redraw()
+    }
+
+    override fun onPause() {
+        running = false
+        locationRequest?.cancel()
+        locationRequest = null
+        NoticeFeed.changed = null
+        coordinator.setActive(false)
+        data.stop()
+        super.onPause()
+    }
+
+    override fun onStop() {
+        unregisterReceiver(timeEvents)
+        drawer.stop()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        if (Build.VERSION.SDK_INT >= 33) back?.let(onBackInvokedDispatcher::unregisterOnBackInvokedCallback)
+        appReadVersion++
+        appReader.shutdownNow()
+        data.close()
+        weather.close()
+        super.onDestroy()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("page", page.name)
+        outState.putBoolean("edit", editing)
+        outState.putInt("scroll", homeScroll)
+        outState.putString("query", appsQuery)
+        outState.putString("photoTile", photoForTile)
+        rememberMotion()
+        outState.putBundle("motion", Bundle().apply { motionTimes.forEach { (key, value) -> putLong(key, value) } })
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val wasEditing = editing
+        editing = false
+        if (page == Page.HOME && wasEditing) render() else navigate(Page.HOME)
+    }
+
+    // API 33+ is handled by the registered OnBackInvokedCallback.
+    @SuppressLint("GestureBackNavigation")
+    @Deprecated("Used on Android versions before predictive back")
+    override fun onBackPressed() = goBack()
+
+    private fun goBack() {
+        if (editing) {
+            editing = false
+            render()
+        } else navigate(Page.HOME)
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                pressedX = event.x
+                pressedY = event.y
+            }
+            MotionEvent.ACTION_UP -> {
+                val next = Navigation.swipe(page, event.x - pressedX, event.y - pressedY, dp(46).toFloat())
+                if (!editing && pressedX > dp(20) && pressedX < root.width - dp(20) && next != page) {
+                    val cancel = MotionEvent.obtain(event)
+                    cancel.action = MotionEvent.ACTION_CANCEL
+                    super.dispatchTouchEvent(cancel)
+                    cancel.recycle()
+                    navigate(next)
+                    return true
+                }
+            }
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
+    private fun initialTiles() = listOf(Kind.CLOCK, Kind.CALENDAR, Kind.PEOPLE, Kind.PHOTOS,
+        Kind.WEATHER, Kind.NOTIFICATIONS).fold(emptyList<Tile>()) { grid, kind ->
+        TileGrid.place(grid, Tile(kind = kind, size = if (kind == Kind.PHOTOS) Size.WIDE else Size.MEDIUM))
+    }
+
+    private fun refreshApps() {
+        val version = ++appReadVersion
+        appReader.execute {
+            val result = runCatching(drawer::read).getOrNull() ?: return@execute
+            runOnUiThread {
+                if (version != appReadVersion || !running) return@runOnUiThread
+                apps = result
+                if (page == Page.APPS && ::appList.isInitialized) fillApps(appsQuery) else render()
+            }
+        }
+    }
+
+    private fun refreshVisibleData() {
+        data.refresh(tiles.mapTo(mutableSetOf(), Tile::kind), photoSelection)
+        if (tiles.any { it.kind == Kind.WEATHER }) weather.refresh()
+    }
+
+    private fun minute() {
+        val current = System.currentTimeMillis() / 60_000
+        val expired = data.appointments.firstOrNull()?.let { !it.allDay &&
+            !TileTime.isUpcoming(it.end, java.time.Instant.now()) } == true
+        if (lastCalendarMinute < 0 || expired || current - lastCalendarMinute >= 15 ||
+            java.time.Instant.ofEpochMilli(lastCalendarMinute * 60_000)
+                .atZone(java.time.ZoneId.systemDefault()).toLocalDate() != java.time.LocalDate.now()) {
+            lastCalendarMinute = current
+            refreshVisibleData()
+        } else if (tiles.any { it.kind == Kind.WEATHER }) weather.refresh()
+        coordinator.redraw()
+    }
+
+    private fun update(next: List<Tile>) {
+        if (next == tiles) return
+        if (!prefs.edit().putString("tiles_previous", TileCodec.encode(tiles))
+                .putString("tiles", TileCodec.encode(next)).commit()) {
+            toast("Falha ao salvar os blocos")
+            return
+        }
+        val changedKinds = tiles.map(Tile::kind).toSet() != next.map(Tile::kind).toSet()
+        tiles = next
+        if (changedKinds && running) refreshVisibleData()
+        releaseUnusedImageAccess()
+        render()
+    }
+
+    private fun navigate(next: Page) {
+        if (page == next) return
+        (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(root.windowToken, 0)
+        editing = false
+        page = next
+        render()
+    }
+
+    private fun rememberMotion() {
+        tileViews.forEach { motionTimes[it.tile.id] = it.motionTime() }
+        motionTimes.keys.retainAll(tiles.mapTo(mutableSetOf(), Tile::id))
+    }
+
+    private fun render() {
+        coordinator.setVisible(emptySet())
+        rememberMotion()
+        tileViews = emptyList()
+        root.removeAllViews()
+        val toolbar = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(4), dp(10), dp(4))
+        }
+        val heading = label(if (page == Page.HOME) "Início" else "Aplicativos", 29f)
+        heading.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        toolbar.addView(heading, LinearLayout.LayoutParams(0, dp(54), 1f))
+        toolbar.addView(button(if (page == Page.HOME) "A–Z" else "Início") {
+            navigate(if (page == Page.HOME) Page.APPS else Page.HOME)
+        })
+        toolbar.addView(button(if (editing) "Concluir" else "Opções") {
+            if (editing) {
+                editing = false
+                render()
+            } else options()
+        })
+        root.addView(toolbar)
+        body = FrameLayout(this)
+        root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
+        if (page == Page.HOME) renderGrid() else renderApps()
+    }
+
+    private fun renderGrid() {
+        val container = FrameLayout(this)
+        val scroll = ScrollView(this).apply { isFillViewport = true }
+        body.addView(scroll)
+        scroll.addView(container, FrameLayout.LayoutParams(-1, -2))
+        container.post {
+            if (!container.isAttachedToWindow) return@post
+            val inset = dp(12)
+            val stride = (container.width - inset * 2).coerceAtLeast(6) / TileGrid.columns
+            val gap = dp(5)
+            val faces = mutableListOf<TileFace>()
+            val installed = apps.associateBy(InstalledApp::key)
+            val bottom = tiles.maxOfOrNull { it.cell.row + it.size.height } ?: 1
+            container.minimumHeight = maxOf(scroll.height, bottom * stride + dp(85))
+            for (t in tiles) {
+                val app = installed[t.app]
+                val face = TileFace(this, t, data, weather, { photoSelection },
+                    app?.icon?.constantState?.newDrawable()?.mutate(), app?.component?.packageName,
+                    app?.key?.substringBefore("|")?.toLongOrNull(), editing, motionTimes[t.id] ?: 0L)
+                val params = FrameLayout.LayoutParams(t.size.width * stride - gap, t.size.height * stride - gap)
+                params.leftMargin = inset + t.cell.column * stride
+                params.topMargin = t.cell.row * stride
+                face.setOnClickListener { if (editing) editTile(t) else activate(t) }
+                face.setOnLongClickListener {
+                    if (!editing) {
+                        editing = true
+                        // Keep this View attached until drop so the system has a valid shadow source.
+                    }
+                    val started = it.startDragAndDrop(ClipData.newPlainText("tile", t.id),
+                        View.DragShadowBuilder(it), t.id, 0)
+                    if (!started) editTile(t)
+                    true
+                }
+                container.addView(face, params)
+                faces.add(face)
+            }
+            tileViews = faces
+            val add = button("Adicionar blocos") { addOptions() }
+            container.addView(add, FrameLayout.LayoutParams(-2, -2).apply {
+                topMargin = bottom * stride + dp(8)
+                leftMargin = inset
+            })
+            fun visible() {
+                val viewport = Rect()
+                if (!scroll.getGlobalVisibleRect(viewport)) {
+                    coordinator.setVisible(emptySet())
+                    return
+                }
+                coordinator.setVisible(faces.filterTo(linkedSetOf()) {
+                    val r = Rect()
+                    it.getGlobalVisibleRect(r) && Rect.intersects(viewport, r)
+                })
+            }
+            scroll.setOnScrollChangeListener { _, _, y, _, _ -> homeScroll = y; visible() }
+            container.setOnDragListener { _, event ->
+                when (event.action) {
+                    DragEvent.ACTION_DRAG_STARTED -> event.localState is String
+                    DragEvent.ACTION_DRAG_LOCATION -> {
+                        val y = event.y - scroll.scrollY
+                        if (y < dp(42)) scroll.scrollBy(0, -dp(13))
+                        if (y > scroll.height - dp(42)) scroll.scrollBy(0, dp(13))
+                        true
+                    }
+                    DragEvent.ACTION_DROP -> {
+                        val t = tiles.firstOrNull { it.id == event.localState } ?: return@setOnDragListener false
+                        val column = ((event.x - inset) / stride).toInt().coerceIn(0, TileGrid.columns - 1)
+                        val row = (event.y / stride).toInt().coerceAtLeast(0)
+                        val target = tiles.firstOrNull { other ->
+                            other.id != t.id && column in other.cell.column until other.cell.column + other.size.width &&
+                                row in other.cell.row until other.cell.row + other.size.height
+                        }
+                        val sameCell = column in t.cell.column until t.cell.column + t.size.width &&
+                            row in t.cell.row until t.cell.row + t.size.height
+                        if (sameCell) container.post { editTile(t) }
+                        else {
+                            val group = target?.let { TileGrid.group(tiles, t, it) } ?: tiles
+                            val next = if (group != tiles) group else TileGrid.place(tiles, t, Cell(column, row))
+                            container.post { update(next) }
+                        }
+                        true
+                    }
+                    DragEvent.ACTION_DRAG_ENDED -> { container.post { if (container.isAttachedToWindow) render() }; true }
+                    else -> true
+                }
+            }
+            scroll.post { if (container.isAttachedToWindow) { scroll.scrollTo(0, homeScroll); visible() } }
+        }
+    }
+
+    private fun renderApps() {
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), 0, dp(12), 0)
+        }
+        body.addView(column)
+        val tools = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val field = EditText(this).apply { hint = "Pesquisar"; isSingleLine = true; setText(appsQuery) }
+        tools.addView(field, LinearLayout.LayoutParams(0, -2, 1f))
+        tools.addView(button("Letra") { jumpToLetter() })
+        column.addView(tools)
+        appList = ListView(this).apply {
+            divider = null
+            isVerticalScrollBarEnabled = false
+        }
+        column.addView(appList, LinearLayout.LayoutParams(-1, 0, 1f))
+        field.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                appsQuery = s?.toString().orEmpty()
+                fillApps(appsQuery)
+            }
+            override fun afterTextChanged(s: Editable?) = Unit
+        })
+        column.isFocusableInTouchMode = true
+        column.requestFocus()
+        appList.adapter = AppRowsAdapter()
+        fillApps(appsQuery)
+    }
+
+    private fun fillApps(query: String) {
+        val results = AppSearch.filter(apps, query, InstalledApp::label)
+        appRows = if (results.isEmpty()) listOf(DrawerRow.Empty) else buildList {
+            for ((section, entries) in results.groupBy { AppSearch.section(it.label) }) {
+                add(DrawerRow.Section(section))
+                entries.forEach { add(DrawerRow.App(it)) }
+            }
+        }
+        (appList.adapter as BaseAdapter).notifyDataSetChanged()
+    }
+
+    private inner class AppRowsAdapter : BaseAdapter() {
+        override fun getCount() = appRows.size
+        override fun getItem(position: Int) = appRows[position]
+        override fun getItemId(position: Int) = position.toLong()
+        override fun getViewTypeCount() = 3
+        override fun getItemViewType(position: Int) = when (appRows[position]) {
+            is DrawerRow.Section -> 0
+            is DrawerRow.App -> 1
+            DrawerRow.Empty -> 2
+        }
+
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
+            when (val row = getItem(position)) {
+                is DrawerRow.Section -> ((convertView as? TextView) ?: label("", 20f).apply {
+                    setTextColor(0xff75e1cb.toInt())
+                    setPadding(dp(12), dp(12), 0, dp(6))
+                    setOnClickListener { jumpToLetter() }
+                }).apply { text = row.letter }
+                DrawerRow.Empty -> convertView ?: label("Nenhum aplicativo encontrado", 17f)
+                is DrawerRow.App -> {
+                    val app = row.entry
+                    val line = (convertView as? LinearLayout) ?: LinearLayout(this@LauncherActivity).apply {
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(dp(10), 0, 0, 0)
+                        addView(ImageView(this@LauncherActivity), LinearLayout.LayoutParams(dp(30), dp(30)))
+                        addView(label("", 17f).apply { setPadding(dp(12), 0, 0, 0) },
+                            LinearLayout.LayoutParams(0, dp(50), 1f))
+                        addView(button("+") {})
+                    }
+                    (line.getChildAt(0) as ImageView).setImageDrawable(app.icon)
+                    (line.getChildAt(1) as TextView).text = app.label
+                    line.getChildAt(2).apply {
+                        contentDescription = "Fixar ${app.label}"
+                        setOnClickListener { pin(app) }
+                    }
+                    line.setOnClickListener { if (!drawer.open(app)) toast("Aplicativo indisponível") }
+                    line.setOnLongClickListener { pin(app); true }
+                    line
+                }
+            }
+    }
+
+    private fun jumpToLetter() {
+        val positions = appRows.mapIndexedNotNull { i, row -> (row as? DrawerRow.Section)?.let { i to it.letter } }
+        if (positions.isEmpty()) return
+        AlertDialog.Builder(this).setTitle("Ir para").setItems(positions.map { it.second }.toTypedArray()) { _, i ->
+            appList.setSelection(positions[i].first)
+        }.show()
+    }
+
+    private fun pin(app: InstalledApp) {
+        if (tiles.any { it.app == app.key || it.children.any { member -> member.key == app.key } }) {
+            toast("Já está fixado")
+            return
+        }
+        update(TileGrid.place(tiles, Tile(kind = Kind.APP, title = app.label, app = app.key)))
+        toast("Fixado em Início")
+    }
+
+    private fun options() {
+        choose("Opções", listOf("Editar blocos", "Adicionar blocos", "Usar como tela inicial", "Sobre e privacidade")) {
+            when (it) {
+                0 -> { if (page != Page.HOME) navigate(Page.HOME); editing = true; render() }
+                1 -> addOptions()
+                2 -> {
+                    val manager = getSystemService(RoleManager::class.java)
+                    if (manager?.isRoleHeld(RoleManager.ROLE_HOME) == true) toast("Limiar já é a tela inicial")
+                    else if (manager?.isRoleAvailable(RoleManager.ROLE_HOME) == true) {
+                        @Suppress("DEPRECATION")
+                        startActivityForResult(manager.createRequestRoleIntent(RoleManager.ROLE_HOME), 200)
+                    } else startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
+                }
+                3 -> AlertDialog.Builder(this).setTitle("Limiar")
+                    .setMessage("Fotos, contatos, agenda e notificações são tratados no aparelho. O bloco Clima envia somente coordenadas escolhidas ou aproximadas ao Open-Meteo. Dados meteorológicos: Open-Meteo.com.")
+                    .setNeutralButton("Open-Meteo") { _, _ ->
+                        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://open-meteo.com/"))) }
+                    }.setPositiveButton("Fechar", null).show()
+            }
+        }
+    }
+
+    private fun addOptions() {
+        val kinds = Kind.entries.filter { it != Kind.APP && it != Kind.FOLDER }
+        choose("Adicionar bloco", listOf("Aplicativo") + kinds.map(Kind::title)) {
+            if (it == 0) navigate(Page.APPS) else update(TileGrid.place(tiles, Tile(kind = kinds[it - 1])))
+        }
+    }
+
+    private fun editTile(tile: Tile) {
+        val actions = mutableListOf<Pair<String, () -> Unit>>(
+            "Redimensionar" to { choose("Tamanho", Size.entries.map(Size::label)) {
+                update(TileGrid.place(tiles, tile.copy(size = Size.entries[it]), tile.cell))
+            } },
+            "Mover por coordenadas" to { moveTile(tile) },
+            "Alterar cor" to { choose("Cor", listOf("Padrão", "Verde", "Índigo", "Terracota", "Grafite")) {
+                val palette = listOf(null, 0xff27665a.toInt(), 0xff4d527f.toInt(), 0xff854e3f.toInt(), 0xff3e4959.toInt())
+                replace(tile.copy(color = palette[it]))
+            } },
+            "Escolher imagem" to { pickPhotos(tile.id) },
+            "Remover imagem" to { replace(tile.copy(image = null)) },
+            "Renomear" to { input("Nome do bloco", tile.title) { replace(tile.copy(title = it.take(60))) } },
+            "Remover da tela inicial" to { update(tiles.filterNot { it.id == tile.id }) }
+        )
+        if (tile.kind == Kind.FOLDER) actions.add(0, "Editar pasta" to { folder(tile, true) })
+        if (tile.kind == Kind.APP || tile.kind == Kind.FOLDER) actions.add(0, "Agrupar" to { groupTile(tile) })
+        if (tile.kind in Kind.PEOPLE..Kind.WEATHER) actions.add(0, "Configurar bloco" to { activate(tile) })
+        choose(tile.title, actions.map { it.first }) { actions[it].second() }
+    }
+
+    private fun groupTile(tile: Tile) {
+        val candidates = tiles.filter {
+            it.id != tile.id && (it.kind == Kind.APP || (tile.kind == Kind.APP && it.kind == Kind.FOLDER))
+        }
+        if (candidates.isEmpty()) { toast("Fixe outro aplicativo para agrupar"); return }
+        choose("Agrupar com", candidates.map(Tile::title)) { index ->
+            val other = candidates[index]
+            if (tile.kind == Kind.FOLDER) update(TileGrid.group(tiles, other, tile))
+            else update(TileGrid.group(tiles, tile, other))
+        }
+    }
+
+    private fun replace(tile: Tile) = update(tiles.map { if (it.id == tile.id) tile else it })
+
+    private fun moveTile(tile: Tile) {
+        input("Coluna (1–6), linha", "${tile.cell.column + 1}, ${tile.cell.row + 1}") { value ->
+            val p = value.split(",").map { it.trim().toIntOrNull() }
+            if (p.size != 2 || p.any { it == null }) { toast("Informe coluna e linha"); return@input }
+            val x = p[0]!!
+            val y = p[1]!!
+            if (x !in 1..6 || y !in 1..10000) { toast("Coordenadas inválidas"); return@input }
+            update(TileGrid.place(tiles, tile, Cell(x - 1, y - 1)))
+        }
+    }
+
+    private fun folder(tile: Tile, edit: Boolean) {
+        choose(tile.title, tile.children.map(FolderApp::label) + if (edit) emptyList() else listOf("Editar pasta")) { i ->
+            if (i == tile.children.size) folder(tile, true)
+            else {
+                val member = tile.children[i]
+                if (edit) AlertDialog.Builder(this).setTitle(member.label)
+                    .setMessage("Mover este aplicativo para fora da pasta?")
+                    .setPositiveButton("Mover") { _, _ -> update(TileGrid.removeFromFolder(tiles, tile, member.key)) }
+                    .setNegativeButton("Cancelar", null).show()
+                else openApp(member.key)
+            }
+        }
+    }
+
+    private fun activate(tile: Tile) {
+        when (tile.kind) {
+            Kind.APP -> openApp(tile.app)
+            Kind.FOLDER -> folder(tile, false)
+            Kind.PHOTOS -> choose("Fotos", listOf("Escolher fotos", "Limpar seleção")) {
+                if (it == 0) pickPhotos(null) else setPhotos(emptyList())
+            }
+            Kind.PEOPLE -> permission(Manifest.permission.READ_CONTACTS, 31, "Contatos")
+            Kind.CALENDAR -> permission(Manifest.permission.READ_CALENDAR, 32, "Calendário")
+            Kind.NOTIFICATIONS -> AlertDialog.Builder(this).setTitle("Acesso a notificações")
+                .setMessage("O bloco mostra contagens e apenas títulos públicos. O acesso pode ser revogado nas configurações.")
+                .setPositiveButton("Abrir configurações") { _, _ -> startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+                .setNegativeButton("Cancelar", null).show()
+            Kind.WEATHER -> placeDialog()
+            Kind.CLOCK -> {
+                val intent = Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS)
+                runCatching { startActivity(intent) }.onFailure { toast("Relógio do sistema indisponível") }
+            }
+        }
+    }
+
+    private fun permission(name: String, request: Int, title: String) {
+        val already = data.allowed(name)
+        AlertDialog.Builder(this).setTitle(title)
+            .setMessage(if (already) "Acesso autorizado. Gerencie a permissão nas configurações do Android."
+                else "O acesso será usado somente para exibir este conteúdo na tela inicial.")
+            .setPositiveButton(if (already) "Configurações" else "Autorizar") { _, _ ->
+                if (already) startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                else requestPermissions(arrayOf(name), request)
+            }.setNegativeButton("Cancelar", null).show()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 33 && data.allowed(Manifest.permission.ACCESS_COARSE_LOCATION)) useLocation()
+        refreshVisibleData()
+        coordinator.redraw()
+    }
+
+    private fun openApp(key: String?) {
+        val app = apps.firstOrNull { it.key == key }
+        if (app == null || !drawer.open(app)) toast("Aplicativo indisponível neste perfil")
+    }
+
+    private fun pickPhotos(tileId: String?) {
+        photoForTile = tileId
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("image/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, tileId == null)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        @Suppress("DEPRECATION")
+        startActivityForResult(intent, 40)
+    }
+
+    @Deprecated("Framework result callback for the system document picker")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, result: Intent?) {
+        super.onActivityResult(requestCode, resultCode, result)
+        if (requestCode != 40 || resultCode != RESULT_OK || result == null) return
+        val limit = if (photoForTile == null) 9 else 1
+        val picked = result.clipData?.let { clips -> (0 until minOf(clips.itemCount, limit)).map { clips.getItemAt(it).uri } }
+            ?: listOfNotNull(result.data)
+        val verified = picked.distinct().filter {
+            runCatching {
+                contentResolver.takePersistableUriPermission(it, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }.isSuccess
+        }
+        if (verified.isEmpty()) { toast("As imagens selecionadas não estão disponíveis"); return }
+        val custom = tiles.firstOrNull { it.id == photoForTile }
+        if (custom != null) replace(custom.copy(image = verified.first().toString())) else {
+            if (photoForTile == null) {
+                setPhotos(verified)
+            }
+        }
+        photoForTile = null
+    }
+
+    private fun setPhotos(selection: List<Uri>) {
+        photoSelection = selection
+        prefs.edit().putString("photos", JSONArray(selection.map(Uri::toString)).toString()).apply()
+        releaseUnusedImageAccess()
+        if (running) refreshVisibleData()
+        coordinator.redraw()
+    }
+
+    private fun releaseUnusedImageAccess() {
+        val used = photoSelection.mapTo(mutableSetOf(), Uri::toString)
+        tiles.mapNotNullTo(used, Tile::image)
+        for (permission in contentResolver.persistedUriPermissions) {
+            if (permission.uri.toString() !in used && permission.isReadPermission) {
+                runCatching {
+                    contentResolver.releasePersistableUriPermission(permission.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+            }
+        }
+    }
+
+    private fun placeDialog() {
+        val places = listOf(WeatherPlace("São Paulo", -23.55, -46.63), WeatherPlace("Rio de Janeiro", -22.91, -43.17),
+            WeatherPlace("Brasília", -15.79, -47.88), WeatherPlace("Lisboa", 38.72, -9.14))
+        choose("Clima · Open-Meteo", places.map(WeatherPlace::label) +
+            listOf("Inserir coordenadas", "Usar localização aproximada")) {
+            if (it < places.size) weather.select(places[it])
+            else if (it == places.size + 1) showLocationPrompt()
+            else input("Latitude, longitude", weather.place?.key().orEmpty()) { raw ->
+                val coords = raw.split(",").map { v -> v.trim().toDoubleOrNull() }
+                if (coords.size == 2 && coords[0] != null && coords[1] != null &&
+                    coords[0]!! in -90.0..90.0 && coords[1]!! in -180.0..180.0) {
+                    weather.select(WeatherPlace("Local escolhido", coords[0]!!, coords[1]!!))
+                } else toast("Coordenadas inválidas")
+            }
+        }
+    }
+
+    private fun showLocationPrompt() {
+        AlertDialog.Builder(this).setTitle("Localização aproximada")
+            .setMessage("Usar uma posição aproximada uma vez? As coordenadas arredondadas serão enviadas ao Open-Meteo para consultar a previsão.")
+            .setPositiveButton("Usar localização") { _, _ ->
+                if (data.allowed(Manifest.permission.ACCESS_COARSE_LOCATION)) useLocation()
+                else requestPermissions(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION), 33)
+            }.setNegativeButton("Cancelar", null).show()
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun useLocation() {
+        if (!data.allowed(Manifest.permission.ACCESS_COARSE_LOCATION)) return
+        val manager = getSystemService(LocationManager::class.java)
+        if (manager == null || !manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+            toast("Localização indisponível. Escolha uma cidade.")
+            return
+        }
+
+        fun select(result: Location?) {
+            if (result == null) {
+                toast("Localização indisponível. Escolha uma cidade.")
+                return
+            }
+            fun approximate(value: Double) = kotlin.math.round(value * 50) / 50
+            weather.select(WeatherPlace("Local aproximado", approximate(result.latitude), approximate(result.longitude)))
+        }
+
+        runCatching {
+            locationRequest?.cancel()
+            if (Build.VERSION.SDK_INT >= 30) {
+                val signal = CancellationSignal()
+                locationRequest = signal
+                manager.getCurrentLocation(LocationManager.NETWORK_PROVIDER, signal, mainExecutor) {
+                    if (locationRequest == signal && running) select(it)
+                    if (locationRequest == signal) locationRequest = null
+                }
+            } else select(manager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER))
+        }.onFailure { toast("Localização indisponível. Escolha uma cidade.") }
+    }
+
+    private fun choose(title: String, items: List<String>, choose: (Int) -> Unit) {
+        AlertDialog.Builder(this).setTitle(title).setItems(items.toTypedArray()) { _, index -> choose(index) }
+            .setNegativeButton("Cancelar", null).show()
+    }
+
+    private fun input(title: String, value: String, accept: (String) -> Unit) {
+        val field = EditText(this).apply { setText(value); selectAll(); isSingleLine = true }
+        AlertDialog.Builder(this).setTitle(title).setView(field).setPositiveButton("Salvar") { _, _ ->
+            field.text.toString().trim().takeIf(String::isNotEmpty)?.let(accept)
+        }.setNegativeButton("Cancelar", null).show()
+    }
+
+    private fun label(value: String, size: Float) = TextView(this).apply {
+        text = value
+        textSize = size
+        gravity = Gravity.CENTER_VERTICAL
+        setTextColor(Color.WHITE)
+    }
+
+    private fun button(value: String, action: () -> Unit) = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
+        text = value
+        isAllCaps = false
+        setTextColor(0xffa4f1e0.toInt())
+        setOnClickListener { action() }
+    }
+
+    private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
+}
