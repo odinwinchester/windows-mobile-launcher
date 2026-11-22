@@ -494,14 +494,9 @@ class LauncherActivity : Activity() {
                         addView(ImageView(this@LauncherActivity), LinearLayout.LayoutParams(dp(30), dp(30)))
                         addView(label("", 17f).apply { setPadding(dp(12), 0, 0, 0) },
                             LinearLayout.LayoutParams(0, dp(50), 1f))
-                        addView(button("+") {})
                     }
                     (line.getChildAt(0) as ImageView).setImageDrawable(app.icon)
                     (line.getChildAt(1) as TextView).text = app.label
-                    line.getChildAt(2).apply {
-                        contentDescription = "Fixar ${app.label}"
-                        setOnClickListener { pin(app) }
-                    }
                     line.setOnClickListener { if (!drawer.open(app)) toast("Aplicativo indisponível") }
                     line.setOnLongClickListener {
                         showAppActions(app)
