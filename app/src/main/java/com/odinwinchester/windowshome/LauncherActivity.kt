@@ -25,9 +25,11 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.view.DragEvent
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
+import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.BaseAdapter
 import android.widget.ListView
@@ -426,6 +428,7 @@ class LauncherActivity : Activity() {
         tools.addView(button("Letra") { jumpToLetter() })
         column.addView(tools)
         appList = ListView(this).apply {
+            itemsCanFocus = true
             divider = null
             isVerticalScrollBarEnabled = false
         }
@@ -478,6 +481,15 @@ class LauncherActivity : Activity() {
                     val app = row.entry
                     val line = (convertView as? LinearLayout) ?: LinearLayout(this@LauncherActivity).apply {
                         gravity = Gravity.CENTER_VERTICAL
+                        isFocusable = true
+                        accessibilityDelegate = object : View.AccessibilityDelegate() {
+                            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                                super.onInitializeAccessibilityNodeInfo(host, info)
+                                info.removeAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_LONG_CLICK)
+                                info.addAction(AccessibilityNodeInfo.AccessibilityAction(
+                                    AccessibilityNodeInfo.ACTION_LONG_CLICK, "Abrir opções de fixação"))
+                            }
+                        }
                         setPadding(dp(10), 0, 0, 0)
                         addView(ImageView(this@LauncherActivity), LinearLayout.LayoutParams(dp(30), dp(30)))
                         addView(label("", 17f).apply { setPadding(dp(12), 0, 0, 0) },
@@ -491,10 +503,31 @@ class LauncherActivity : Activity() {
                         setOnClickListener { pin(app) }
                     }
                     line.setOnClickListener { if (!drawer.open(app)) toast("Aplicativo indisponível") }
-                    line.setOnLongClickListener { pin(app); true }
+                    line.setOnLongClickListener {
+                        showAppActions(app)
+                        true
+                    }
+                    line.setOnKeyListener { view, keyCode, event ->
+                        val menuKey = keyCode == KeyEvent.KEYCODE_MENU ||
+                            (keyCode == KeyEvent.KEYCODE_F10 && event.isShiftPressed)
+                        if (menuKey && event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
+                            view.performLongClick()
+                        }
+                        menuKey
+                    }
                     line
                 }
             }
+    }
+
+    private fun showAppActions(app: InstalledApp) {
+        AlertDialog.Builder(this)
+            .setTitle(app.label)
+            .setItems(arrayOf("Fixar na tela inicial")) { _, _ ->
+                apps.firstOrNull { it.key == app.key }?.let(::pin) ?: toast("Aplicativo indisponível")
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
     }
 
     private fun jumpToLetter() {
