@@ -14,6 +14,8 @@ import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.net.Uri
 import android.location.Location
 import android.location.LocationManager
@@ -39,6 +41,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -305,23 +308,23 @@ class LauncherActivity : Activity() {
         rememberMotion()
         tileViews = emptyList()
         root.removeAllViews()
-        val toolbar = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(4), dp(10), dp(4))
+        if (page == Page.HOME) {
+            val toolbar = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(16), dp(4), dp(10), dp(4))
+            }
+            val heading = label("Início", 29f)
+            heading.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            toolbar.addView(heading, LinearLayout.LayoutParams(0, dp(54), 1f))
+            toolbar.addView(button("A–Z") { navigate(Page.APPS) })
+            toolbar.addView(button(if (editing) "Concluir" else "Opções") {
+                if (editing) {
+                    editing = false
+                    render()
+                } else options()
+            })
+            root.addView(toolbar)
         }
-        val heading = label(if (page == Page.HOME) "Início" else "Aplicativos", 29f)
-        heading.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        toolbar.addView(heading, LinearLayout.LayoutParams(0, dp(54), 1f))
-        toolbar.addView(button(if (page == Page.HOME) "A–Z" else "Início") {
-            navigate(if (page == Page.HOME) Page.APPS else Page.HOME)
-        })
-        toolbar.addView(button(if (editing) "Concluir" else "Opções") {
-            if (editing) {
-                editing = false
-                render()
-            } else options()
-        })
-        root.addView(toolbar)
         body = FrameLayout(this)
         root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
         if (page == Page.HOME) renderGrid() else renderApps()
@@ -422,11 +425,38 @@ class LauncherActivity : Activity() {
             setPadding(dp(12), 0, dp(12), 0)
         }
         body.addView(column)
-        val tools = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        val field = EditText(this).apply { hint = "Pesquisar"; isSingleLine = true; setText(appsQuery) }
-        tools.addView(field, LinearLayout.LayoutParams(0, -2, 1f))
-        tools.addView(button("Letra") { jumpToLetter() })
-        column.addView(tools)
+        val searchRow = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(8), 0, dp(8))
+        }
+        val field = EditText(this).apply {
+            hint = "Pesquisar aplicativos"
+            isSingleLine = true
+            setText(appsQuery)
+            textSize = 17f
+            minHeight = dp(48)
+            setTextColor(Color.WHITE)
+            setHintTextColor(0xffc1c7ce.toInt())
+            background = StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_focused), appSearchOutline(0xffa4f1e0.toInt(), 2))
+                addState(intArrayOf(), appSearchOutline(0xff818a94.toInt(), 1))
+            }
+            setPaddingRelative(dp(12), dp(8), dp(12), dp(8))
+        }
+        searchRow.addView(field, LinearLayout.LayoutParams(0, -2, 1f))
+        val more = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
+            text = "⋯"
+            setTextColor(0xffa4f1e0.toInt())
+            contentDescription = "Mais opções da lista de aplicativos"
+            textSize = 22f
+            minWidth = dp(48)
+            minimumWidth = dp(48)
+            minHeight = dp(48)
+            setPadding(0, 0, 0, 0)
+            setOnClickListener { showAppListMenu(it) }
+        }
+        searchRow.addView(more, LinearLayout.LayoutParams(-2, -2))
+        column.addView(searchRow)
         appList = ListView(this).apply {
             itemsCanFocus = true
             divider = null
@@ -445,6 +475,20 @@ class LauncherActivity : Activity() {
         column.requestFocus()
         appList.adapter = AppRowsAdapter()
         fillApps(appsQuery)
+    }
+
+    private fun appSearchOutline(color: Int, widthDp: Int) = GradientDrawable().apply {
+        setColor(Color.TRANSPARENT)
+        setStroke(dp(widthDp), color)
+    }
+
+    private fun showAppListMenu(anchor: View) {
+        PopupMenu(this, anchor).apply {
+            menu.add("Início").setOnMenuItemClickListener { navigate(Page.HOME); true }
+            menu.add("Letra").setOnMenuItemClickListener { jumpToLetter(); true }
+            menu.add("Opções do launcher").setOnMenuItemClickListener { options(); true }
+            show()
+        }
     }
 
     private fun fillApps(query: String) {
