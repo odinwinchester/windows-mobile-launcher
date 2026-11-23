@@ -57,10 +57,14 @@ class CoreTest {
     }
 
     @Test fun frameWaitsThenInterpolatesAndCompletes() {
-        assertEquals(TileFrame(0, 1f), TileMotion.frame(7999, 8000, 1000))
-        assertEquals(TileFrame(1, 0f), TileMotion.frame(8000, 8000, 1000))
-        assertEquals(.5f, TileMotion.frame(8500, 8000, 1000).progress, 0f)
-        assertEquals(TileFrame(1, 1f), TileMotion.frame(9000, 8000, 1000))
+        val schedule = TileSchedule(0, 0, spread = 0)
+        fun frame(time: Long) = schedule.sample(time, 8_000, 1_000, Int.MAX_VALUE)
+        assertEquals(0, frame(7_999).current)
+        assertEquals(1f, frame(7_999).progress, 0f)
+        assertEquals(1, frame(8_000).current)
+        assertEquals(0f, frame(8_000).progress, 0f)
+        assertEquals(.5f, frame(8_500).progress, 0f)
+        assertEquals(1f, frame(9_000).progress, 0f)
     }
 
     @Test fun portraitMovementLeavesOtherRowsAndColumnsStable() {

@@ -9,9 +9,9 @@ import org.junit.Test
 
 class HistoricalMotionTest {
     @Test fun flipSwitchesContentAtTheEdgeWithoutMirroringAndReturns() {
-        val playback = HistoricalPlayback<String>(0)
+        val playback = TileSchedule(0, 0, spread = 0)
         val effect = HistoricalEffect.FLIP
-        fun frame(at: Long) = playback.sample("18° / 26°", effect, 2, at)
+        fun frame(at: Long) = playback.sample(at, effect.period, effect.duration, 2)
         assertEquals(0, frame(0).flipFace)
         assertEquals(0, frame(effect.period + effect.duration / 4).flipFace)
         val edge = frame(effect.period + effect.duration / 2)
@@ -26,8 +26,8 @@ class HistoricalMotionTest {
 
     @Test fun peekSlidesInAndOutWithinViewportAtDifferentHeights() {
         val effect = HistoricalEffect.PEEK
-        val playback = HistoricalPlayback<String>(0)
-        fun frame(at: Long) = playback.sample("Título público", effect, 2, at)
+        val playback = TileSchedule(0, 0, spread = 0)
+        fun frame(at: Long) = playback.sample(at, effect.period, effect.duration, 2)
         assertFalse(frame(0).isTransitioning)
         for (height in listOf(60f, 120f, 240f)) {
             assertEquals(-height, frame(effect.period).peekOffset(height), 0f)
@@ -35,12 +35,10 @@ class HistoricalMotionTest {
             assertEquals(0f, frame(effect.period + effect.duration).peekOffset(height), 0f)
             assertEquals(-height / 2, frame(2 * effect.period + effect.duration / 2).peekOffset(height), 0f)
             assertEquals(-height, frame(2 * effect.period + effect.duration).peekOffset(height), 0f)
-            playback.sample(null, effect, 0, 0)
-            frame(0)
         }
     }
 
-    @Test fun calendarCyclesDistinctVisibleEventsAndRestartsAfterReplacement() {
+    @Test fun calendarCyclesDistinctVisibleEventsAndKeepsPhaseAsDataChanges() {
         val date = Instant.parse("2026-11-23T09:00:00Z")
         val first = Appointment("Reunião", date, date.plusSeconds(60), false)
         val second = first.copy(title = "Consulta", start = date.plusSeconds(120))
@@ -49,36 +47,60 @@ class HistoricalMotionTest {
         val items = cycleAppointments(listOf(first, first, second, third), true)
         assertEquals(listOf(first, second, third), items)
         val effect = HistoricalEffect.CYCLE
-        val playback = HistoricalPlayback<List<Appointment>>(0)
-        assertEquals(0, playback.sample(items, effect, items.size, 0).current)
+        val playback = TileSchedule(0, 0, spread = 0)
+        assertEquals(0, playback.sample(0, effect.period, effect.duration, items.size).current)
         for (step in 1..3) {
-            val middle = playback.sample(items, effect, items.size, step * effect.period + effect.duration / 2)
+            val middle = playback.sample(step * effect.period + effect.duration / 2, effect.period, effect.duration, items.size)
             assertEquals((step - 1) % 3, middle.previous)
             assertEquals(step % 3, middle.current)
             assertEquals(-20f to 20f, middle.cycleOffsets(40f))
         }
-        assertEquals(HistoricalFrame(), playback.sample(listOf(first), effect, 1, 30_000))
-        assertEquals(0, playback.sample(items, effect, 3, 30_100).current)
+        assertEquals(HistoricalFrame(), playback.sample(30_000, effect.period, effect.duration, 1))
+        val before = playback.sample(30_100, effect.period, effect.duration, items.size)
+        val replacement = cycleAppointments(listOf(second, third, first), true)
+        assertEquals(before, playback.sample(30_100, effect.period, effect.duration, replacement.size))
+        assertEquals(1, before.current)
     }
 
-    @Test fun playbackUsesVisibleTimeAndIndependentFirstDeadlines() {
-        val fast = HistoricalPlayback<String>(0)
-        val staggered = HistoricalPlayback<String>(750)
-        val effect = HistoricalEffect.FLIP
-        fast.sample("Previsão disponível", effect, 2, 0)
-        staggered.sample("Previsão disponível", effect, 2, 0)
-        val during = effect.period + 100
-        val frame = fast.sample("Previsão disponível", effect, 2, during)
-        assertTrue(frame.isTransitioning)
-        assertFalse(staggered.sample("Previsão disponível", effect, 2, during).isTransitioning)
-        val clock = VisibleTileClock(0)
-        clock.setVisible(true, 0)
-        clock.setVisible(false, during)
-        assertEquals(during, clock.elapsed(during + 20_000))
-        clock.setVisible(true, during + 20_000)
-        assertEquals(frame, fast.sample("Previsão disponível", effect, 2, clock.elapsed(during + 20_000)))
-        assertEquals(during + 32, clock.elapsed(during + 20_032))
-        assertEquals(HistoricalFrame(), fast.sample(null, effect, 0, during))
+    @Test fun rebuiltTileRestoresPhaseAndAdvancesOverSkippedFrames() {
+        val schedule = TileSchedule(4_000, "settings".hashCode())
+        val effect = HistoricalEffect.PEEK
+        fun sample(clock: TileSchedule, now: Long) = clock.sample(now, effect.period, effect.duration, 2)
+        val start = sample(schedule, 4_000)
+        val halfway = 4_000 + start.wait + effect.duration / 2
+        assertTrue(sample(schedule, halfway).isTransitioning)
+        val rebuilt = TileSchedule(schedule.startedAt, "settings".hashCode())
+        assertEquals(sample(schedule, halfway), sample(rebuilt, halfway))
+        assertEquals(sample(schedule, halfway + 30_000), sample(rebuilt, halfway + 30_000))
+        assertFalse(sample(rebuilt, halfway + 30_000).isTransitioning)
+    }
+
+    @Test fun independentDeadlinesVaryAcrossTilesAndSuccessiveCycles() {
+        val effect = HistoricalEffect.ICON
+        val a = TileSchedule(0, "discord".hashCode())
+        val b = TileSchedule(0, "drive".hashCode())
+        fun delay(clock: TileSchedule, time: Long) = clock.sample(time, effect.period, effect.duration, 2).wait
+        assertTrue(delay(a, 0) != delay(b, 0))
+        var start = delay(a, 0)
+        val intervals = (0..5).map {
+            val gap = effect.duration + delay(a, start + effect.duration)
+            start += gap
+            gap
+        }
+        assertTrue(intervals.toSet().size > 1)
+        assertTrue(intervals.all { it in (effect.period - 2_200)..(effect.period + 2_200) })
+    }
+
+    @Test fun smallAppsCanMoveOnlyTheirOriginalIconAndUnavailableContentIsStatic() {
+        for (height in listOf(45f, 100f, 230f)) {
+            assertEquals(HistoricalEffect.ICON, AppTileMotion.effect(true, false, height))
+            assertNull(AppTileMotion.effect(false, false, height))
+        }
+        assertEquals(HistoricalEffect.ICON, AppTileMotion.effect(true, true, 45f))
+        assertEquals(HistoricalEffect.PEEK, AppTileMotion.effect(true, true, 100f))
+        assertEquals(0f, AppTileMotion.emphasis(HistoricalFrame()), 0f)
+        assertEquals(1f, AppTileMotion.emphasis(HistoricalFrame(progress = .5f)), 0f)
+        assertEquals(HistoricalFrame(), TileSchedule(0, 0).sample(9_000, 7_000, 480, 0))
     }
 
     @Test fun peekUsesOnlyExistingNonblankSummariesFromMatchingProfile() {

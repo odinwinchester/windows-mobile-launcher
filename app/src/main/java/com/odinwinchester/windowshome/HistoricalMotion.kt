@@ -1,7 +1,7 @@
 package com.odinwinchester.windowshome
 
 enum class HistoricalEffect(val period: Long, val duration: Long) {
-    FLIP(7_000, 560), PEEK(6_500, 440), CYCLE(7_500, 480)
+    FLIP(7_000, 560), PEEK(6_500, 440), CYCLE(7_500, 480), ICON(8_500, 640)
 }
 
 data class HistoricalFrame(
@@ -22,51 +22,39 @@ data class HistoricalFrame(
     fun cycleOffsets(height: Float) = -height * progress to height * (1f - progress)
 }
 
-class VisibleTileClock(initialElapsed: Long) {
-    private var accumulated = initialElapsed
-    private var visibleSince: Long? = null
-
-    fun setVisible(visible: Boolean, now: Long) {
-        if (visible) {
-            if (visibleSince == null) visibleSince = now
-        } else {
-            accumulated = elapsed(now)
-            visibleSince = null
+/** Deadlines vary by ID and step without running timers or replaying missed transitions. */
+class TileSchedule(val startedAt: Long, private val seed: Int, private val spread: Long = 2_200L) {
+    fun sample(now: Long, period: Long, duration: Long, count: Int): HistoricalFrame {
+        if (count < 2) return HistoricalFrame()
+        val elapsed = (now - startedAt).coerceAtLeast(0L)
+        val window = spread.coerceIn(0L, (period - duration - 1).coerceAtLeast(0L))
+        fun deadline(step: Long): Long {
+            val mixed = ((step * 0x9E3779B9L) xor (seed.toLong() * 0x85EBCA6BL))
+            val offset = Math.floorMod((mixed xor (mixed ushr 16)) * 0x27D4EB2DL, window + 1)
+            return step * period + offset
         }
+        var step = elapsed / period
+        if (step > 0 && elapsed < deadline(step)) step--
+        val wait = deadline(step + 1) - elapsed
+        val current = (step % count).toInt()
+        if (step == 0L) return HistoricalFrame(wait = wait)
+        val age = elapsed - deadline(step)
+        if (age >= duration) return HistoricalFrame(current, current, wait = wait)
+        val linear = age / duration.toFloat()
+        val progress = linear * linear * (3f - 2f * linear)
+        return HistoricalFrame(((step - 1) % count).toInt(), current, progress, 16)
     }
-
-    fun elapsed(now: Long) = accumulated + (visibleSince?.let { (now - it).coerceAtLeast(0L) } ?: 0L)
 }
 
-/** Phase is measured in visible uptime. Replacing content starts at the canonical face. */
-class HistoricalPlayback<T>(private val initialStagger: Long) {
-    var content: T? = null
-        private set
-    private var started = 0L
-
-    fun sample(value: T?, effect: HistoricalEffect, count: Int, elapsed: Long): HistoricalFrame {
-        if (value == null || count < 2) {
-            content = null
-            return HistoricalFrame()
-        }
-        if (content != value) {
-            content = value
-            started = elapsed
-        }
-        val time = (elapsed - started).coerceAtLeast(0L)
-        val first = effect.period + initialStagger
-        if (time < first) return HistoricalFrame(wait = first - time)
-        val local = time - first
-        val step = local / effect.period
-        val current = ((step + 1) % count).toInt()
-        val position = local % effect.period
-        if (position >= effect.duration) {
-            return HistoricalFrame(current, current, wait = effect.period - position)
-        }
-        val linear = position / effect.duration.toFloat()
-        val progress = linear * linear * (3f - 2f * linear)
-        return HistoricalFrame((step % count).toInt(), current, progress, 16)
+object AppTileMotion {
+    fun effect(hasIcon: Boolean, hasSummary: Boolean, heightDp: Float): HistoricalEffect? = when {
+        hasSummary && heightDp >= 56f -> HistoricalEffect.PEEK
+        hasIcon && heightDp > 0f -> HistoricalEffect.ICON
+        else -> null
     }
+
+    // A restrained lift and return, applied only to the original drawable.
+    fun emphasis(frame: HistoricalFrame): Float = 4f * frame.progress * (1f - frame.progress)
 }
 
 fun cycleAppointments(appointments: List<Appointment>, showTime: Boolean): List<Appointment> =

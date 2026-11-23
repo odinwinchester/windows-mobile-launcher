@@ -182,6 +182,9 @@ class TileData(private val context: Context, private val changed: () -> Unit) {
         }
     }
 
+    fun imageUnavailable(uri: Uri, pixels: Int): Boolean =
+        "image:$uri:${pixels.coerceIn(80, 600)}" in missing
+
     fun image(uri: Uri, pixels: Int, person: Boolean = false): Bitmap? {
         if (closed || (person && !allowed(Manifest.permission.READ_CONTACTS))) return null
         val edge = pixels.coerceIn(80, 600)
