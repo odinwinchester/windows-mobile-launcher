@@ -264,11 +264,6 @@ class TileFace(
             flipMatrix.postTranslate(w / 2, h / 2)
             canvas.concat(flipMatrix)
         }
-        if (!locked && !editingNow() && activeEffect == HistoricalEffect.SURFACE &&
-            historicalFrame.isTransitioning && ValueAnimator.areAnimatorsEnabled()) {
-            val scale = AppTileMotion.surfaceScale(historicalFrame)
-            canvas.scale(scale, scale, bounds.centerX(), bounds.centerY())
-        }
         ink.color = faceColor
         canvas.drawRect(bounds, ink)
         tile.image?.takeUnless { locked }?.let { data.image(Uri.parse(it), w.roundToInt()) }?.let {
