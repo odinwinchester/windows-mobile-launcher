@@ -84,6 +84,9 @@ class LauncherActivity : Activity() {
     private var lastCalendarMinute = -1L
     private lateinit var appearance: AppearancePreferences
     private var tileFaces = emptyList<TileFace>()
+    private val homeAccentButtons = mutableListOf<Button>()
+    private var appSearchField: EditText? = null
+    private var appMoreButton: Button? = null
     private var pressedX = 0f
     private var pressedY = 0f
     private var back: android.window.OnBackInvokedCallback? = null
@@ -309,6 +312,9 @@ class LauncherActivity : Activity() {
     private fun render() {
         coordinator.setVisible(emptySet())
         tileFaces = emptyList()
+        homeAccentButtons.clear()
+        appSearchField = null
+        appMoreButton = null
         tileVisualStates.keys.retainAll(tiles.mapTo(mutableSetOf(), Tile::id))
         root.removeAllViews()
         if (page == Page.HOME) {
@@ -442,16 +448,13 @@ class LauncherActivity : Activity() {
             minHeight = dp(48)
             setTextColor(Color.WHITE)
             setHintTextColor(0xffc1c7ce.toInt())
-            background = StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_focused), appSearchOutline(0xffa4f1e0.toInt(), 2))
-                addState(intArrayOf(), appSearchOutline(0xff818a94.toInt(), 1))
-            }
+            background = appSearchBackground(controlAccent())
             setPaddingRelative(dp(12), dp(8), dp(12), dp(8))
         }
         searchRow.addView(field, LinearLayout.LayoutParams(0, -2, 1f))
         val more = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
             text = "⋯"
-            setTextColor(0xffa4f1e0.toInt())
+            setTextColor(controlAccent())
             contentDescription = "Mais opções da lista de aplicativos"
             textSize = 22f
             minWidth = dp(48)
@@ -460,6 +463,8 @@ class LauncherActivity : Activity() {
             setPadding(0, 0, 0, 0)
             setOnClickListener { showAppListMenu(it) }
         }
+        appSearchField = field
+        appMoreButton = more
         searchRow.addView(more, LinearLayout.LayoutParams(-2, -2))
         column.addView(searchRow)
         appList = ListView(this).apply {
@@ -480,6 +485,22 @@ class LauncherActivity : Activity() {
         column.requestFocus()
         appList.adapter = AppRowsAdapter()
         fillApps(appsQuery)
+    }
+
+    private fun controlAccent() = accentForeground(appearance.tileColor, 0xffa4f1e0.toInt())
+
+    private fun appSearchBackground(accent: Int) = StateListDrawable().apply {
+        addState(intArrayOf(android.R.attr.state_focused), appSearchOutline(accent, 2))
+        addState(intArrayOf(), appSearchOutline(0xff818a94.toInt(), 1))
+    }
+
+    private fun applyAppearance(color: Int?) {
+        tileFaces.forEach { it.updateGlobalColor(color) }
+        val accent = controlAccent()
+        homeAccentButtons.forEach { it.setTextColor(accent) }
+        appSearchField?.background = appSearchBackground(accent)
+        appMoreButton?.setTextColor(accent)
+        if (page == Page.APPS) (appList.adapter as? BaseAdapter)?.notifyDataSetChanged()
     }
 
     private fun appSearchOutline(color: Int, widthDp: Int) = GradientDrawable().apply {
@@ -521,10 +542,12 @@ class LauncherActivity : Activity() {
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
             when (val row = getItem(position)) {
                 is DrawerRow.Section -> ((convertView as? TextView) ?: label("", 20f).apply {
-                    setTextColor(0xff75e1cb.toInt())
                     setPadding(dp(12), dp(12), 0, dp(6))
                     setOnClickListener { jumpToLetter() }
-                }).apply { text = row.letter }
+                }).apply {
+                    text = row.letter
+                    setTextColor(accentForeground(appearance.tileColor, 0xff75e1cb.toInt()))
+                }
                 DrawerRow.Empty -> convertView ?: label("Nenhum aplicativo encontrado", 17f)
                 is DrawerRow.App -> {
                     val app = row.entry
@@ -604,9 +627,7 @@ class LauncherActivity : Activity() {
                         startActivityForResult(manager.createRequestRoleIntent(RoleManager.ROLE_HOME), 200)
                     } else startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
                 }
-                4 -> AppearanceSettings(this, appearance) { color ->
-                    tileFaces.forEach { it.updateGlobalColor(color) }
-                }.show()
+                4 -> AppearanceSettings(this, appearance, ::applyAppearance).show()
                 3 -> AlertDialog.Builder(this).setTitle("Limiar")
                     .setMessage("Fotos, contatos, agenda e notificações são tratados no aparelho. O bloco Clima envia somente coordenadas escolhidas ou aproximadas ao Open-Meteo. Dados meteorológicos: Open-Meteo.com.")
                     .setNeutralButton("Open-Meteo") { _, _ ->
@@ -860,7 +881,8 @@ class LauncherActivity : Activity() {
     private fun button(value: String, action: () -> Unit) = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
         text = value
         isAllCaps = false
-        setTextColor(0xffa4f1e0.toInt())
+        setTextColor(controlAccent())
+        homeAccentButtons.add(this)
         setOnClickListener { action() }
     }
 

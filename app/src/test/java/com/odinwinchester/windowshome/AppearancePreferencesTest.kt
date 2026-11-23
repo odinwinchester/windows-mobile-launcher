@@ -7,14 +7,13 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class AppearancePreferencesTest {
-    @Test fun globalColorOverridesIndividualAndResetRestoresIt() {
+    @Test fun defaultAndIndividualColorsKeepTheirPrecedence() {
         val default = 0xff205c57.toInt()
         val global = solidTileColors.first().argb
         val individual = 0xff123456.toInt()
         assertEquals(default, resolveTileColor(null, null, default))
         assertEquals(global, resolveTileColor(null, global, default))
-        assertEquals(global, resolveTileColor(individual, global, default))
-        assertEquals(individual, resolveTileColor(individual, null, default))
+        assertEquals(individual, resolveTileColor(individual, global, default))
     }
 
     @Test fun selectionIsReadByANewInstanceAndResetRemovesTheOverride() {
@@ -24,6 +23,9 @@ class AppearancePreferencesTest {
         val blue = 0xff0078d7.toInt()
         AppearancePreferences(store).tileColor = blue
         assertEquals(blue, AppearancePreferences(fakeStore(values)).tileColor)
+        val green = 0xff018574.toInt()
+        AppearancePreferences(store).tileColor = green
+        assertEquals(green, AppearancePreferences(fakeStore(values)).tileColor)
         AppearancePreferences(store).tileColor = null
         assertNull(AppearancePreferences(fakeStore(values)).tileColor)
     }
@@ -31,6 +33,25 @@ class AppearancePreferencesTest {
     @Test fun paletteContainsOnlyDistinctOpaqueColors() {
         assertEquals(solidTileColors.size, solidTileColors.map { it.argb }.distinct().size)
         solidTileColors.forEach { assertEquals(255, it.argb ushr 24) }
+    }
+
+    @Test fun accentForegroundKeepsTheDefaultAndMeetsContrastOnDarkSurfaces() {
+        val fallback = 0xffa4f1e0.toInt()
+        assertEquals(fallback, accentForeground(null, fallback))
+        val launchBackground = 0xff15191f.toInt()
+        for (color in solidTileColors) {
+            val foreground = accentForeground(color.argb, fallback)
+            val contrast = (luminance(foreground) + 0.05) / (luminance(launchBackground) + 0.05)
+            org.junit.Assert.assertTrue(color.name, contrast >= 4.5)
+        }
+    }
+
+    private fun luminance(argb: Int): Double {
+        fun linear(shift: Int): Double {
+            val srgb = ((argb ushr shift) and 255) / 255.0
+            return if (srgb <= 0.04045) srgb / 12.92 else Math.pow((srgb + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear(16) + 0.7152 * linear(8) + 0.0722 * linear(0)
     }
 
     private fun fakeStore(values: MutableMap<String, Int>): SharedPreferences {

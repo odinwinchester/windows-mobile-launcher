@@ -37,7 +37,18 @@ internal val solidTileColors = listOf(
 )
 
 internal fun resolveTileColor(individual: Int?, global: Int?, default: Int): Int =
-    global ?: individual ?: default
+    individual ?: global ?: default
+
+// The accent's original RGB is used on tile surfaces. Lighten the foreground
+// variant for labels and controls on the launcher's dark backgrounds.
+internal fun accentForeground(selected: Int?, fallback: Int): Int {
+    if (selected == null) return fallback
+    fun lighten(shift: Int): Int {
+        val channel = (selected ushr shift) and 255
+        return channel + (255 - channel) * 45 / 100
+    }
+    return (0xff shl 24) or (lighten(16) shl 16) or (lighten(8) shl 8) or lighten(0)
+}
 
 internal class AppearancePreferences(private val store: SharedPreferences) {
     var tileColor: Int?
@@ -163,7 +174,7 @@ internal class AppearanceSettings(
     }
 
     private fun showColors() {
-        description("Cor aplicada a todos os blocos. Padrão do Limiar restaura as cores anteriores.")
+        description("Cor de destaque do Limiar. Blocos com cor própria mantêm sua personalização.")
         val options = listOf("Padrão do Limiar" to null) + solidTileColors.map { it.name to it.argb }
         val rows = mutableListOf<Pair<Int?, TextView>>()
         fun markSelection() {
@@ -171,7 +182,7 @@ internal class AppearanceSettings(
             for ((color, label) in rows) {
                 val checked = color == selected
                 label.isSelected = checked
-                label.setTextColor(if (checked) accent else Color.WHITE)
+                label.setTextColor(if (checked) accentForeground(selected, accent) else Color.WHITE)
                 val name = label.tag as String
                 label.text = if (checked) "✓  $name" else name
             }
