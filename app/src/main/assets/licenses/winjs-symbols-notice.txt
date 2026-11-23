@@ -1,0 +1,9 @@
+WinJS Symbols (Symbols Regular), version 1.06
+Copyright © Microsoft Open Technologies, Inc. All rights reserved.
+
+The original, unmodified TrueType font is distributed under the Apache
+License, Version 2.0. See winjs-symbols-apache-2.0.txt in this directory.
+
+Source:
+https://github.com/microsoft/fonts/blob/01812f2d29372171b8622a43e4d961d9a814a88e/Symbols/winjs-symbols.ttf
+SHA-256: 92d4f27caad78e304ac2be7e2478f567abc402996ef0a0375ae8f30c66e33bc5

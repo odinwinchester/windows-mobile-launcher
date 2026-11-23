@@ -51,6 +51,7 @@ import kotlin.math.roundToInt
 import java.util.concurrent.Executors
 
 class LauncherActivity : Activity() {
+    private val appIconDisplay by lazy { AppIconDisplay(this) }
     private lateinit var prefs: SharedPreferences
     private lateinit var root: LinearLayout
     private lateinit var body: FrameLayout
@@ -347,7 +348,7 @@ class LauncherActivity : Activity() {
             for (t in tiles) {
                 val app = installed[t.app]
                 val face = TileFace(this, t, data, weather, { photoSelection },
-                    app?.icon?.constantState?.newDrawable()?.mutate(), app?.component?.packageName,
+                    app?.let { appIconDisplay.icon(it, independentBounds = true) }, app?.component?.packageName,
                     app?.key?.substringBefore("|")?.toLongOrNull(), editing, motionTimes[t.id] ?: 0L)
                 val params = FrameLayout.LayoutParams(t.size.width * stride - gap, t.size.height * stride - gap)
                 params.leftMargin = inset + t.cell.column * stride
@@ -539,7 +540,7 @@ class LauncherActivity : Activity() {
                         addView(label("", 17f).apply { setPadding(dp(12), 0, 0, 0) },
                             LinearLayout.LayoutParams(0, dp(50), 1f))
                     }
-                    (line.getChildAt(0) as ImageView).setImageDrawable(app.icon)
+                    (line.getChildAt(0) as ImageView).setImageDrawable(appIconDisplay.icon(app))
                     (line.getChildAt(1) as TextView).text = app.label
                     line.setOnClickListener { if (!drawer.open(app)) toast("Aplicativo indisponível") }
                     line.setOnLongClickListener {
