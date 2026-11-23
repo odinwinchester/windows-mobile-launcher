@@ -1,0 +1,223 @@
+package com.odinwinchester.windowshome
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.Dialog
+import android.content.Intent
+import android.content.SharedPreferences
+import android.graphics.Color
+import android.graphics.Typeface
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.WindowInsets
+import android.view.WindowManager
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import kotlin.math.roundToInt
+
+internal data class SolidTileColor(val name: String, val argb: Int)
+
+// Launcher 10 v2.8.23, res/values/arrays.xml, pref_default_colors.
+internal val solidTileColors = listOf(
+    SolidTileColor("Oliva", 0xff847545.toInt()),
+    SolidTileColor("Laranja", 0xffda3b01.toInt()),
+    SolidTileColor("Vermelho", 0xffe81123.toInt()),
+    SolidTileColor("Rosa", 0xffe3008c.toInt()),
+    SolidTileColor("Roxo", 0xff744da9.toInt()),
+    SolidTileColor("Azul", 0xff0063b1.toInt()),
+    SolidTileColor("Turquesa", 0xff038387.toInt()),
+    SolidTileColor("Verde", 0xff018574.toInt()),
+    SolidTileColor("Cinza", 0xff767676.toInt())
+)
+
+internal fun resolveTileColor(individual: Int?, global: Int?, default: Int): Int =
+    individual ?: global ?: default
+
+internal class AppearancePreferences(private val store: SharedPreferences) {
+    var tileColor: Int?
+        get() = if (store.contains("tile_color")) store.getInt("tile_color", 0) else null
+        set(value) {
+            val edit = store.edit()
+            if (value == null) edit.remove("tile_color") else edit.putInt("tile_color", value)
+            edit.apply()
+        }
+}
+
+internal class AppearanceSettings(
+    private val activity: Activity,
+    private val preferences: AppearancePreferences,
+    private val onColorChanged: (Int?) -> Unit
+) : Dialog(activity, android.R.style.Theme_Material_NoActionBar) {
+    private enum class Section(val title: String) {
+        SETTINGS("configurações"), PERSONALIZATION("personalização"), START("início"),
+        COLORS("cores"), THEME("tema"), TILES("blocos e ícones"), APPS("lista de aplicativos")
+    }
+
+    private val screenColor = Color.BLACK
+    private val accent = 0xff60cdff.toInt()
+    private val secondary = 0xffbdbdbd.toInt()
+    private lateinit var content: LinearLayout
+    private val sections = ArrayDeque<Section>()
+
+    @Suppress("DEPRECATION")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window?.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
+        if (Build.VERSION.SDK_INT >= 30) window?.setDecorFitsSystemWindows(false)
+        open(Section.SETTINGS)
+        if (Build.VERSION.SDK_INT >= 33) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, ::goBack
+            )
+        } else {
+            installLegacyBackHandler()
+        }
+    }
+
+    // Android 12 and earlier do not provide OnBackInvokedDispatcher.
+    @SuppressLint("GestureBackNavigation")
+    private fun installLegacyBackHandler() {
+        setOnKeyListener { _, key, event ->
+            if (key != KeyEvent.KEYCODE_BACK) return@setOnKeyListener false
+            if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) goBack()
+            true
+        }
+    }
+
+    private fun open(section: Section) {
+        sections.addLast(section)
+        display(section)
+    }
+
+    private fun goBack() {
+        if (sections.size <= 1) {
+            dismiss()
+        } else {
+            sections.removeLast()
+            display(sections.last())
+        }
+    }
+
+    private fun display(section: Section) {
+        val scroll = ScrollView(context).apply {
+            setBackgroundColor(screenColor)
+            isFillViewport = true
+            if (Build.VERSION.SDK_INT >= 30) {
+                setOnApplyWindowInsetsListener { view, insets ->
+                    val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                    view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                    insets
+                }
+            }
+        }
+        content = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(24))
+        }
+        scroll.addView(content)
+        setContentView(scroll)
+        scroll.requestApplyInsets()
+        action(if (sections.size == 1) "‹  Fechar" else "‹  Voltar") { goBack() }
+        content.addView(text(section.title, 36f).apply {
+            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            setAccessibilityHeading(true)
+            setPadding(0, dp(8), 0, dp(24))
+        })
+
+        when (section) {
+            Section.SETTINGS -> {
+                action("Personalização") { open(Section.PERSONALIZATION) }
+                action("Blocos e ícones") { open(Section.TILES) }
+                action("Lista de aplicativos") { open(Section.APPS) }
+                action("Configurações do Android") {
+                    try {
+                        activity.startActivity(Intent(Settings.ACTION_SETTINGS))
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        Toast.makeText(context, "Ajustes do Android indisponíveis.", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            Section.PERSONALIZATION -> {
+                action("Início") { open(Section.START) }
+                action("Cores") { open(Section.COLORS) }
+                action("Tema") { open(Section.THEME) }
+            }
+            Section.START -> {
+                description("Em uso: nenhuma imagem de fundo.")
+                description("Para uma etapa futura: imagem nos blocos, imagem em tela inteira, escolher foto e transparência dos blocos.")
+            }
+            Section.COLORS -> showColors()
+            Section.THEME -> {
+                description("Em uso: tema escuro.")
+                description("Tema claro: indisponível nesta versão.")
+            }
+            Section.TILES -> description("Ícones originais do Android. Para personalizar a cor ou imagem de um bloco, use o editor na tela inicial.")
+            Section.APPS -> description("A pesquisa e a fixação estão disponíveis na lista A–Z.")
+        }
+    }
+
+    private fun showColors() {
+        description("Cor dos blocos sem personalização individual.")
+        val options = listOf("Padrão do Limiar" to null) + solidTileColors.map { it.name to it.argb }
+        val rows = mutableListOf<Pair<Int?, TextView>>()
+        fun markSelection() {
+            val selected = preferences.tileColor
+            for ((color, label) in rows) {
+                val checked = color == selected
+                label.isSelected = checked
+                label.setTextColor(if (checked) accent else Color.WHITE)
+                val name = label.tag as String
+                label.text = if (checked) "✓  $name" else name
+            }
+        }
+        for ((name, color) in options) {
+            val label = action(name) {
+                preferences.tileColor = color
+                onColorChanged(color)
+                markSelection()
+            }
+            label.tag = name
+            if (color != null) {
+                val swatch = android.graphics.drawable.ColorDrawable(color).apply {
+                    setBounds(0, 0, dp(30), dp(30))
+                }
+                label.setCompoundDrawablesRelative(swatch, null, null, null)
+                label.compoundDrawablePadding = dp(16)
+            }
+            rows += color to label
+        }
+        markSelection()
+    }
+
+    private fun description(message: String) {
+        content.addView(text(message, 16f).apply {
+            setTextColor(secondary)
+            setPadding(0, 0, 0, dp(16))
+        })
+    }
+
+    private fun action(title: String, click: () -> Unit): TextView = text(title, 20f).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = dp(52)
+        val selectable = TypedValue()
+        context.theme.resolveAttribute(android.R.attr.selectableItemBackground, selectable, true)
+        setBackgroundResource(selectable.resourceId)
+        isFocusable = true
+        setOnClickListener { click() }
+        content.addView(this, LinearLayout.LayoutParams(-1, -2))
+    }
+
+    private fun text(value: String, size: Float) = TextView(context).apply {
+        text = value
+        textSize = size
+        setTextColor(Color.WHITE)
+    }
+
+    private fun dp(value: Int) = (value * context.resources.displayMetrics.density).roundToInt()
+}

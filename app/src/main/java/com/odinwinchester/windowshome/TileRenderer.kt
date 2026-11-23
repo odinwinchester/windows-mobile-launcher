@@ -377,13 +377,22 @@ class TileFace(
         canvas.restore()
     }
 
-    private val faceColor = tile.color ?: when (tile.kind) {
+    private val defaultFaceColor = when (tile.kind) {
         Kind.PEOPLE -> 0xff205c57.toInt()
         Kind.PHOTOS -> 0xff41496f.toInt()
         Kind.WEATHER -> 0xff265272.toInt()
         Kind.CLOCK -> 0xff48405e.toInt()
         Kind.CALENDAR -> 0xff68424d.toInt()
         else -> 0xff313c48.toInt()
+    }
+
+    private var faceColor = tile.color ?: defaultFaceColor
+
+    fun updateGlobalColor(color: Int?) {
+        val next = resolveTileColor(tile.color, color, defaultFaceColor)
+        if (faceColor == next) return
+        faceColor = next
+        invalidate()
     }
 
     private fun drawForecast(canvas: Canvas, padding: Float, w: Float, h: Float, back: Boolean) {

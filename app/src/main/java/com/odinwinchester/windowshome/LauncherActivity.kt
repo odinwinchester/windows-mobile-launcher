@@ -82,6 +82,8 @@ class LauncherActivity : Activity() {
     private var running = false
     private var locationRequest: CancellationSignal? = null
     private var lastCalendarMinute = -1L
+    private lateinit var appearance: AppearancePreferences
+    private var tileFaces = emptyList<TileFace>()
     private var pressedX = 0f
     private var pressedY = 0f
     private var back: android.window.OnBackInvokedCallback? = null
@@ -96,6 +98,7 @@ class LauncherActivity : Activity() {
     @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        appearance = AppearancePreferences(getSharedPreferences("limiar_appearance", MODE_PRIVATE))
         prefs = getSharedPreferences("limiar", MODE_PRIVATE)
         val persisted = prefs.getString("tiles", null)
         tiles = if (persisted == null) initialTiles() else runCatching { TileCodec.decode(persisted) }.getOrElse {
@@ -305,6 +308,7 @@ class LauncherActivity : Activity() {
 
     private fun render() {
         coordinator.setVisible(emptySet())
+        tileFaces = emptyList()
         tileVisualStates.keys.retainAll(tiles.mapTo(mutableSetOf(), Tile::id))
         root.removeAllViews()
         if (page == Page.HOME) {
@@ -348,6 +352,7 @@ class LauncherActivity : Activity() {
                 val face = TileFace(this, t, data, weather, { readablePhotos },
                     app?.let { appIconDisplay.icon(it, independentBounds = true) }, app?.component?.packageName,
                     app?.key?.substringBefore("|")?.toLongOrNull(), editing, tileVisualStates.getOrPut(t.id) { TileVisualState(t.id) }) { editing }
+                face.updateGlobalColor(appearance.tileColor)
                 val params = FrameLayout.LayoutParams(t.size.width * stride - gap, t.size.height * stride - gap)
                 params.leftMargin = inset + t.cell.column * stride
                 params.topMargin = t.cell.row * stride
@@ -366,6 +371,7 @@ class LauncherActivity : Activity() {
                 container.addView(face, params)
                 faces.add(face)
             }
+            tileFaces = faces
             val add = button("Adicionar blocos") { addOptions() }
             container.addView(add, FrameLayout.LayoutParams(-2, -2).apply {
                 topMargin = bottom * stride + dp(8)
@@ -586,7 +592,7 @@ class LauncherActivity : Activity() {
     }
 
     private fun options() {
-        choose("Opções", listOf("Editar blocos", "Adicionar blocos", "Usar como tela inicial", "Sobre e privacidade")) {
+        choose("Opções", listOf("Editar blocos", "Adicionar blocos", "Usar como tela inicial", "Sobre e privacidade", "Configurações do Limiar")) {
             when (it) {
                 0 -> { if (page != Page.HOME) navigate(Page.HOME); editing = true; render() }
                 1 -> addOptions()
@@ -598,6 +604,9 @@ class LauncherActivity : Activity() {
                         startActivityForResult(manager.createRequestRoleIntent(RoleManager.ROLE_HOME), 200)
                     } else startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
                 }
+                4 -> AppearanceSettings(this, appearance) { color ->
+                    tileFaces.forEach { it.updateGlobalColor(color) }
+                }.show()
                 3 -> AlertDialog.Builder(this).setTitle("Limiar")
                     .setMessage("Fotos, contatos, agenda e notificações são tratados no aparelho. O bloco Clima envia somente coordenadas escolhidas ou aproximadas ao Open-Meteo. Dados meteorológicos: Open-Meteo.com.")
                     .setNeutralButton("Open-Meteo") { _, _ ->
