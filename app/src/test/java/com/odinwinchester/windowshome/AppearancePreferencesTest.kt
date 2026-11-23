@@ -7,13 +7,14 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class AppearancePreferencesTest {
-    @Test fun defaultAndIndividualColorsKeepTheirPrecedence() {
+    @Test fun globalColorOverridesIndividualAndResetRestoresIt() {
         val default = 0xff205c57.toInt()
         val global = solidTileColors.first().argb
         val individual = 0xff123456.toInt()
         assertEquals(default, resolveTileColor(null, null, default))
         assertEquals(global, resolveTileColor(null, global, default))
-        assertEquals(individual, resolveTileColor(individual, global, default))
+        assertEquals(global, resolveTileColor(individual, global, default))
+        assertEquals(individual, resolveTileColor(individual, null, default))
     }
 
     @Test fun selectionIsReadByANewInstanceAndResetRemovesTheOverride() {
