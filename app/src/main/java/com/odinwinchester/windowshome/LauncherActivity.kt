@@ -73,11 +73,11 @@ class LauncherActivity : Activity() {
     private var apps = emptyList<InstalledApp>()
     private var tiles = emptyList<Tile>()
     private var photoSelection = emptyList<Uri>()
+    private var readablePhotos = emptyList<Uri>()
     private var page = Page.HOME
     private var editing = false
     private var homeScroll = 0
-    private val motionTimes = mutableMapOf<String, Long>()
-    private var tileViews = emptyList<TileFace>()
+    private val tileVisualStates = mutableMapOf<String, TileVisualState>()
     private var photoForTile: String? = null
     private var running = false
     private var locationRequest: CancellationSignal? = null
@@ -109,7 +109,9 @@ class LauncherActivity : Activity() {
         appsQuery = savedInstanceState?.getString("query").orEmpty()
         photoForTile = savedInstanceState?.getString("photoTile")
         savedInstanceState?.getBundle("motion")?.let { bundle ->
-            for (key in bundle.keySet()) motionTimes[key] = bundle.getLong(key)
+            for (tile in tiles) if (bundle.containsKey(tile.id)) {
+                tileVisualStates[tile.id] = TileVisualState(tile.id, bundle.getLong(tile.id))
+            }
         }
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -198,8 +200,10 @@ class LauncherActivity : Activity() {
         outState.putInt("scroll", homeScroll)
         outState.putString("query", appsQuery)
         outState.putString("photoTile", photoForTile)
-        rememberMotion()
-        outState.putBundle("motion", Bundle().apply { motionTimes.forEach { (key, value) -> putLong(key, value) } })
+        val now = android.os.SystemClock.uptimeMillis()
+        outState.putBundle("motion", Bundle().apply {
+            tileVisualStates.forEach { (id, state) -> putLong(id, state.clock.elapsed(now)) }
+        })
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -260,7 +264,7 @@ class LauncherActivity : Activity() {
     }
 
     private fun refreshVisibleData() {
-        data.refresh(tiles.mapTo(mutableSetOf(), Tile::kind), photoSelection)
+        data.refresh(tiles.mapTo(mutableSetOf(), Tile::kind), readablePhotos)
         if (tiles.any { it.kind == Kind.WEATHER }) weather.refresh()
     }
 
@@ -299,15 +303,9 @@ class LauncherActivity : Activity() {
         render()
     }
 
-    private fun rememberMotion() {
-        tileViews.forEach { motionTimes[it.tile.id] = it.motionTime() }
-        motionTimes.keys.retainAll(tiles.mapTo(mutableSetOf(), Tile::id))
-    }
-
     private fun render() {
         coordinator.setVisible(emptySet())
-        rememberMotion()
-        tileViews = emptyList()
+        tileVisualStates.keys.retainAll(tiles.mapTo(mutableSetOf(), Tile::id))
         root.removeAllViews()
         if (page == Page.HOME) {
             val toolbar = LinearLayout(this).apply {
@@ -347,9 +345,9 @@ class LauncherActivity : Activity() {
             container.minimumHeight = maxOf(scroll.height, bottom * stride + dp(85))
             for (t in tiles) {
                 val app = installed[t.app]
-                val face = TileFace(this, t, data, weather, { photoSelection },
+                val face = TileFace(this, t, data, weather, { readablePhotos },
                     app?.let { appIconDisplay.icon(it, independentBounds = true) }, app?.component?.packageName,
-                    app?.key?.substringBefore("|")?.toLongOrNull(), editing, motionTimes[t.id] ?: 0L) { editing }
+                    app?.key?.substringBefore("|")?.toLongOrNull(), editing, tileVisualStates.getOrPut(t.id) { TileVisualState(t.id) }) { editing }
                 val params = FrameLayout.LayoutParams(t.size.width * stride - gap, t.size.height * stride - gap)
                 params.leftMargin = inset + t.cell.column * stride
                 params.topMargin = t.cell.row * stride
@@ -368,7 +366,6 @@ class LauncherActivity : Activity() {
                 container.addView(face, params)
                 faces.add(face)
             }
-            tileViews = faces
             val add = button("Adicionar blocos") { addOptions() }
             container.addView(add, FrameLayout.LayoutParams(-2, -2).apply {
                 topMargin = bottom * stride + dp(8)
@@ -763,7 +760,10 @@ class LauncherActivity : Activity() {
     private fun releaseUnusedImageAccess() {
         val used = photoSelection.mapTo(mutableSetOf(), Uri::toString)
         tiles.mapNotNullTo(used, Tile::image)
-        for (permission in contentResolver.persistedUriPermissions) {
+        val permissions = contentResolver.persistedUriPermissions
+        val readable = permissions.asSequence().filter { it.isReadPermission }.map { it.uri }.toSet()
+        readablePhotos = photoSelection.filter { it in readable }
+        for (permission in permissions) {
             if (permission.uri.toString() !in used && permission.isReadPermission) {
                 runCatching {
                     contentResolver.releasePersistableUriPermission(permission.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)

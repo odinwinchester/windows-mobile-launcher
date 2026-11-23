@@ -38,30 +38,23 @@ class VisibleTileClock(initialElapsed: Long) {
     fun elapsed(now: Long) = accumulated + (visibleSince?.let { (now - it).coerceAtLeast(0L) } ?: 0L)
 }
 
-/** Phase is measured in visible uptime. Replacing content starts at the canonical face. */
-class HistoricalPlayback<T>(private val initialStagger: Long) {
-    var content: T? = null
-        private set
-    private var started = 0L
+/** Only timing is retained here. The renderer always reads current, authorized content. */
+class HistoricalPlayback(private val initialStagger: Long, private val periodOffset: Long = 0L) {
+    private var started: Long? = null
 
-    fun sample(value: T?, effect: HistoricalEffect, count: Int, elapsed: Long): HistoricalFrame {
-        if (value == null || count < 2) {
-            content = null
-            return HistoricalFrame()
-        }
-        if (content != value) {
-            content = value
-            started = elapsed
-        }
-        val time = (elapsed - started).coerceAtLeast(0L)
-        val first = effect.period + initialStagger
+    fun sample(effect: HistoricalEffect, count: Int, elapsed: Long): HistoricalFrame {
+        if (count < 2) return HistoricalFrame()
+        val origin = started ?: elapsed.also { started = it }
+        val period = effect.period + periodOffset
+        val time = (elapsed - origin).coerceAtLeast(0L)
+        val first = period + initialStagger
         if (time < first) return HistoricalFrame(wait = first - time)
         val local = time - first
-        val step = local / effect.period
+        val step = local / period
         val current = ((step + 1) % count).toInt()
-        val position = local % effect.period
+        val position = local % period
         if (position >= effect.duration) {
-            return HistoricalFrame(current, current, wait = effect.period - position)
+            return HistoricalFrame(current, current, wait = period - position)
         }
         val linear = position / effect.duration.toFloat()
         val progress = linear * linear * (3f - 2f * linear)

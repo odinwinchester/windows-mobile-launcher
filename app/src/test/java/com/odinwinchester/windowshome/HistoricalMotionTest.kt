@@ -9,9 +9,9 @@ import org.junit.Test
 
 class HistoricalMotionTest {
     @Test fun flipSwitchesContentAtTheEdgeWithoutMirroringAndReturns() {
-        val playback = HistoricalPlayback<String>(0)
+        val playback = HistoricalPlayback(0)
         val effect = HistoricalEffect.FLIP
-        fun frame(at: Long) = playback.sample("18° / 26°", effect, 2, at)
+        fun frame(at: Long) = playback.sample(effect, 2, at)
         assertEquals(0, frame(0).flipFace)
         assertEquals(0, frame(effect.period + effect.duration / 4).flipFace)
         val edge = frame(effect.period + effect.duration / 2)
@@ -26,21 +26,19 @@ class HistoricalMotionTest {
 
     @Test fun peekSlidesInAndOutWithinViewportAtDifferentHeights() {
         val effect = HistoricalEffect.PEEK
-        val playback = HistoricalPlayback<String>(0)
-        fun frame(at: Long) = playback.sample("Título público", effect, 2, at)
-        assertFalse(frame(0).isTransitioning)
         for (height in listOf(60f, 120f, 240f)) {
+            val playback = HistoricalPlayback(0)
+            fun frame(at: Long) = playback.sample(effect, 2, at)
+            assertFalse(frame(0).isTransitioning)
             assertEquals(-height, frame(effect.period).peekOffset(height), 0f)
             assertEquals(-height / 2, frame(effect.period + effect.duration / 2).peekOffset(height), 0f)
             assertEquals(0f, frame(effect.period + effect.duration).peekOffset(height), 0f)
             assertEquals(-height / 2, frame(2 * effect.period + effect.duration / 2).peekOffset(height), 0f)
             assertEquals(-height, frame(2 * effect.period + effect.duration).peekOffset(height), 0f)
-            playback.sample(null, effect, 0, 0)
-            frame(0)
         }
     }
 
-    @Test fun calendarCyclesDistinctVisibleEventsAndRestartsAfterReplacement() {
+    @Test fun calendarCyclesDistinctVisibleEventsWithoutRetainingOldContent() {
         val date = Instant.parse("2026-11-23T09:00:00Z")
         val first = Appointment("Reunião", date, date.plusSeconds(60), false)
         val second = first.copy(title = "Consulta", start = date.plusSeconds(120))
@@ -49,36 +47,68 @@ class HistoricalMotionTest {
         val items = cycleAppointments(listOf(first, first, second, third), true)
         assertEquals(listOf(first, second, third), items)
         val effect = HistoricalEffect.CYCLE
-        val playback = HistoricalPlayback<List<Appointment>>(0)
-        assertEquals(0, playback.sample(items, effect, items.size, 0).current)
+        val playback = HistoricalPlayback(0)
+        assertEquals(0, playback.sample(effect, items.size, 0).current)
         for (step in 1..3) {
-            val middle = playback.sample(items, effect, items.size, step * effect.period + effect.duration / 2)
+            val middle = playback.sample(effect, items.size, step * effect.period + effect.duration / 2)
             assertEquals((step - 1) % 3, middle.previous)
             assertEquals(step % 3, middle.current)
             assertEquals(-20f to 20f, middle.cycleOffsets(40f))
         }
-        assertEquals(HistoricalFrame(), playback.sample(listOf(first), effect, 1, 30_000))
-        assertEquals(0, playback.sample(items, effect, 3, 30_100).current)
+        assertEquals(HistoricalFrame(), playback.sample(effect, 1, 30_000))
+        assertEquals(1, playback.sample(effect, 3, 30_100).current)
     }
 
     @Test fun playbackUsesVisibleTimeAndIndependentFirstDeadlines() {
-        val fast = HistoricalPlayback<String>(0)
-        val staggered = HistoricalPlayback<String>(750)
+        val fast = HistoricalPlayback(0)
+        val staggered = HistoricalPlayback(750)
         val effect = HistoricalEffect.FLIP
-        fast.sample("Previsão disponível", effect, 2, 0)
-        staggered.sample("Previsão disponível", effect, 2, 0)
+        fast.sample(effect, 2, 0)
+        staggered.sample(effect, 2, 0)
         val during = effect.period + 100
-        val frame = fast.sample("Previsão disponível", effect, 2, during)
+        val frame = fast.sample(effect, 2, during)
         assertTrue(frame.isTransitioning)
-        assertFalse(staggered.sample("Previsão disponível", effect, 2, during).isTransitioning)
+        assertFalse(staggered.sample(effect, 2, during).isTransitioning)
         val clock = VisibleTileClock(0)
         clock.setVisible(true, 0)
         clock.setVisible(false, during)
         assertEquals(during, clock.elapsed(during + 20_000))
         clock.setVisible(true, during + 20_000)
-        assertEquals(frame, fast.sample("Previsão disponível", effect, 2, clock.elapsed(during + 20_000)))
+        assertEquals(frame, fast.sample(effect, 2, clock.elapsed(during + 20_000)))
         assertEquals(during + 32, clock.elapsed(during + 20_032))
-        assertEquals(HistoricalFrame(), fast.sample(null, effect, 0, during))
+        assertEquals(HistoricalFrame(), fast.sample(effect, 0, during))
+    }
+
+    @Test fun reconstructedHomeReusesPhaseByTileId() {
+        val states = mutableMapOf<String, TileVisualState>()
+        fun bind() = states.getOrPut("personas") { TileVisualState("personas") }
+        val old = bind()
+        val effect = HistoricalEffect.CYCLE
+        old.clock.setVisible(true, 0)
+        old.historical.sample(effect, 3, 0)
+        val sampleAt = effect.period + old.periodOffset +
+            Math.floorMod("personas".hashCode(), 1_200) + 120
+        val frame = old.historical.sample(effect, 3, old.clock.elapsed(sampleAt))
+        assertTrue(frame.isTransitioning)
+        // A–Z removes visual work. Rebinding uses the same state and the same permitted data.
+        old.clock.setVisible(false, sampleAt)
+        val rebound = bind()
+        rebound.clock.setVisible(true, sampleAt + 20_000)
+        assertEquals(frame, rebound.historical.sample(effect, 3, rebound.clock.elapsed(sampleAt + 20_000)))
+        assertTrue(old === rebound)
+        assertEquals(HistoricalFrame(), rebound.historical.sample(effect, 0, rebound.clock.elapsed(sampleAt + 20_000)))
+    }
+
+    @Test fun ongoingCadenceCanDifferAfterTheFirstTransition() {
+        val effect = HistoricalEffect.FLIP
+        val fast = HistoricalPlayback(0, 0)
+        val slow = HistoricalPlayback(0, 800)
+        fast.sample(effect, 2, 0)
+        slow.sample(effect, 2, 0)
+        val at = 2 * effect.period + 100
+        assertTrue(fast.sample(effect, 2, at).isTransitioning)
+        assertFalse(slow.sample(effect, 2, at).isTransitioning)
+        assertEquals(1, slow.sample(effect, 2, at).current)
     }
 
     @Test fun peekUsesOnlyExistingNonblankSummariesFromMatchingProfile() {
