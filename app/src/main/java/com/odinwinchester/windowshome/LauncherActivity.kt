@@ -349,7 +349,7 @@ class LauncherActivity : Activity() {
                 val app = installed[t.app]
                 val face = TileFace(this, t, data, weather, { photoSelection },
                     app?.let { appIconDisplay.icon(it, independentBounds = true) }, app?.component?.packageName,
-                    app?.key?.substringBefore("|")?.toLongOrNull(), editing, motionTimes[t.id] ?: 0L)
+                    app?.key?.substringBefore("|")?.toLongOrNull(), editing, motionTimes[t.id] ?: 0L) { editing }
                 val params = FrameLayout.LayoutParams(t.size.width * stride - gap, t.size.height * stride - gap)
                 params.leftMargin = inset + t.cell.column * stride
                 params.topMargin = t.cell.row * stride
@@ -357,6 +357,7 @@ class LauncherActivity : Activity() {
                 face.setOnLongClickListener {
                     if (!editing) {
                         editing = true
+                        coordinator.redraw()
                         // Keep this View attached until drop so the system has a valid shadow source.
                     }
                     val started = it.startDragAndDrop(ClipData.newPlainText("tile", t.id),
