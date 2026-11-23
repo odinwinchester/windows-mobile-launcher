@@ -37,7 +37,7 @@ internal val solidTileColors = listOf(
 )
 
 internal fun resolveTileColor(individual: Int?, global: Int?, default: Int): Int =
-    individual ?: global ?: default
+    global ?: individual ?: default
 
 internal class AppearancePreferences(private val store: SharedPreferences) {
     var tileColor: Int?
@@ -163,7 +163,7 @@ internal class AppearanceSettings(
     }
 
     private fun showColors() {
-        description("Cor dos blocos sem personalização individual.")
+        description("Cor aplicada a todos os blocos. Padrão do Limiar restaura as cores anteriores.")
         val options = listOf("Padrão do Limiar" to null) + solidTileColors.map { it.name to it.argb }
         val rows = mutableListOf<Pair<Int?, TextView>>()
         fun markSelection() {
