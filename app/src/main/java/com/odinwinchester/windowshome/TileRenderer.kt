@@ -195,7 +195,7 @@ class TileFace(
             HistoricalEffect.FLIP -> weather.value
             HistoricalEffect.PEEK -> peekSummary()
             HistoricalEffect.CYCLE -> appointmentCycle()
-            HistoricalEffect.ICON, null -> null
+            HistoricalEffect.SURFACE, null -> null
         }
         val next = if (effect == null) HistoricalFrame() else {
             val count = if (content is List<*>) content.size else 2
@@ -264,6 +264,11 @@ class TileFace(
             flipMatrix.postTranslate(w / 2, h / 2)
             canvas.concat(flipMatrix)
         }
+        if (!locked && !editingNow() && activeEffect == HistoricalEffect.SURFACE &&
+            historicalFrame.isTransitioning && ValueAnimator.areAnimatorsEnabled()) {
+            val scale = AppTileMotion.surfaceScale(historicalFrame)
+            canvas.scale(scale, scale, bounds.centerX(), bounds.centerY())
+        }
         ink.color = faceColor
         canvas.drawRect(bounds, ink)
         tile.image?.takeUnless { locked }?.let { data.image(Uri.parse(it), w.roundToInt()) }?.let {
@@ -310,16 +315,7 @@ class TileFace(
                     val left = (w - size).roundToInt() / 2
                     val top = (h * .45f - size / 2).roundToInt()
                     setBounds(left, top, left + size, top + size)
-                    val lift = if (!locked && !editingNow() && activeEffect == HistoricalEffect.ICON &&
-                        ValueAnimator.areAnimatorsEnabled()) AppTileMotion.emphasis(historicalFrame) else 0f
-                    if (lift == 0f) draw(canvas) else {
-                        val saved = canvas.save()
-                        canvas.translate(0f, -size * .14f * lift)
-                        val scale = 1f - .10f * lift
-                        canvas.scale(scale, scale, left + size / 2f, top + size / 2f)
-                        draw(canvas)
-                        canvas.restoreToCount(saved)
-                    }
+                    draw(canvas)
                 } ?: text(canvas, tile.title.take(1), padding, h * .55f, 28f * density)
                 if (!locked) drawNoticePeek(canvas, padding, w, h)
                 val count = NoticeFeed.items.count { it.packageName == appPackage && it.profile == appProfile }

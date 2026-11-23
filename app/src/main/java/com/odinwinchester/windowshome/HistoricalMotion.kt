@@ -1,7 +1,7 @@
 package com.odinwinchester.windowshome
 
 enum class HistoricalEffect(val period: Long, val duration: Long) {
-    FLIP(7_000, 560), PEEK(6_500, 440), CYCLE(7_500, 480), ICON(8_500, 640)
+    FLIP(7_000, 560), PEEK(6_500, 440), CYCLE(7_500, 480), SURFACE(8_500, 640)
 }
 
 data class HistoricalFrame(
@@ -49,12 +49,13 @@ class TileSchedule(val startedAt: Long, private val seed: Int, private val sprea
 object AppTileMotion {
     fun effect(hasIcon: Boolean, hasSummary: Boolean, heightDp: Float): HistoricalEffect? = when {
         hasSummary && heightDp >= 56f -> HistoricalEffect.PEEK
-        hasIcon && heightDp > 0f -> HistoricalEffect.ICON
+        hasIcon && heightDp > 0f -> HistoricalEffect.SURFACE
         else -> null
     }
 
-    // A restrained lift and return, applied only to the original drawable.
-    fun emphasis(frame: HistoricalFrame): Float = 4f * frame.progress * (1f - frame.progress)
+    // Scale the complete face uniformly about the fixed center of the cell.
+    fun surfaceScale(frame: HistoricalFrame): Float =
+        1f - .14f * (4f * frame.progress * (1f - frame.progress))
 }
 
 fun cycleAppointments(appointments: List<Appointment>, showTime: Boolean): List<Appointment> =

@@ -76,7 +76,7 @@ class HistoricalMotionTest {
     }
 
     @Test fun independentDeadlinesVaryAcrossTilesAndSuccessiveCycles() {
-        val effect = HistoricalEffect.ICON
+        val effect = HistoricalEffect.SURFACE
         val a = TileSchedule(0, "discord".hashCode())
         val b = TileSchedule(0, "drive".hashCode())
         fun delay(clock: TileSchedule, time: Long) = clock.sample(time, effect.period, effect.duration, 2).wait
@@ -91,16 +91,35 @@ class HistoricalMotionTest {
         assertTrue(intervals.all { it in (effect.period - 2_200)..(effect.period + 2_200) })
     }
 
-    @Test fun smallAppsCanMoveOnlyTheirOriginalIconAndUnavailableContentIsStatic() {
+    @Test fun smallAppsCanMoveTheirFaceWithoutSecondaryContent() {
         for (height in listOf(45f, 100f, 230f)) {
-            assertEquals(HistoricalEffect.ICON, AppTileMotion.effect(true, false, height))
+            assertEquals(HistoricalEffect.SURFACE, AppTileMotion.effect(true, false, height))
             assertNull(AppTileMotion.effect(false, false, height))
         }
-        assertEquals(HistoricalEffect.ICON, AppTileMotion.effect(true, true, 45f))
+        assertEquals(HistoricalEffect.SURFACE, AppTileMotion.effect(true, true, 45f))
         assertEquals(HistoricalEffect.PEEK, AppTileMotion.effect(true, true, 100f))
-        assertEquals(0f, AppTileMotion.emphasis(HistoricalFrame()), 0f)
-        assertEquals(1f, AppTileMotion.emphasis(HistoricalFrame(progress = .5f)), 0f)
+
         assertEquals(HistoricalFrame(), TileSchedule(0, 0).sample(9_000, 7_000, 480, 0))
+    }
+
+    @Test fun completeSurfaceContractsAndReturnsInsideFixedCell() {
+        for ((width, height) in listOf(48f to 48f, 100f to 100f, 208f to 100f, 208f to 208f)) {
+            fun map(point: Float, center: Float, scale: Float) = center + (point - center) * scale
+            for (progress in listOf(0f, .25f, .5f, .75f, 1f)) {
+                val scale = AppTileMotion.surfaceScale(HistoricalFrame(progress = progress))
+                val left = map(0f, width / 2, scale)
+                val right = map(width, width / 2, scale)
+                val top = map(0f, height / 2, scale)
+                val bottom = map(height, height / 2, scale)
+                assertTrue(left >= 0 && top >= 0 && right <= width && bottom <= height)
+                assertEquals(width / 2, (left + right) / 2, .001f)
+                assertEquals(height / 2, (top + bottom) / 2, .001f)
+                assertEquals(width / height, (right - left) / (bottom - top), .001f)
+                if (progress > 0 && progress < 1) assertTrue(left > 0 && top > 0)
+                else assertEquals(1f, scale, 0f)
+            }
+        }
+        assertEquals(.86f, AppTileMotion.surfaceScale(HistoricalFrame(progress = .5f)), .001f)
     }
 
     @Test fun peekUsesOnlyExistingNonblankSummariesFromMatchingProfile() {
