@@ -12,7 +12,13 @@ import android.graphics.drawable.Drawable
 import android.os.Process
 import kotlin.math.roundToInt
 
-enum class AppIconStyle { METRO, ANDROID }
+enum class AppIconStyle {
+    METRO, ANDROID;
+
+    companion object {
+        val default = ANDROID
+    }
+}
 
 enum class MetroSymbol(val glyph: String) {
     PHONE("\uE13A"), MESSAGES("\uE15F"), PEOPLE("\uE125"), CALENDAR("\uE163"),
@@ -57,11 +63,15 @@ object MetroSymbols {
         "com.android.vending" to MetroSymbol.STORE
     )
 
-    fun symbolFor(packageName: String, style: AppIconStyle, isCurrentProfile: Boolean): MetroSymbol? =
+    fun symbolFor(
+        packageName: String,
+        style: AppIconStyle = AppIconStyle.default,
+        isCurrentProfile: Boolean
+    ): MetroSymbol? =
         if (style == AppIconStyle.METRO && isCurrentProfile) packages[packageName] else null
 }
 
-class AppIconDisplay(private val context: Context, private val style: AppIconStyle = AppIconStyle.METRO) {
+class AppIconDisplay(private val context: Context, private val style: AppIconStyle = AppIconStyle.default) {
     private val font by lazy { runCatching { context.resources.getFont(R.font.winjs_symbols) }.getOrNull() }
 
     fun icon(app: InstalledApp, independentBounds: Boolean = false): Drawable? {
@@ -73,8 +83,32 @@ class AppIconDisplay(private val context: Context, private val style: AppIconSty
                 if (icon.hasGlyph) return icon
             }
         }
-        return if (independentBounds) app.icon?.constantState?.newDrawable()?.mutate() else app.icon
+        val original = app.icon ?: return null
+        if (!independentBounds) return original
+        return original.constantState?.newDrawable(context.resources)?.mutate()
+            ?: IndependentIconBounds(original)
     }
+}
+
+/** Some profile-badged drawables cannot be cloned. Keep their A–Z bounds intact. */
+private class IndependentIconBounds(private val original: Drawable) : Drawable() {
+    private val previousBounds = Rect()
+
+    override fun draw(canvas: Canvas) {
+        original.copyBounds(previousBounds)
+        try {
+            original.bounds = bounds
+            original.draw(canvas)
+        } finally {
+            original.bounds = previousBounds
+        }
+    }
+
+    override fun setAlpha(alpha: Int) = Unit
+    override fun setColorFilter(colorFilter: ColorFilter?) = Unit
+
+    @Deprecated("Opacity is inferred by the drawing framework")
+    override fun getOpacity() = PixelFormat.TRANSLUCENT
 }
 
 private class SymbolDrawable(private val glyph: String, font: Typeface, private val iconSize: Int) : Drawable() {

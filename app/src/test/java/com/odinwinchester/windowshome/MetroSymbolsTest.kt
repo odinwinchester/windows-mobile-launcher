@@ -35,6 +35,14 @@ class MetroSymbolsTest {
         assertNull(MetroSymbols.symbolFor("com.android.chrome.copy", AppIconStyle.METRO, true))
     }
 
+    @Test fun defaultStyleKeepsOriginalIconsForMappedAndUnmappedPackagesInBothProfiles() {
+        assertEquals(AppIconStyle.ANDROID, AppIconStyle.default)
+        for (packageName in listOf("com.android.settings", "com.google.android.gm", "com.discord")) {
+            assertNull(MetroSymbols.symbolFor(packageName, isCurrentProfile = true))
+            assertNull(MetroSymbols.symbolFor(packageName, isCurrentProfile = false))
+        }
+    }
+
     @Test fun androidStyleAndOtherProfilesKeepAndroidIcons() {
         assertNull(MetroSymbols.symbolFor("com.google.android.gm", AppIconStyle.ANDROID, true))
         assertNull(MetroSymbols.symbolFor("com.google.android.gm", AppIconStyle.METRO, false))
