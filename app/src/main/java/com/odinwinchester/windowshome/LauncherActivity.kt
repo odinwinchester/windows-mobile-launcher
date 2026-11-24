@@ -120,6 +120,10 @@ class LauncherActivity : Activity() {
         tiles = if (persisted == null) initialTiles() else runCatching { TileCodec.decode(persisted) }.getOrElse {
             runCatching { TileCodec.decode(prefs.getString("tiles_previous", "[]") ?: "[]") }.getOrDefault(emptyList())
         }
+        val clockTiles = tiles.map(::associateClockTile)
+        if (clockTiles != tiles && prefs.edit()
+                .putString("tiles_previous", TileCodec.encode(tiles))
+                .putString("tiles", TileCodec.encode(clockTiles)).commit()) tiles = clockTiles
         if (!prefs.getBoolean("limiar_settings_pinned", false)) {
             val settingsPackage = Intent(Settings.ACTION_SETTINGS).resolveActivity(packageManager)?.packageName
             val next = installSettingsTile(tiles, settingsPackage)
@@ -1039,7 +1043,7 @@ class LauncherActivity : Activity() {
             toast("Já está fixado")
             return
         }
-        update(TileGrid.place(tiles, Tile(kind = Kind.APP, title = app.label, app = app.key)))
+        update(TileGrid.place(tiles, associateClockTile(Tile(kind = Kind.APP, title = app.label, app = app.key))))
         toast("Fixado em Início")
     }
 
@@ -1180,6 +1184,8 @@ class LauncherActivity : Activity() {
                 .setNegativeButton("Cancelar", null).show()
             Kind.WEATHER -> placeDialog()
             Kind.CLOCK -> {
+                val linked = apps.firstOrNull { it.key == tile.app }
+                if (linked != null && drawer.open(linked)) return
                 val intent = Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS)
                 runCatching { startActivity(intent) }.onFailure { toast("Relógio do sistema indisponível") }
             }
