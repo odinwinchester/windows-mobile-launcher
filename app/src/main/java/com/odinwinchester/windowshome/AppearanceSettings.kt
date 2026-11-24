@@ -62,6 +62,20 @@ internal fun accentForeground(selected: Int?, fallback: Int): Int {
 }
 
 internal class AppearancePreferences(private val store: SharedPreferences) {
+    var iconStyle: AppIconStyle
+        get() = AppIconStyle.entries.firstOrNull { it.name == store.getString("icon_style", null) }
+            ?: AppIconStyle.default
+        set(value) { store.edit().putString("icon_style", value.name).apply() }
+
+    fun customIcon(appKey: String): String? = store.getString("icon_for:$appKey", null)
+
+    fun setCustomIcon(appKey: String, value: String?) {
+        val edit = store.edit()
+        val key = "icon_for:$appKey"
+        if (value == null) edit.remove(key) else edit.putString(key, value)
+        edit.apply()
+    }
+
     var tileColor: Int?
         get() = if (store.contains("tile_color")) store.getInt("tile_color", 0) else null
         set(value) {
@@ -98,11 +112,12 @@ internal class AppearanceSettings(
     private val pinSettings: () -> Unit,
     private val requestHome: () -> Unit,
     private val about: () -> Unit,
-    private val configureLiveTile: () -> Unit
+    private val configureLiveTile: () -> Unit,
+    private val onIconsChanged: () -> Unit
 ) : Dialog(activity, android.R.style.Theme_Material_NoActionBar) {
     private enum class Section(val title: String) {
         SETTINGS("configurações"), PERSONALIZATION("personalização"), START("início"),
-        COLORS("cores"), LIVE_TILES("live tiles")
+        COLORS("cores"), ICONS("ícones"), LIVE_TILES("live tiles")
     }
 
     private val screenColor = Color.BLACK
@@ -180,6 +195,7 @@ internal class AppearanceSettings(
             Section.SETTINGS -> {
                 action("Personalização") { open(Section.PERSONALIZATION) }
                 action("Cores") { open(Section.COLORS) }
+                action("Ícones") { open(Section.ICONS) }
                 action("Tela inicial") { open(Section.START) }
                 action("Live Tiles") { open(Section.LIVE_TILES) }
                 action("Configurações do Android") {
@@ -191,7 +207,10 @@ internal class AppearanceSettings(
                 }
                 action("Sobre o Limiar") { dismiss(); about() }
             }
-            Section.PERSONALIZATION -> action("Cores") { open(Section.COLORS) }
+            Section.PERSONALIZATION -> {
+                action("Cores") { open(Section.COLORS) }
+                action("Ícones") { open(Section.ICONS) }
+            }
             Section.START -> {
                 action("Editar blocos") { dismiss(); editHome() }
                 action("Adicionar blocos") { dismiss(); addTiles() }
@@ -199,6 +218,17 @@ internal class AppearanceSettings(
                 action("Usar como tela inicial") { dismiss(); requestHome() }
             }
             Section.COLORS -> showColors()
+            Section.ICONS -> {
+                for (style in AppIconStyle.entries) {
+                    val checked = style == preferences.iconStyle
+                    action(if (checked) "✓  ${style.label}" else style.label) {
+                        preferences.iconStyle = style
+                        onIconsChanged()
+                        display(Section.ICONS)
+                    }.isSelected = checked
+                }
+                description("No modo Personalizado, escolha o ícone pelo menu individual do aplicativo.")
+            }
             Section.LIVE_TILES -> action("Configurar conteúdo") { dismiss(); configureLiveTile() }
         }
     }

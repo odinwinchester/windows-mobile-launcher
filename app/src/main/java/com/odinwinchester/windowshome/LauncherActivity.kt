@@ -358,7 +358,7 @@ class LauncherActivity : Activity() {
                 val app = installed[t.app]
                 val face = TileFace(this, t, data, weather, { readablePhotos },
                     if (t.app == LIMIAR_SETTINGS_KEY) appIconDisplay.settingsIcon()
-                    else app?.let { appIconDisplay.icon(it, independentBounds = true) }, app?.component?.packageName,
+                    else app?.let(::displayIcon), app?.component?.packageName,
                     app?.key?.substringBefore("|")?.toLongOrNull(), editing, tileVisualStates.getOrPut(t.id) { TileVisualState(t.id) }) { editing }
                 face.updateGlobalColor(appearance.tileColor)
                 val params = FrameLayout.LayoutParams(t.size.width * stride - gap, t.size.height * stride - gap)
@@ -589,7 +589,7 @@ class LauncherActivity : Activity() {
                     }
                     (line.getChildAt(0) as ImageView).apply {
                         setBackgroundColor(appearance.tileColor ?: 0xff313c48.toInt())
-                        setImageDrawable(appIconDisplay.icon(app))
+                        setImageDrawable(displayIcon(app))
                     }
                     (line.getChildAt(1) as TextView).text = app.label
                     line.setOnClickListener { if (!drawer.open(app)) toast("Aplicativo indisponível") }
@@ -613,8 +613,10 @@ class LauncherActivity : Activity() {
     private fun showAppActions(app: InstalledApp) {
         AlertDialog.Builder(this)
             .setTitle(app.label)
-            .setItems(arrayOf("Fixar na tela inicial")) { _, _ ->
-                apps.firstOrNull { it.key == app.key }?.let(::pin) ?: toast("Aplicativo indisponível")
+            .setItems(arrayOf("Fixar na tela inicial", "Escolher ícone")) { _, index ->
+                if (index == 0) {
+                    apps.firstOrNull { it.key == app.key }?.let(::pin) ?: toast("Aplicativo indisponível")
+                } else chooseAppIcon(app.key, app.label)
             }
             .setNegativeButton("Cancelar", null)
             .show()
@@ -628,6 +630,29 @@ class LauncherActivity : Activity() {
         }.show()
     }
 
+    private fun displayIcon(app: InstalledApp) =
+        appIconDisplay.icon(app, appearance.iconStyle, appearance.customIcon(app.key))
+
+    private fun chooseAppIcon(appKey: String, label: String) {
+        val choices = listOf("Lumia automático" to null, "Ícone original Android" to AppIconStyle.ANDROID.name) +
+            MetroSymbol.entries.map { it.label to it.name }
+        val current = appearance.customIcon(appKey)
+        choose("Ícone · $label", choices.map { (name, value) -> if (current == value) "✓  $name" else name }) { index ->
+            appearance.setCustomIcon(appKey, choices[index].second)
+            appearance.iconStyle = AppIconStyle.CUSTOM
+            refreshIcons()
+        }
+    }
+
+    private fun refreshIcons() {
+        val installed = apps.associateBy(InstalledApp::key)
+        tileFaces.forEach { face ->
+            if (face.tile.kind == Kind.APP && face.tile.app != LIMIAR_SETTINGS_KEY)
+                face.updateAppIcon(installed[face.tile.app]?.let(::displayIcon))
+        }
+        if (page == Page.APPS) (appList.adapter as? BaseAdapter)?.notifyDataSetChanged()
+    }
+
     private fun pin(app: InstalledApp) {
         if (tiles.any { it.app == app.key || it.children.any { member -> member.key == app.key } }) {
             toast("Já está fixado")
@@ -639,7 +664,7 @@ class LauncherActivity : Activity() {
 
     private fun options() {
         AppearanceSettings(this, appearance, ::selectAppearanceColor, ::startEditing,
-            ::addOptions, ::pinSettings, ::requestHomeRole, ::aboutLauncher, ::chooseLiveTile).show()
+            ::addOptions, ::pinSettings, ::requestHomeRole, ::aboutLauncher, ::chooseLiveTile, ::refreshIcons).show()
     }
 
     private fun startEditing() {
@@ -669,6 +694,9 @@ class LauncherActivity : Activity() {
     private fun aboutLauncher() {
         AlertDialog.Builder(this).setTitle("Limiar")
             .setMessage("Fotos, contatos, agenda e notificações são tratados no aparelho. O bloco Clima envia somente coordenadas escolhidas ou aproximadas ao Open-Meteo.")
+            .setNeutralButton("Open-Meteo") { _, _ ->
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://open-meteo.com/"))) }
+            }
             .setPositiveButton("Fechar", null).show()
     }
 
@@ -700,6 +728,7 @@ class LauncherActivity : Activity() {
             "Remover da tela inicial" to { update(tiles.filterNot { it.id == tile.id }) }
         )
         if (tile.app == LIMIAR_SETTINGS_KEY) actions.add(0, "Abrir configurações" to ::options)
+        else tile.app?.let { key -> actions.add(0, "Escolher ícone" to { chooseAppIcon(key, tile.title) }) }
         if (tile.kind == Kind.FOLDER) actions.add(0, "Editar pasta" to { folder(tile, true) })
         if (tile.kind == Kind.APP || tile.kind == Kind.FOLDER) actions.add(0, "Agrupar" to { groupTile(tile) })
         if (tile.kind in Kind.PEOPLE..Kind.WEATHER) actions.add(0, "Configurar bloco" to { activate(tile) })

@@ -17,7 +17,7 @@ class AppearancePreferencesTest {
     }
 
     @Test fun selectionIsReadByANewInstanceAndResetRemovesTheOverride() {
-        val values = mutableMapOf<String, Int>()
+        val values = mutableMapOf<String, Any>()
         val store = fakeStore(values)
         assertNull(AppearancePreferences(store).tileColor)
         val blue = 0xff0078d7.toInt()
@@ -70,6 +70,24 @@ class AppearancePreferencesTest {
         assertEquals(listOf(modern), installSettingsTile(listOf(modern), null))
     }
 
+    @Test fun iconStyleAndOverridesPersistWithoutMixingProfiles() {
+        val values = mutableMapOf<String, Any>()
+        val primary = "0|com.example/.Main"
+        val work = "11|com.example/.Main"
+        val prefs = AppearancePreferences(fakeStore(values))
+        assertEquals(AppIconStyle.METRO, prefs.iconStyle)
+        prefs.iconStyle = AppIconStyle.CUSTOM
+        prefs.setCustomIcon(primary, MetroSymbol.BROWSER.name)
+        prefs.setCustomIcon(work, AppIconStyle.ANDROID.name)
+        val reopened = AppearancePreferences(fakeStore(values))
+        assertEquals(AppIconStyle.CUSTOM, reopened.iconStyle)
+        assertEquals(MetroSymbol.BROWSER.name, reopened.customIcon(primary))
+        assertEquals(AppIconStyle.ANDROID.name, reopened.customIcon(work))
+        reopened.setCustomIcon(primary, null)
+        assertNull(reopened.customIcon(primary))
+        assertEquals(AppIconStyle.ANDROID.name, reopened.customIcon(work))
+    }
+
     private fun luminance(argb: Int): Double {
         fun linear(shift: Int): Double {
             val srgb = ((argb ushr shift) and 255) / 255.0
@@ -78,10 +96,10 @@ class AppearancePreferencesTest {
         return 0.2126 * linear(16) + 0.7152 * linear(8) + 0.0722 * linear(0)
     }
 
-    private fun fakeStore(values: MutableMap<String, Int>): SharedPreferences {
+    private fun fakeStore(values: MutableMap<String, Any>): SharedPreferences {
         val editor = proxy(SharedPreferences.Editor::class.java) { self, method, args ->
             when (method) {
-                "putInt" -> self.also { values[args[0] as String] = args[1] as Int }
+                "putInt", "putString" -> self.also { values[args[0] as String] = args[1] }
                 "remove" -> self.also { values.remove(args[0] as String) }
                 "apply" -> null
                 else -> error(method)
@@ -90,7 +108,7 @@ class AppearancePreferencesTest {
         return proxy(SharedPreferences::class.java) { _, method, args ->
             when (method) {
                 "contains" -> values.containsKey(args[0] as String)
-                "getInt" -> values[args[0] as String] ?: args[1]
+                "getInt", "getString" -> values[args[0] as String] ?: args[1]
                 "edit" -> editor
                 else -> error(method)
             }

@@ -127,7 +127,7 @@ class TileFace(
     private val data: TileData,
     private val weather: Weather,
     private val photos: () -> List<Uri>,
-    private val icon: Drawable?,
+    private var icon: Drawable?,
     private val appPackage: String?,
     private val appProfile: Long?,
     private val editing: Boolean,
@@ -387,6 +387,11 @@ class TileFace(
     }
 
     private var faceColor = tile.color ?: defaultFaceColor
+
+    fun updateAppIcon(drawable: Drawable?) {
+        icon = drawable
+        invalidate()
+    }
 
     fun updateGlobalColor(color: Int?, individual: Int? = tile.color) {
         val next = resolveTileColor(individual, color.takeIf { tile.kind.followsGlobalColor() }, defaultFaceColor)

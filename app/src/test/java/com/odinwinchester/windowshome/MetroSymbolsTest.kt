@@ -35,12 +35,18 @@ class MetroSymbolsTest {
         assertNull(MetroSymbols.symbolFor("com.android.chrome.copy", AppIconStyle.METRO, true))
     }
 
-    @Test fun defaultStyleKeepsOriginalIconsForMappedAndUnmappedPackagesInBothProfiles() {
-        assertEquals(AppIconStyle.ANDROID, AppIconStyle.default)
-        for (packageName in listOf("com.android.settings", "com.google.android.gm", "com.discord")) {
-            assertNull(MetroSymbols.symbolFor(packageName, isCurrentProfile = true))
-            assertNull(MetroSymbols.symbolFor(packageName, isCurrentProfile = false))
-        }
+    @Test fun defaultStyleUsesLumiaAndCustomChoiceIsOnlyAppliedInCustomMode() {
+        assertEquals(AppIconStyle.METRO, AppIconStyle.default)
+        assertEquals(IconChoice(false, MetroSymbol.MAIL),
+            iconChoice(AppIconStyle.default, "CLOCK", MetroSymbol.MAIL))
+        assertEquals(IconChoice(false, MetroSymbol.CLOCK),
+            iconChoice(AppIconStyle.CUSTOM, "CLOCK", MetroSymbol.MAIL))
+        assertEquals(IconChoice(true, null),
+            iconChoice(AppIconStyle.CUSTOM, "ANDROID", MetroSymbol.MAIL))
+        assertEquals(IconChoice(true, null),
+            iconChoice(AppIconStyle.ANDROID, "CLOCK", MetroSymbol.MAIL))
+        assertEquals(IconChoice(false, MetroSymbol.MAIL),
+            iconChoice(AppIconStyle.CUSTOM, "invalid", MetroSymbol.MAIL))
     }
 
     @Test fun androidStyleAndOtherProfilesKeepAndroidIcons() {
