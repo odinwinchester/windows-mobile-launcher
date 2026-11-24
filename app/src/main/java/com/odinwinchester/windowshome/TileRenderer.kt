@@ -388,8 +388,8 @@ class TileFace(
 
     private var faceColor = tile.color ?: defaultFaceColor
 
-    fun updateGlobalColor(color: Int?) {
-        val next = resolveTileColor(tile.color, color, defaultFaceColor)
+    fun updateGlobalColor(color: Int?, individual: Int? = tile.color) {
+        val next = resolveTileColor(individual, color.takeIf { tile.kind.followsGlobalColor() }, defaultFaceColor)
         if (faceColor == next) return
         faceColor = next
         invalidate()

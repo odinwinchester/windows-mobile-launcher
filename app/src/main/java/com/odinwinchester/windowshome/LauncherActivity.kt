@@ -364,7 +364,8 @@ class LauncherActivity : Activity() {
                 val params = FrameLayout.LayoutParams(t.size.width * stride - gap, t.size.height * stride - gap)
                 params.leftMargin = inset + t.cell.column * stride
                 params.topMargin = t.cell.row * stride
-                face.setOnClickListener { if (editing) editTile(t) else activate(t) }
+                face.setOnClickListener { val current = tiles.firstOrNull { it.id == t.id } ?: return@setOnClickListener
+                    if (editing) editTile(current) else activate(current) }
                 face.setOnLongClickListener {
                     if (!editing) {
                         editing = true
@@ -373,7 +374,7 @@ class LauncherActivity : Activity() {
                     }
                     val started = it.startDragAndDrop(ClipData.newPlainText("tile", t.id),
                         View.DragShadowBuilder(it), t.id, 0)
-                    if (!started) editTile(t)
+                    if (!started) tiles.firstOrNull { tile -> tile.id == t.id }?.let(::editTile)
                     true
                 }
                 container.addView(face, params)
@@ -497,8 +498,24 @@ class LauncherActivity : Activity() {
         addState(intArrayOf(), appSearchOutline(0xff818a94.toInt(), 1))
     }
 
+    private fun selectAppearanceColor(color: Int?) {
+        val next = if (color == null) tiles else resetThemedTileColors(tiles)
+        if (next != tiles && !prefs.edit()
+                .putString("tiles_previous", TileCodec.encode(tiles))
+                .putString("tiles", TileCodec.encode(next)).commit()) {
+            toast("Falha ao salvar as cores dos blocos")
+            return
+        }
+        tiles = next
+        appearance.tileColor = color
+        applyAppearance(color)
+    }
+
     private fun applyAppearance(color: Int?) {
-        tileFaces.forEach { it.updateGlobalColor(color) }
+        val byId = tiles.associateBy(Tile::id)
+        tileFaces.forEach { face ->
+            byId[face.tile.id]?.let { face.updateGlobalColor(color, it.color) }
+        }
         val accent = controlAccent()
         homeAccentButtons.forEach { it.setTextColor(accent) }
         appSearchField?.background = appSearchBackground(accent)
@@ -570,7 +587,10 @@ class LauncherActivity : Activity() {
                         addView(label("", 17f).apply { setPadding(dp(12), 0, 0, 0) },
                             LinearLayout.LayoutParams(0, dp(50), 1f))
                     }
-                    (line.getChildAt(0) as ImageView).setImageDrawable(appIconDisplay.icon(app))
+                    (line.getChildAt(0) as ImageView).apply {
+                        setBackgroundColor(appearance.tileColor ?: 0xff313c48.toInt())
+                        setImageDrawable(appIconDisplay.icon(app))
+                    }
                     (line.getChildAt(1) as TextView).text = app.label
                     line.setOnClickListener { if (!drawer.open(app)) toast("Aplicativo indisponível") }
                     line.setOnLongClickListener {
@@ -618,7 +638,7 @@ class LauncherActivity : Activity() {
     }
 
     private fun options() {
-        AppearanceSettings(this, appearance, ::applyAppearance, ::startEditing,
+        AppearanceSettings(this, appearance, ::selectAppearanceColor, ::startEditing,
             ::addOptions, ::pinSettings, ::requestHomeRole, ::aboutLauncher, ::chooseLiveTile).show()
     }
 

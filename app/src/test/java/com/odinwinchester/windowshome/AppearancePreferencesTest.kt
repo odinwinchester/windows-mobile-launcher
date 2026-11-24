@@ -46,6 +46,30 @@ class AppearancePreferencesTest {
         }
     }
 
+    @Test fun colorResetPreservesGeometryAndSpecializedContent() {
+        val original = Kind.entries.mapIndexed { index, kind ->
+            Tile(kind = kind, cell = Cell(0, index * 2), color = 0xff123456.toInt(), image = "content://image")
+        }
+        val reset = resetThemedTileColors(original)
+        assertEquals(original, reset.zip(original).map { (new, old) -> new.copy(color = old.color) })
+        assertEquals(listOf(Kind.PEOPLE, Kind.PHOTOS, Kind.WEATHER),
+            reset.filter { it.color != null }.map(Tile::kind))
+        solidTileColors.forEach {
+            org.junit.Assert.assertTrue(it.name, 1.05 / (luminance(it.argb) + 0.05) >= 4.5)
+        }
+    }
+
+    @Test fun settingsTileReplacesAndroidSettingsInPlace() {
+        val old = Tile(id = "settings", kind = Kind.APP, app = "0|com.android.settings/.Settings",
+            size = Size.WIDE, cell = Cell(1, 3))
+        val modern = installSettingsTile(listOf(old), null).single()
+        assertEquals(old.id, modern.id)
+        assertEquals(old.size, modern.size)
+        assertEquals(old.cell, modern.cell)
+        assertEquals(LIMIAR_SETTINGS_KEY, modern.app)
+        assertEquals(listOf(modern), installSettingsTile(listOf(modern), null))
+    }
+
     private fun luminance(argb: Int): Double {
         fun linear(shift: Int): Double {
             val srgb = ((argb ushr shift) and 255) / 255.0

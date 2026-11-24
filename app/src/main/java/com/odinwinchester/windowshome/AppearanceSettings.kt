@@ -23,18 +23,29 @@ import kotlin.math.roundToInt
 
 internal data class SolidTileColor(val name: String, val argb: Int)
 
-// Launcher 10 v2.8.23, res/values/arrays.xml, pref_default_colors.
+// Solid accents selected for this launcher, with contrast for white symbols.
 internal val solidTileColors = listOf(
-    SolidTileColor("Oliva", 0xff847545.toInt()),
-    SolidTileColor("Laranja", 0xffda3b01.toInt()),
-    SolidTileColor("Vermelho", 0xffe81123.toInt()),
-    SolidTileColor("Rosa", 0xffe3008c.toInt()),
-    SolidTileColor("Roxo", 0xff744da9.toInt()),
     SolidTileColor("Azul", 0xff0063b1.toInt()),
-    SolidTileColor("Turquesa", 0xff038387.toInt()),
-    SolidTileColor("Verde", 0xff018574.toInt()),
+    SolidTileColor("Ciano", 0xff007c91.toInt()),
+    SolidTileColor("Verde", 0xff107c10.toInt()),
+    SolidTileColor("Lima", 0xff537900.toInt()),
+    SolidTileColor("Vermelho", 0xffe81123.toInt()),
+    SolidTileColor("Laranja", 0xffc44e00.toInt()),
+    SolidTileColor("Amarelo", 0xff927200.toInt()),
+    SolidTileColor("Rosa", 0xffe3008c.toInt()),
+    SolidTileColor("Violeta", 0xff744da9.toInt()),
+    SolidTileColor("Magenta", 0xffa80072.toInt()),
     SolidTileColor("Cinza", 0xff767676.toInt())
 )
+
+internal fun Kind.followsGlobalColor(): Boolean = when (this) {
+    Kind.PEOPLE, Kind.PHOTOS, Kind.WEATHER -> false
+    else -> true
+}
+
+internal fun resetThemedTileColors(tiles: List<Tile>): List<Tile> = tiles.map {
+    if (it.kind.followsGlobalColor() && it.color != null) it.copy(color = null) else it
+}
 
 internal fun resolveTileColor(individual: Int?, global: Int?, default: Int): Int =
     individual ?: global ?: default
@@ -193,8 +204,10 @@ internal class AppearanceSettings(
     }
 
     private fun showColors() {
-        description("Cor de destaque do Limiar. Blocos com cor própria mantêm sua personalização.")
-        val options = listOf("Padrão do Limiar" to null) + solidTileColors.map { it.name to it.argb }
+        description("Escolher uma cor redefine as cores individuais dos blocos temáticos. Você pode personalizá-los novamente depois.")
+        val legacy = preferences.tileColor?.takeUnless { current -> solidTileColors.any { it.argb == current } }
+        val options = listOf("Padrão do Limiar" to null) + solidTileColors.map { it.name to it.argb } +
+            listOfNotNull(legacy?.let { "Cor anterior" to it })
         val rows = mutableListOf<Pair<Int?, TextView>>()
         fun markSelection() {
             val selected = preferences.tileColor
@@ -208,7 +221,6 @@ internal class AppearanceSettings(
         }
         for ((name, color) in options) {
             val label = action(name) {
-                preferences.tileColor = color
                 onColorChanged(color)
                 markSelection()
             }
