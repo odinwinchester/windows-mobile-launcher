@@ -12,6 +12,7 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
+        testInstrumentationRunner = "com.odinwinchester.windowshome.LauncherStartupTest"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
