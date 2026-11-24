@@ -3,6 +3,9 @@ package com.odinwinchester.windowshome
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.appwidget.AppWidgetHost
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
 import android.app.AlertDialog
 import android.app.role.RoleManager
 import android.content.BroadcastReceiver
@@ -77,6 +80,9 @@ class LauncherActivity : Activity() {
     private var page = Page.HOME
     private var editing = false
     private var selectedTile: String? = null
+    private val widgetHost by lazy { AppWidgetHost(this, 3702) }
+    private val widgetManager by lazy { AppWidgetManager.getInstance(this) }
+    private var pendingWidget = AppWidgetManager.INVALID_APPWIDGET_ID
     private var editPresentation: (() -> Unit)? = null
     private var homeScroll = 0
     private val tileVisualStates = mutableMapOf<String, TileVisualState>()
@@ -124,6 +130,8 @@ class LauncherActivity : Activity() {
         homeScroll = savedInstanceState?.getInt("scroll") ?: 0
         appsQuery = savedInstanceState?.getString("query").orEmpty()
         photoForTile = savedInstanceState?.getString("photoTile")
+        pendingWidget = savedInstanceState?.getInt("pendingWidget", AppWidgetManager.INVALID_APPWIDGET_ID)
+            ?: AppWidgetManager.INVALID_APPWIDGET_ID
         savedInstanceState?.getBundle("motion")?.let { bundle ->
             for (tile in tiles) if (bundle.containsKey(tile.id)) {
                 tileVisualStates[tile.id] = TileVisualState(tile.id, bundle.getLong(tile.id))
@@ -160,6 +168,7 @@ class LauncherActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        runCatching { widgetHost.startListening() }
         drawer.start()
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_DATE_CHANGED)
@@ -195,6 +204,7 @@ class LauncherActivity : Activity() {
     }
 
     override fun onStop() {
+        runCatching { widgetHost.stopListening() }
         unregisterReceiver(timeEvents)
         drawer.stop()
         super.onStop()
@@ -216,6 +226,7 @@ class LauncherActivity : Activity() {
         outState.putInt("scroll", homeScroll)
         outState.putString("query", appsQuery)
         outState.putString("photoTile", photoForTile)
+        outState.putInt("pendingWidget", pendingWidget)
         val now = android.os.SystemClock.uptimeMillis()
         outState.putBundle("motion", Bundle().apply {
             tileVisualStates.forEach { (id, state) -> putLong(id, state.clock.elapsed(now)) }
@@ -306,6 +317,9 @@ class LauncherActivity : Activity() {
             toast("Falha ao salvar os blocos")
             return
         }
+        val retainedWidgets = next.mapNotNull { widgetId(it.app) }.toSet()
+        for (id in tiles.mapNotNull { widgetId(it.app) }) if (id !in retainedWidgets)
+            runCatching { widgetHost.deleteAppWidgetId(id) }
         val changedKinds = tiles.map(Tile::kind).toSet() != next.map(Tile::kind).toSet()
         tiles = next
         if (changedKinds && running) refreshVisibleData()
@@ -356,6 +370,7 @@ class LauncherActivity : Activity() {
             val stride = (container.width - inset * 2).coerceAtLeast(6) / TileGrid.columns
             val gap = dp(5)
             val faces = mutableListOf<TileFace>()
+            val widgetViews = mutableListOf<View>()
             val installed = apps.associateBy(InstalledApp::key)
             val bottom = tiles.maxOfOrNull { it.cell.row + it.size.height } ?: 1
             container.minimumHeight = maxOf(scroll.height, bottom * stride + dp(85))
@@ -395,9 +410,23 @@ class LauncherActivity : Activity() {
                 }
                 container.addView(face, params)
                 faces.add(face)
+                val id = widgetId(t.app)
+                val info = id?.let(widgetManager::getAppWidgetInfo)
+                if (id != null && info != null) {
+                    runCatching {
+                        val hosted = widgetHost.createView(this, id, info)
+                        val frame = WidgetTouchFrame(this) { face.performLongClick() }
+                        frame.addView(hosted, FrameLayout.LayoutParams(-1, -1))
+                        val widgetWidth = (params.width / resources.displayMetrics.density).toInt()
+                        val widgetHeight = (params.height / resources.displayMetrics.density).toInt()
+                        hosted.updateAppWidgetSize(null, widgetWidth, widgetHeight, widgetWidth, widgetHeight)
+                        container.addView(frame, FrameLayout.LayoutParams(params))
+                        widgetViews.add(frame)
+                    }
+                }
             }
             tileFaces = faces
-            val add = button("Adicionar blocos") { if (editing) goBack() else addOptions() }
+            val add = button("Adicionar blocos") { if (editing) showHomeEditMenu() else addOptions() }
             container.addView(add, FrameLayout.LayoutParams(-2, -2).apply {
                 topMargin = bottom * stride + dp(8)
                 leftMargin = inset
@@ -443,7 +472,8 @@ class LauncherActivity : Activity() {
                 val selected = faces.firstOrNull { it.tile.id == selectedTile }
                 for (face in faces) face.alpha = if (editing && selected != null && face !== selected) .55f else 1f
                 controls.visibility = if (editing && selected != null) View.VISIBLE else View.GONE
-                add.text = if (editing) "Concluir edição" else "Adicionar blocos"
+                add.text = if (editing) "Opções de edição" else "Adicionar blocos"
+                widgetViews.forEach { it.visibility = if (editing) View.INVISIBLE else View.VISIBLE }
                 if (editing && selected != null) {
                     val row = selected.tile.cell.row * stride
                     val desired = row - scroll.scrollY
@@ -463,11 +493,29 @@ class LauncherActivity : Activity() {
                 if (editing && controls.visibility == View.VISIBLE) applySelection()
                 visible()
             }
-            resize.setOnLongClickListener { view ->
-                val id = selectedTile ?: return@setOnLongClickListener false
-                view.startDragAndDrop(ClipData.newPlainText("tile-size", id),
-                    EmptyDragShadow(), TileDrag(id, 0f, 0f, resizing = true), 0)
-                true
+            var resizeX = 0f
+            var resizeY = 0f
+            var resizeStarted = false
+            resize.setOnTouchListener { view, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        resizeX = event.rawX
+                        resizeY = event.rawY
+                        resizeStarted = false
+                        view.parent.requestDisallowInterceptTouchEvent(true)
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val slop = android.view.ViewConfiguration.get(this).scaledTouchSlop
+                        if (!resizeStarted && kotlin.math.hypot(event.rawX - resizeX, event.rawY - resizeY) > slop) {
+                            val id = selectedTile ?: return@setOnTouchListener false
+                            resizeStarted = view.startDragAndDrop(ClipData.newPlainText("tile-size", id),
+                                EmptyDragShadow(), TileDrag(id, 0f, 0f, resizing = true), 0)
+                            if (resizeStarted) view.isPressed = false
+                        }
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> view.parent.requestDisallowInterceptTouchEvent(false)
+                }
+                resizeStarted
             }
             var shown: Pair<Cell, Size>? = null
             fun proposal(event: DragEvent, drag: TileDrag, tile: Tile): Pair<Cell, Size> =
@@ -705,15 +753,110 @@ class LauncherActivity : Activity() {
     }
 
     private fun showAppActions(app: InstalledApp) {
-        AlertDialog.Builder(this)
-            .setTitle(app.label)
-            .setItems(arrayOf("Fixar na tela inicial", "Escolher ícone")) { _, index ->
-                if (index == 0) {
-                    apps.firstOrNull { it.key == app.key }?.let(::pin) ?: toast("Aplicativo indisponível")
-                } else chooseAppIcon(app.key, app.label)
-            }
-            .setNegativeButton("Cancelar", null)
-            .show()
+        val pinned = tiles.firstOrNull { it.app == app.key }
+        val actions = mutableListOf<Pair<String, () -> Unit>>()
+        if (pinned == null) actions += "Fixar na tela inicial" to { pin(app) }
+        else {
+            actions += "Desafixar" to { update(tiles.filterNot { it.id == pinned.id }) }
+            actions += "Editar" to { editTile(pinned) }
+        }
+        actions += "Escolher ícone" to { chooseAppIcon(app.key, app.label) }
+        addSystemAppActions(actions, app)
+        metroMenu(app.label, actions)
+    }
+
+    private fun addSystemAppActions(actions: MutableList<Pair<String, () -> Unit>>, app: InstalledApp) {
+        actions += "Informações do aplicativo" to {
+            runCatching {
+                if (app.user == android.os.Process.myUserHandle()) startActivity(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", app.component.packageName, null)))
+                else getSystemService(android.content.pm.LauncherApps::class.java)
+                    .startAppDetailsActivity(app.component, app.user, null, null)
+            }.onFailure { toast("Informações indisponíveis para este perfil") }
+        }
+        if (app.user == android.os.Process.myUserHandle()) actions += "Desinstalar" to {
+            runCatching {
+                startActivity(Intent(Intent.ACTION_DELETE, Uri.fromParts("package", app.component.packageName, null)))
+            }.onFailure { toast("Desinstalação indisponível") }
+        }
+    }
+
+    private fun metroMenu(title: String, actions: List<Pair<String, () -> Unit>>) {
+        val dialog = android.app.Dialog(this)
+        val scroll = ScrollView(this)
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(16), dp(20), dp(16))
+            setBackgroundColor(0xff202831.toInt())
+        }
+        scroll.addView(list)
+        list.addView(label(title, 23f).apply { setPadding(0, 0, 0, dp(12)); setAccessibilityHeading(true) })
+        for ((caption, action) in actions) {
+            list.addView(label(caption, 17f).apply {
+                minHeight = dp(48)
+                val style = android.util.TypedValue()
+                theme.resolveAttribute(android.R.attr.selectableItemBackground, style, true)
+                setBackgroundResource(style.resourceId)
+                isFocusable = true
+                setOnClickListener { dialog.dismiss(); action() }
+            }, LinearLayout.LayoutParams(-1, -2))
+        }
+        dialog.setContentView(scroll)
+        dialog.show()
+        dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        dialog.window?.setLayout((root.width - dp(48)).coerceAtLeast(dp(220)), -2)
+    }
+
+    private fun showHomeEditMenu() = metroMenu("Editar Início", listOf(
+        "Papel de parede do Android" to {
+            runCatching { startActivity(Intent(Intent.ACTION_SET_WALLPAPER)) }
+                .onFailure { toast("Seletor de papel de parede indisponível") }
+        },
+        "Adicionar widget" to ::chooseWidget,
+        "Preferências do Limiar" to ::options,
+        "Concluir edição" to ::goBack
+    ))
+
+    private fun chooseWidget() {
+        val providers = widgetManager.installedProviders.sortedBy { it.loadLabel(packageManager) }
+        if (providers.isEmpty()) { toast("Nenhum widget Android disponível"); return }
+        metroMenu("Adicionar widget", providers.map { info ->
+            info.loadLabel(packageManager) to { bindWidget(info) }
+        })
+    }
+
+    @Suppress("DEPRECATION")
+    private fun bindWidget(info: AppWidgetProviderInfo) {
+        if (pendingWidget != AppWidgetManager.INVALID_APPWIDGET_ID) return
+        pendingWidget = widgetHost.allocateAppWidgetId()
+        val id = pendingWidget
+        runCatching {
+            if (widgetManager.bindAppWidgetIdIfAllowed(id, info.provider)) configureWidget()
+            else startActivityForResult(Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider), 42)
+        }.onFailure { cancelWidget(); toast("Vínculo do widget indisponível") }
+    }
+
+    private fun configureWidget() {
+        val info = widgetManager.getAppWidgetInfo(pendingWidget) ?: return cancelWidget()
+        if (info.configure == null) finishWidget(info)
+        else runCatching { widgetHost.startAppWidgetConfigureActivityForResult(this, pendingWidget, 0, 43, null) }
+            .onFailure { cancelWidget(); toast("Configuração do widget indisponível") }
+    }
+
+    private fun finishWidget(info: AppWidgetProviderInfo) {
+        val id = pendingWidget
+        val tile = Tile(kind = Kind.APP, size = Size.WIDE, app = "widget:$id", title = info.loadLabel(packageManager))
+        update(TileGrid.place(tiles, tile))
+        if (tiles.any { it.app == tile.app }) pendingWidget = AppWidgetManager.INVALID_APPWIDGET_ID
+        else cancelWidget()
+    }
+
+    private fun cancelWidget() {
+        if (pendingWidget != AppWidgetManager.INVALID_APPWIDGET_ID)
+            runCatching { widgetHost.deleteAppWidgetId(pendingWidget) }
+        pendingWidget = AppWidgetManager.INVALID_APPWIDGET_ID
     }
 
     private fun jumpToLetter() {
@@ -824,16 +967,18 @@ class LauncherActivity : Activity() {
             "Remover da tela inicial" to { update(tiles.filterNot { it.id == tile.id }) }
         )
         if (tile.app == LIMIAR_SETTINGS_KEY) actions.add(0, "Abrir configurações" to ::options)
-        else tile.app?.let { key -> actions.add(0, "Escolher ícone" to { chooseAppIcon(key, tile.title) }) }
+        else tile.app?.takeIf { widgetId(it) == null }?.let { key -> actions.add(0, "Escolher ícone" to { chooseAppIcon(key, tile.title) }) }
         if (tile.kind == Kind.FOLDER) actions.add(0, "Editar pasta" to { folder(tile, true) })
-        if (tile.kind == Kind.APP || tile.kind == Kind.FOLDER) actions.add(0, "Agrupar" to { groupTile(tile) })
+        if (widgetId(tile.app) == null && (tile.kind == Kind.APP || tile.kind == Kind.FOLDER))
+            actions.add(0, "Agrupar" to { groupTile(tile) })
+        apps.firstOrNull { it.key == tile.app }?.let { addSystemAppActions(actions, it) }
         if (tile.kind in Kind.PEOPLE..Kind.WEATHER) actions.add(0, "Configurar bloco" to { activate(tile) })
-        choose(tile.title, actions.map { it.first }) { actions[it].second() }
+        metroMenu(tile.title, actions)
     }
 
     private fun groupTile(tile: Tile) {
         val candidates = tiles.filter {
-            it.id != tile.id && (it.kind == Kind.APP || (tile.kind == Kind.APP && it.kind == Kind.FOLDER))
+            it.id != tile.id && widgetId(it.app) == null && (it.kind == Kind.APP || (tile.kind == Kind.APP && it.kind == Kind.FOLDER))
         }
         if (candidates.isEmpty()) { toast("Fixe outro aplicativo para agrupar"); return }
         choose("Agrupar com", candidates.map(Tile::title)) { index ->
@@ -930,6 +1075,12 @@ class LauncherActivity : Activity() {
     @Deprecated("Framework result callback for the system document picker")
     override fun onActivityResult(requestCode: Int, resultCode: Int, result: Intent?) {
         super.onActivityResult(requestCode, resultCode, result)
+        if (requestCode == 42 || requestCode == 43) {
+            if (resultCode != RESULT_OK) cancelWidget()
+            else if (requestCode == 42) configureWidget()
+            else widgetManager.getAppWidgetInfo(pendingWidget)?.let(::finishWidget) ?: cancelWidget()
+            return
+        }
         if (requestCode != 40 || resultCode != RESULT_OK || result == null) return
         val limit = if (photoForTile == null) 9 else 1
         val picked = result.clipData?.let { clips -> (0 until minOf(clips.itemCount, limit)).map { clips.getItemAt(it).uri } }
