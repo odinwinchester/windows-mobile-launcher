@@ -19,6 +19,12 @@ class TileEditingTest {
         assertEquals(Size.SMALL, nearestTileSize(4f, 4f, 1))
     }
 
+    @Test fun controlsStayInViewportAndKeepSmallTilesGrabbable() {
+        assertEquals(50, floatingControlsTop(0, 50, 600, 48))
+        assertEquals(102, floatingControlsTop(150, 50, 600, 48))
+        assertEquals(552, floatingControlsTop(700, 50, 600, 48))
+    }
+
     @Test fun onlyAValidDropMutatesTheBoard() {
         val a = Tile(kind = Kind.APP, cell = Cell(0, 0))
         val b = Tile(kind = Kind.PEOPLE, cell = Cell(4, 0))

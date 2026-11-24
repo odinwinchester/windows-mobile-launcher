@@ -1,20 +1,14 @@
 package com.odinwinchester.windowshome
 
 import android.content.Context
-import android.content.pm.ApplicationInfo
-import android.content.pm.PackageManager
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Rect
-import android.graphics.PorterDuff
-import android.graphics.PorterDuffColorFilter
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
-import android.graphics.drawable.AdaptiveIconDrawable
-import android.os.Build
 import android.os.Process
 import kotlin.math.roundToInt
 
@@ -82,9 +76,12 @@ internal data class IconChoice(val original: Boolean, val symbol: MetroSymbol?)
 internal fun iconChoice(style: AppIconStyle, override: String?, automatic: MetroSymbol?): IconChoice =
     when (style) {
         AppIconStyle.ANDROID -> IconChoice(true, null)
-        AppIconStyle.METRO -> IconChoice(false, automatic)
+        AppIconStyle.METRO -> IconChoice(automatic == null, automatic)
         AppIconStyle.CUSTOM -> if (override == AppIconStyle.ANDROID.name) IconChoice(true, null)
-            else IconChoice(false, MetroSymbol.entries.firstOrNull { it.name == override } ?: automatic)
+            else {
+                val selected = MetroSymbol.entries.firstOrNull { it.name == override } ?: automatic
+                IconChoice(selected == null, selected)
+            }
     }
 
 class AppIconDisplay(private val context: Context) {
@@ -101,54 +98,19 @@ class AppIconDisplay(private val context: Context) {
     fun icon(app: InstalledApp, style: AppIconStyle, custom: String? = null): Drawable? {
         val personal = app.user == Process.myUserHandle()
         val automatic = MetroSymbols.symbolFor(app.component.packageName, AppIconStyle.METRO, personal)
-        val choice = iconChoice(style, custom, automatic ?: if (style != AppIconStyle.ANDROID && personal)
-            category(app.component.packageName) else null)
-        if (choice.original) return app.icon?.let(::isolated)
-        val mono = if (Build.VERSION.SDK_INT >= 33)
-            (app.icon as? AdaptiveIconDrawable)?.monochrome else null
-        val fallback = app.label.firstOrNull(Char::isLetterOrDigit)?.uppercase() ?: "•"
-        val drawable = choice.symbol?.let(::symbol) ?: mono?.let { WhiteIcon(isolated(it), iconSize) }
-            ?: SymbolDrawable(fallback, Typeface.DEFAULT_BOLD, iconSize)
-        return if (personal) drawable
-            else context.packageManager.getUserBadgedIcon(drawable, app.user)
-    }
-
-    private fun isolated(original: Drawable): Drawable =
-        original.constantState?.newDrawable(context.resources)?.mutate() ?: IndependentIconBounds(original)
-
-    private fun category(packageName: String): MetroSymbol? = try {
-        @Suppress("DEPRECATION")
-        when (context.packageManager.getApplicationInfo(packageName, 0).category) {
-            ApplicationInfo.CATEGORY_AUDIO -> MetroSymbol.MUSIC
-            ApplicationInfo.CATEGORY_VIDEO -> MetroSymbol.VIDEO
-            ApplicationInfo.CATEGORY_IMAGE -> MetroSymbol.PHOTOS
-            ApplicationInfo.CATEGORY_MAPS -> MetroSymbol.MAPS
-            else -> null
+        val choice = iconChoice(style, custom, automatic)
+        val mapped = choice.symbol?.let(::symbol)
+        if (mapped != null) {
+            return if (personal) mapped else context.packageManager.getUserBadgedIcon(mapped, app.user)
         }
-    } catch (_: PackageManager.NameNotFoundException) {
-        null
+        app.icon?.let { return IndependentIconBounds(it) }
+        val fallback = if (personal) runCatching {
+            context.packageManager.getActivityIcon(app.component)
+        }.getOrNull() else null
+        val original = fallback ?: context.packageManager.defaultActivityIcon
+        return IndependentIconBounds(if (personal) original
+            else context.packageManager.getUserBadgedIcon(original, app.user))
     }
-}
-
-private class WhiteIcon(private val mask: Drawable, private val iconSize: Int) : Drawable() {
-    private val paint = Paint().apply {
-        colorFilter = PorterDuffColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN)
-    }
-
-    override fun draw(canvas: Canvas) {
-        val saved = canvas.saveLayer(bounds.left.toFloat(), bounds.top.toFloat(),
-            bounds.right.toFloat(), bounds.bottom.toFloat(), paint)
-        mask.bounds = bounds
-        mask.draw(canvas)
-        canvas.restoreToCount(saved)
-    }
-
-    override fun getIntrinsicWidth() = iconSize
-    override fun getIntrinsicHeight() = iconSize
-    override fun setAlpha(alpha: Int) { paint.alpha = alpha; invalidateSelf() }
-    override fun setColorFilter(colorFilter: ColorFilter?) = Unit
-    @Deprecated("Opacity is inferred by the drawing framework")
-    override fun getOpacity() = PixelFormat.TRANSLUCENT
 }
 
 /** Some profile-badged drawables cannot be cloned. Keep their A–Z bounds intact. */
@@ -164,6 +126,9 @@ private class IndependentIconBounds(private val original: Drawable) : Drawable()
             original.bounds = previousBounds
         }
     }
+
+    override fun getIntrinsicWidth() = original.intrinsicWidth
+    override fun getIntrinsicHeight() = original.intrinsicHeight
 
     override fun setAlpha(alpha: Int) = Unit
     override fun setColorFilter(colorFilter: ColorFilter?) = Unit

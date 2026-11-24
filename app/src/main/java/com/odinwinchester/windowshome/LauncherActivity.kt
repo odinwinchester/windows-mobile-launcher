@@ -339,6 +339,7 @@ class LauncherActivity : Activity() {
         if (page == next) return
         (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(root.windowToken, 0)
         editing = false
+        selectedTile = null
         page = next
         render()
     }
@@ -362,6 +363,7 @@ class LauncherActivity : Activity() {
             val heading = label("Início", 29f)
             heading.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             toolbar.addView(heading, LinearLayout.LayoutParams(0, dp(54), 1f))
+            toolbar.setOnClickListener { if (editing) goBack() }
             root.addView(toolbar)
         }
         body = FrameLayout(this)
@@ -380,7 +382,7 @@ class LauncherActivity : Activity() {
             val stride = (container.width - inset * 2).coerceAtLeast(6) / TileGrid.columns
             val gap = dp(5)
             val faces = mutableListOf<TileFace>()
-            val widgetViews = mutableListOf<View>()
+            val widgetViews = mutableListOf<Pair<TileFace, View>>()
             val installed = apps.associateBy(InstalledApp::key)
             val bottom = tiles.maxOfOrNull { it.cell.row + it.size.height } ?: 1
             container.minimumHeight = maxOf(scroll.height, bottom * stride + dp(85))
@@ -429,9 +431,14 @@ class LauncherActivity : Activity() {
                         frame.addView(hosted, FrameLayout.LayoutParams(-1, -1))
                         val widgetWidth = (params.width / resources.displayMetrics.density).toInt()
                         val widgetHeight = (params.height / resources.displayMetrics.density).toInt()
-                        hosted.updateAppWidgetSize(null, widgetWidth, widgetHeight, widgetWidth, widgetHeight)
+                        if (Build.VERSION.SDK_INT >= 31) {
+                            hosted.updateAppWidgetSize(Bundle(), listOf(android.util.SizeF(widgetWidth.toFloat(), widgetHeight.toFloat())))
+                        } else {
+                            @Suppress("DEPRECATION")
+                            hosted.updateAppWidgetSize(null, widgetWidth, widgetHeight, widgetWidth, widgetHeight)
+                        }
                         container.addView(frame, FrameLayout.LayoutParams(params))
-                        widgetViews.add(frame)
+                        widgetViews.add(face to frame)
                     }
                 }
             }
@@ -490,29 +497,39 @@ class LauncherActivity : Activity() {
             }
             container.addView(hint)
             container.addView(controls)
+            fun positionControls() {
+                val selected = faces.firstOrNull { it.tile.id == selectedTile } ?: return
+                val row = selected.tile.cell.row * stride
+                val height = selected.tile.size.height * stride - gap
+                val controlHeight = dp(48)
+                val relative = floatingControlsTop(row - scroll.scrollY, height, scroll.height, controlHeight)
+                val x = inset + selected.tile.cell.column * stride
+                val left = x.coerceIn(0, (container.width - dp(144)).coerceAtLeast(0))
+                val top = scroll.scrollY + relative
+                val previous = controls.layoutParams as? FrameLayout.LayoutParams
+                if (previous?.leftMargin == left && previous.topMargin == top && previous.width == dp(144)) return
+                controls.layoutParams = FrameLayout.LayoutParams(dp(144), controlHeight).apply {
+                    leftMargin = left
+                    topMargin = top
+                }
+            }
             val applySelection = {
                 val selected = faces.firstOrNull { it.tile.id == selectedTile }
                 for (face in faces) face.alpha = if (editing && selected != null && face !== selected) .55f else 1f
                 controls.visibility = if (editing && selected != null) View.VISIBLE else View.GONE
                 add.text = if (editing) "Opções de edição" else "Adicionar blocos"
-                widgetViews.forEach { it.visibility = if (editing) View.INVISIBLE else View.VISIBLE }
-                if (editing && selected != null) {
-                    val row = selected.tile.cell.row * stride
-                    val desired = row - scroll.scrollY
-                    val controlHeight = dp(48)
-                    val x = inset + selected.tile.cell.column * stride
-                    controls.layoutParams = FrameLayout.LayoutParams(dp(144), controlHeight).apply {
-                        leftMargin = x.coerceIn(0, (container.width - dp(144)).coerceAtLeast(0))
-                        topMargin = scroll.scrollY + desired.coerceIn(0, (scroll.height - controlHeight).coerceAtLeast(0))
-                    }
+                for ((face, frame) in widgetViews) {
+                    frame.visibility = if (editing) View.INVISIBLE else View.VISIBLE
+                    face.visibility = if (editing) View.VISIBLE else View.INVISIBLE
                 }
+                if (editing && selected != null) positionControls()
             }
             editPresentation = applySelection
             applySelection()
             container.setOnClickListener { if (editing) goBack() }
             scroll.setOnScrollChangeListener { _, _, y, _, _ ->
                 homeScroll = y
-                if (editing && controls.visibility == View.VISIBLE) applySelection()
+                if (editing && controls.visibility == View.VISIBLE) positionControls()
                 visible()
             }
             var resizeX = 0f
@@ -540,6 +557,7 @@ class LauncherActivity : Activity() {
                 resizeStarted
             }
             var shown: Pair<Cell, Size>? = null
+            var pendingDrop: List<Tile>? = null
             fun proposal(event: DragEvent, drag: TileDrag, tile: Tile): Pair<Cell, Size> =
                 if (drag.resizing) tile.cell to nearestTileSize(
                     (event.x - inset) / stride - tile.cell.column, event.y / stride - tile.cell.row,
@@ -558,6 +576,7 @@ class LauncherActivity : Activity() {
                 when (event.action) {
                     DragEvent.ACTION_DRAG_STARTED -> {
                         if (!editing || tile == null) return@setOnDragListener false
+                        pendingDrop = null
                         controls.visibility = View.GONE
                         if (!drag.resizing) faces.firstOrNull { it.tile.id == drag.id }?.visibility = View.INVISIBLE
                         true
@@ -584,13 +603,20 @@ class LauncherActivity : Activity() {
                     DragEvent.ACTION_DROP -> {
                         if (tile == null || !editing) return@setOnDragListener false
                         val (cell, size) = proposal(event, drag, tile)
-                        val next = settleTileEdit(tiles, tile.copy(size = size), cell)
-                        clearDrag()
-                        if (next != tiles) container.post { if (container.isAttachedToWindow && editing) update(next) }
+                        pendingDrop = settleTileEdit(tiles, tile.copy(size = size), cell).takeIf { it != tiles }
+                        hint.visibility = View.GONE
                         true
                     }
                     DragEvent.ACTION_DRAG_EXITED -> { hint.visibility = View.GONE; shown = null; true }
-                    DragEvent.ACTION_DRAG_ENDED -> { clearDrag(); true }
+                    DragEvent.ACTION_DRAG_ENDED -> {
+                        val next = pendingDrop
+                        pendingDrop = null
+                        if (event.result && next != null) container.post {
+                            if (container.isAttachedToWindow && editing) update(next)
+                            if (container.isAttachedToWindow) clearDrag()
+                        } else clearDrag()
+                        true
+                    }
                     else -> true
                 }
             }
@@ -777,10 +803,25 @@ class LauncherActivity : Activity() {
     private fun showAppActions(app: InstalledApp) {
         val pinned = tiles.firstOrNull { it.app == app.key }
         val actions = mutableListOf<Pair<String, () -> Unit>>()
-        if (pinned == null) actions += "Fixar na tela inicial" to { pin(app) }
-        else {
+        val inFolder = tiles.firstOrNull { tile -> tile.children.any { it.key == app.key } }
+        if (pinned == null && inFolder == null) actions += "Fixar na tela inicial" to { pin(app) }
+        else if (pinned != null) {
             actions += "Desafixar" to { update(tiles.filterNot { it.id == pinned.id }) }
             actions += "Editar" to { editTile(pinned) }
+        } else if (inFolder != null) {
+            actions += "Desafixar da pasta" to {
+                update(tiles.mapNotNull { tile ->
+                    if (tile.id != inFolder.id) tile else {
+                        val remaining = tile.children.filterNot { it.key == app.key }
+                        when (remaining.size) {
+                            0 -> null
+                            1 -> tile.copy(kind = Kind.APP, app = remaining.single().key,
+                                title = remaining.single().label, children = emptyList())
+                            else -> tile.copy(children = remaining)
+                        }
+                    }
+                })
+            }
         }
         actions += "Escolher ícone" to { chooseAppIcon(app.key, app.label) }
         addSystemAppActions(actions, app)
@@ -924,9 +965,9 @@ class LauncherActivity : Activity() {
     @Suppress("DEPRECATION")
     private fun bindWidget(info: AppWidgetProviderInfo) {
         if (pendingWidget != AppWidgetManager.INVALID_APPWIDGET_ID) return
-        pendingWidget = widgetHost.allocateAppWidgetId()
-        val id = pendingWidget
         runCatching {
+            val id = widgetHost.allocateAppWidgetId()
+            pendingWidget = id
             if (widgetManager.bindAppWidgetIdIfAllowed(id, info.provider)) configureWidget()
             else startActivityForResult(Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
                 .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)

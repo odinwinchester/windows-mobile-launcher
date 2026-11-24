@@ -49,6 +49,13 @@ class MetroSymbolsTest {
             iconChoice(AppIconStyle.CUSTOM, "invalid", MetroSymbol.MAIL))
     }
 
+    @Test fun driveAndUnknownAppsUseTheOriginalWithoutGuessingACategory() {
+        val matched = MetroSymbols.symbolFor("com.google.android.apps.docs", AppIconStyle.METRO, true)
+        assertNull(matched)
+        assertEquals(IconChoice(true, null), iconChoice(AppIconStyle.METRO, null, matched))
+        assertEquals(IconChoice(true, null), iconChoice(AppIconStyle.CUSTOM, "invalid", null))
+    }
+
     @Test fun androidStyleAndOtherProfilesKeepAndroidIcons() {
         assertNull(MetroSymbols.symbolFor("com.google.android.gm", AppIconStyle.ANDROID, true))
         assertNull(MetroSymbols.symbolFor("com.google.android.gm", AppIconStyle.METRO, false))

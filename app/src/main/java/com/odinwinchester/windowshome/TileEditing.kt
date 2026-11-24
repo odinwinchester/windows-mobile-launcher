@@ -40,3 +40,8 @@ internal fun settleTileEdit(tiles: List<Tile>, tile: Tile, cell: Cell): List<Til
     if (tiles.none { it.id == tile.id } || !TileGrid.fits(tiles, tile, cell)) return tiles
     return tiles.map { if (it.id == tile.id) tile.copy(cell = cell) else it }
 }
+
+internal fun floatingControlsTop(tileTop: Int, tileHeight: Int, viewport: Int, controlsHeight: Int): Int {
+    val best = if (tileTop >= controlsHeight) tileTop - controlsHeight else tileTop + tileHeight
+    return best.coerceIn(0, (viewport - controlsHeight).coerceAtLeast(0))
+}
