@@ -16,7 +16,6 @@ import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.Rect
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.net.Uri
@@ -33,7 +32,6 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
-import android.view.WindowInsets
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.BaseAdapter
@@ -99,6 +97,9 @@ class LauncherActivity : Activity() {
     private val homeAccentButtons = mutableListOf<Button>()
     private var appSearchField: EditText? = null
     private var appMoreButton: Button? = null
+    private val wallpaperContrast by lazy { EdgeWallpaperContrast(dp(16)) }
+    private var gestureInsetLeft = 0
+    private var gestureInsetRight = 0
     private var pressedX = 0f
     private var pressedY = 0f
     private var back: android.window.OnBackInvokedCallback? = null
@@ -147,19 +148,17 @@ class LauncherActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(0xff15191f.toInt())
         }
+        configureEdgeToEdge()
         root.setOnApplyWindowInsetsListener { view, insets ->
-            val bars = if (Build.VERSION.SDK_INT >= 30)
-                insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
-            else {
-                @Suppress("DEPRECATION")
-                android.graphics.Insets.of(insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
-                    insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
-            }
-            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            val (bars, safe, gestures) = launcherInsets(insets)
+            gestureInsetLeft = gestures.left
+            gestureInsetRight = gestures.right
+            wallpaperContrast.updateInsets(bars)
+            view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
             insets
         }
-        if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
         setContentView(root)
+        root.requestApplyInsets()
         data = TileData(applicationContext) { if (running) coordinator.redraw() }
         weather = Weather(prefs) { if (running) coordinator.redraw() }
         coordinator = TileCoordinator(::minute)
@@ -170,6 +169,25 @@ class LauncherActivity : Activity() {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
         }
         render()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun configureEdgeToEdge() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(false)
+            window.insetsController?.setSystemBarsAppearance(
+                0, android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                    android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            )
+        } else {
+            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        }
+        if (Build.VERSION.SDK_INT < 35) window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+        window.isStatusBarContrastEnforced = false
+        window.isNavigationBarContrastEnforced = false
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
     }
 
     override fun onStart() {
@@ -270,7 +288,9 @@ class LauncherActivity : Activity() {
             }
             MotionEvent.ACTION_UP -> {
                 val next = Navigation.swipe(page, event.x - pressedX, event.y - pressedY, dp(46).toFloat())
-                if (!editing && pressedX > dp(20) && pressedX < root.width - dp(20) && next != page) {
+                val left = maxOf(dp(20), root.paddingLeft, gestureInsetLeft)
+                val right = maxOf(dp(20), root.paddingRight, gestureInsetRight)
+                if (!editing && pressedX > left && pressedX < root.width - right && next != page) {
                     val cancel = MotionEvent.obtain(event)
                     cancel.action = MotionEvent.ACTION_CANCEL
                     super.dispatchTouchEvent(cancel)
@@ -355,17 +375,6 @@ class LauncherActivity : Activity() {
         appMoreButton = null
         tileVisualStates.keys.retainAll(tiles.mapTo(mutableSetOf(), Tile::id))
         root.removeAllViews()
-        if (page == Page.HOME) {
-            val toolbar = LinearLayout(this).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(16), dp(4), dp(10), dp(4))
-            }
-            val heading = label("Início", 29f)
-            heading.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            toolbar.addView(heading, LinearLayout.LayoutParams(0, dp(54), 1f))
-            toolbar.setOnClickListener { if (editing) goBack() }
-            root.addView(toolbar)
-        }
         body = FrameLayout(this)
         root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
         if (page == Page.HOME) renderGrid() else renderApps()
@@ -878,11 +887,16 @@ class LauncherActivity : Activity() {
     ))
 
     private fun refreshWindowWallpaper() {
-        val transparent = page == Page.HOME && tiles.any { appearance.mode(it.id) == BackdropMode.TRANSPARENT }
+        val transparent = appearance.homeBackdrop == BackdropMode.TRANSPARENT ||
+            tiles.any { appearance.mode(it.id) == BackdropMode.TRANSPARENT }
         val flag = android.view.WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER
-        if (transparent) window.addFlags(flag) else window.clearFlags(flag)
-        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
-        root.setBackgroundColor(if (transparent) Color.TRANSPARENT else 0xff15191f.toInt())
+        if (transparent) {
+            window.addFlags(flag)
+            root.background = wallpaperContrast
+        } else {
+            window.clearFlags(flag)
+            root.setBackgroundColor(0xff15191f.toInt())
+        }
     }
 
     private fun refreshBackdrops() {
