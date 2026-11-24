@@ -8,6 +8,11 @@ import android.widget.FrameLayout
 internal fun widgetId(key: String?): Int? =
     key?.takeIf { it.startsWith("widget:") }?.substringAfter(':')?.toIntOrNull()?.takeIf { it > 0 }
 
+internal fun availableWidgetSize(minWidth: Int, minHeight: Int, cellPixels: Int, gapPixels: Int): Size? =
+    listOf(Size.WIDE, Size.MEDIUM, Size.LARGE, Size.SMALL).firstOrNull {
+        it.width * cellPixels - gapPixels >= minWidth && it.height * cellPixels - gapPixels >= minHeight
+    }
+
 /** Keep RemoteViews touch handling in normal use and reserve long press for host editing. */
 internal class WidgetTouchFrame(context: Context, edit: () -> Unit) : FrameLayout(context) {
     private var x = 0f

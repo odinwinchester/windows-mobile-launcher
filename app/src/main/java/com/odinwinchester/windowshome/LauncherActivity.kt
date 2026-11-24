@@ -434,6 +434,8 @@ class LauncherActivity : Activity() {
                         }
                         container.addView(frame, FrameLayout.LayoutParams(params))
                         widgetViews.add(face to frame)
+                    }.onFailure {
+                        android.util.Log.w("LimiarWidgets", "Widget view could not be attached", it)
                     }
                 }
             }
@@ -966,7 +968,13 @@ class LauncherActivity : Activity() {
     }
 
     private fun chooseWidget() {
-        val providers = widgetManager.installedProviders.sortedBy { it.loadLabel(packageManager) }
+        val profiles = getSystemService(android.os.UserManager::class.java)?.userProfiles
+            .orEmpty().ifEmpty { listOf(android.os.Process.myUserHandle()) }
+        val providers = profiles.flatMap { profile ->
+            runCatching { widgetManager.getInstalledProvidersForProfile(profile) }
+                .onFailure { android.util.Log.w("LimiarWidgets", "Provider discovery failed", it) }
+                .getOrDefault(emptyList())
+        }.distinctBy { it.provider to it.profile }.sortedBy { it.loadLabel(packageManager) }
         if (providers.isEmpty()) { toast("Nenhum widget Android disponível"); return }
         metroMenu("Adicionar widget", providers.map { info ->
             info.loadLabel(packageManager) to { bindWidget(info) }
@@ -979,26 +987,54 @@ class LauncherActivity : Activity() {
         runCatching {
             val id = widgetHost.allocateAppWidgetId()
             pendingWidget = id
-            if (widgetManager.bindAppWidgetIdIfAllowed(id, info.provider)) configureWidget()
+            if (widgetManager.bindAppWidgetIdIfAllowed(id, info.profile, info.provider, null))
+                configureWidget()
             else startActivityForResult(Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
                 .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
-                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider), 42)
-        }.onFailure { cancelWidget(); toast("Vínculo do widget indisponível") }
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER_PROFILE, info.profile), 42)
+        }.onFailure {
+            android.util.Log.w("LimiarWidgets", "Widget binding failed", it)
+            cancelWidget()
+            toast("Vínculo do widget indisponível")
+        }
     }
 
     private fun configureWidget() {
-        val info = widgetManager.getAppWidgetInfo(pendingWidget) ?: return cancelWidget()
-        if (info.configure == null) finishWidget(info)
+        val info = widgetManager.getAppWidgetInfo(pendingWidget)
+        if (info == null) {
+            cancelWidget()
+            toast("O Android não confirmou o vínculo do widget")
+            return
+        }
+        val optional = Build.VERSION.SDK_INT >= 31 &&
+            info.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_CONFIGURATION_OPTIONAL != 0
+        if (info.configure == null || optional) finishWidget(info)
         else runCatching { widgetHost.startAppWidgetConfigureActivityForResult(this, pendingWidget, 0, 43, null) }
-            .onFailure { cancelWidget(); toast("Configuração do widget indisponível") }
+            .onFailure {
+                android.util.Log.w("LimiarWidgets", "Provider configuration failed", it)
+                cancelWidget()
+                toast("Configuração do widget indisponível")
+            }
     }
 
     private fun finishWidget(info: AppWidgetProviderInfo) {
         val id = pendingWidget
-        val tile = Tile(kind = Kind.APP, size = Size.WIDE, app = "widget:$id", title = info.loadLabel(packageManager))
+        val width = (root.width - root.paddingLeft - root.paddingRight - dp(24))
+            .coerceAtLeast(TileGrid.columns) / TileGrid.columns
+        val size = availableWidgetSize(info.minWidth, info.minHeight, width, dp(5))
+        if (size == null) {
+            cancelWidget()
+            toast("Este widget exige um tamanho maior que os blocos disponíveis")
+            return
+        }
+        val tile = Tile(kind = Kind.APP, size = size, app = "widget:$id", title = info.loadLabel(packageManager))
         update(TileGrid.place(tiles, tile))
         if (tiles.any { it.app == tile.app }) pendingWidget = AppWidgetManager.INVALID_APPWIDGET_ID
-        else cancelWidget()
+        else {
+            cancelWidget()
+            toast("Não foi possível salvar o widget na grade")
+        }
     }
 
     private fun cancelWidget() {
@@ -1232,9 +1268,19 @@ class LauncherActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, result: Intent?) {
         super.onActivityResult(requestCode, resultCode, result)
         if (requestCode == 42 || requestCode == 43) {
-            if (resultCode != RESULT_OK) cancelWidget()
-            else if (requestCode == 42) configureWidget()
-            else widgetManager.getAppWidgetInfo(pendingWidget)?.let(::finishWidget) ?: cancelWidget()
+            val id = result?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, pendingWidget) ?: pendingWidget
+            if (id != pendingWidget || resultCode != RESULT_OK) {
+                cancelWidget()
+                toast(if (requestCode == 42) "Vínculo do widget cancelado" else "Configuração do widget cancelada")
+            } else if (requestCode == 42) configureWidget()
+            else {
+                val info = widgetManager.getAppWidgetInfo(pendingWidget)
+                if (info != null) finishWidget(info)
+                else {
+                    cancelWidget()
+                    toast("O widget deixou de estar disponível")
+                }
+            }
             return
         }
         if (requestCode == 44) {

@@ -7,6 +7,9 @@
     <uses-feature android:name="android.hardware.location" android:required="false"/>
     <queries>
         <intent>
+            <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+        </intent>
+        <intent>
             <action android:name="android.intent.action.MAIN"/>
             <category android:name="android.intent.category.LAUNCHER"/>
         </intent>
