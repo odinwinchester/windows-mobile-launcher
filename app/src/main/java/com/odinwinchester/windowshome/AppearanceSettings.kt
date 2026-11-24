@@ -60,14 +60,38 @@ internal class AppearancePreferences(private val store: SharedPreferences) {
         }
 }
 
+internal const val LIMIAR_SETTINGS_KEY = "limiar:settings"
+internal const val LIMIAR_SETTINGS_TITLE = "Configurações do Limiar"
+
+internal fun installSettingsTile(tiles: List<Tile>, platformSettingsPackage: String?): List<Tile> {
+    if (tiles.any { it.app == LIMIAR_SETTINGS_KEY || it.children.any { member -> member.key == LIMIAR_SETTINGS_KEY } })
+        return tiles
+    val index = tiles.indexOfFirst {
+        val packageName = it.app?.substringAfter('|', "")?.substringBefore('/')
+        it.kind == Kind.APP && packageName != null &&
+            (packageName == "com.android.settings" || packageName == platformSettingsPackage)
+    }
+    if (index < 0) return TileGrid.place(tiles, Tile(kind = Kind.APP, app = LIMIAR_SETTINGS_KEY, title = LIMIAR_SETTINGS_TITLE))
+    return tiles.mapIndexed { i, tile ->
+        if (i == index) tile.copy(app = LIMIAR_SETTINGS_KEY, title = LIMIAR_SETTINGS_TITLE, image = null)
+        else tile
+    }
+}
+
 internal class AppearanceSettings(
     private val activity: Activity,
     private val preferences: AppearancePreferences,
-    private val onColorChanged: (Int?) -> Unit
+    private val onColorChanged: (Int?) -> Unit,
+    private val editHome: () -> Unit,
+    private val addTiles: () -> Unit,
+    private val pinSettings: () -> Unit,
+    private val requestHome: () -> Unit,
+    private val about: () -> Unit,
+    private val configureLiveTile: () -> Unit
 ) : Dialog(activity, android.R.style.Theme_Material_NoActionBar) {
     private enum class Section(val title: String) {
         SETTINGS("configurações"), PERSONALIZATION("personalização"), START("início"),
-        COLORS("cores"), THEME("tema"), TILES("blocos e ícones"), APPS("lista de aplicativos")
+        COLORS("cores"), LIVE_TILES("live tiles")
     }
 
     private val screenColor = Color.BLACK
@@ -144,8 +168,9 @@ internal class AppearanceSettings(
         when (section) {
             Section.SETTINGS -> {
                 action("Personalização") { open(Section.PERSONALIZATION) }
-                action("Blocos e ícones") { open(Section.TILES) }
-                action("Lista de aplicativos") { open(Section.APPS) }
+                action("Cores") { open(Section.COLORS) }
+                action("Tela inicial") { open(Section.START) }
+                action("Live Tiles") { open(Section.LIVE_TILES) }
                 action("Configurações do Android") {
                     try {
                         activity.startActivity(Intent(Settings.ACTION_SETTINGS))
@@ -153,23 +178,17 @@ internal class AppearanceSettings(
                         Toast.makeText(context, "Ajustes do Android indisponíveis.", Toast.LENGTH_SHORT).show()
                     }
                 }
+                action("Sobre o Limiar") { dismiss(); about() }
             }
-            Section.PERSONALIZATION -> {
-                action("Início") { open(Section.START) }
-                action("Cores") { open(Section.COLORS) }
-                action("Tema") { open(Section.THEME) }
-            }
+            Section.PERSONALIZATION -> action("Cores") { open(Section.COLORS) }
             Section.START -> {
-                description("Em uso: nenhuma imagem de fundo.")
-                description("Para uma etapa futura: imagem nos blocos, imagem em tela inteira, escolher foto e transparência dos blocos.")
+                action("Editar blocos") { dismiss(); editHome() }
+                action("Adicionar blocos") { dismiss(); addTiles() }
+                action("Fixar Configurações do Limiar") { dismiss(); pinSettings() }
+                action("Usar como tela inicial") { dismiss(); requestHome() }
             }
             Section.COLORS -> showColors()
-            Section.THEME -> {
-                description("Em uso: tema escuro.")
-                description("Tema claro: indisponível nesta versão.")
-            }
-            Section.TILES -> description("Ícones originais do Android. Para personalizar a cor ou imagem de um bloco, use o editor na tela inicial.")
-            Section.APPS -> description("A pesquisa e a fixação estão disponíveis na lista A–Z.")
+            Section.LIVE_TILES -> action("Configurar conteúdo") { dismiss(); configureLiveTile() }
         }
     }
 

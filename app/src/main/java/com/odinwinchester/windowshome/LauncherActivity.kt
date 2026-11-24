@@ -107,6 +107,14 @@ class LauncherActivity : Activity() {
         tiles = if (persisted == null) initialTiles() else runCatching { TileCodec.decode(persisted) }.getOrElse {
             runCatching { TileCodec.decode(prefs.getString("tiles_previous", "[]") ?: "[]") }.getOrDefault(emptyList())
         }
+        if (!prefs.getBoolean("limiar_settings_pinned", false)) {
+            val settingsPackage = Intent(Settings.ACTION_SETTINGS).resolveActivity(packageManager)?.packageName
+            val next = installSettingsTile(tiles, settingsPackage)
+            if (next.any { it.app == LIMIAR_SETTINGS_KEY } && prefs.edit()
+                    .putString("tiles", TileCodec.encode(next))
+                    .putString("tiles_previous", TileCodec.encode(tiles))
+                    .putBoolean("limiar_settings_pinned", true).commit()) tiles = next
+        }
         val selection = runCatching { JSONArray(prefs.getString("photos", "[]")) }.getOrDefault(JSONArray())
         photoSelection = (0 until selection.length()).map { Uri.parse(selection.getString(it)) }
         page = savedInstanceState?.getString("page")?.let(Page::valueOf) ?: Page.HOME
@@ -325,13 +333,6 @@ class LauncherActivity : Activity() {
             val heading = label("Início", 29f)
             heading.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             toolbar.addView(heading, LinearLayout.LayoutParams(0, dp(54), 1f))
-            toolbar.addView(button("A–Z") { navigate(Page.APPS) })
-            toolbar.addView(button(if (editing) "Concluir" else "Opções") {
-                if (editing) {
-                    editing = false
-                    render()
-                } else options()
-            })
             root.addView(toolbar)
         }
         body = FrameLayout(this)
@@ -356,7 +357,8 @@ class LauncherActivity : Activity() {
             for (t in tiles) {
                 val app = installed[t.app]
                 val face = TileFace(this, t, data, weather, { readablePhotos },
-                    app?.let { appIconDisplay.icon(it, independentBounds = true) }, app?.component?.packageName,
+                    if (t.app == LIMIAR_SETTINGS_KEY) appIconDisplay.settingsIcon()
+                    else app?.let { appIconDisplay.icon(it, independentBounds = true) }, app?.component?.packageName,
                     app?.key?.substringBefore("|")?.toLongOrNull(), editing, tileVisualStates.getOrPut(t.id) { TileVisualState(t.id) }) { editing }
                 face.updateGlobalColor(appearance.tileColor)
                 val params = FrameLayout.LayoutParams(t.size.width * stride - gap, t.size.height * stride - gap)
@@ -378,7 +380,8 @@ class LauncherActivity : Activity() {
                 faces.add(face)
             }
             tileFaces = faces
-            val add = button("Adicionar blocos") { addOptions() }
+            val add = if (editing) button("Concluir edição") { goBack() }
+            else button("Adicionar blocos") { addOptions() }
             container.addView(add, FrameLayout.LayoutParams(-2, -2).apply {
                 topMargin = bottom * stride + dp(8)
                 leftMargin = inset
@@ -615,26 +618,43 @@ class LauncherActivity : Activity() {
     }
 
     private fun options() {
-        choose("Opções", listOf("Editar blocos", "Adicionar blocos", "Usar como tela inicial", "Sobre e privacidade", "Configurações do Limiar")) {
-            when (it) {
-                0 -> { if (page != Page.HOME) navigate(Page.HOME); editing = true; render() }
-                1 -> addOptions()
-                2 -> {
-                    val manager = getSystemService(RoleManager::class.java)
-                    if (manager?.isRoleHeld(RoleManager.ROLE_HOME) == true) toast("Limiar já é a tela inicial")
-                    else if (manager?.isRoleAvailable(RoleManager.ROLE_HOME) == true) {
-                        @Suppress("DEPRECATION")
-                        startActivityForResult(manager.createRequestRoleIntent(RoleManager.ROLE_HOME), 200)
-                    } else startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
-                }
-                4 -> AppearanceSettings(this, appearance, ::applyAppearance).show()
-                3 -> AlertDialog.Builder(this).setTitle("Limiar")
-                    .setMessage("Fotos, contatos, agenda e notificações são tratados no aparelho. O bloco Clima envia somente coordenadas escolhidas ou aproximadas ao Open-Meteo. Dados meteorológicos: Open-Meteo.com.")
-                    .setNeutralButton("Open-Meteo") { _, _ ->
-                        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://open-meteo.com/"))) }
-                    }.setPositiveButton("Fechar", null).show()
-            }
+        AppearanceSettings(this, appearance, ::applyAppearance, ::startEditing,
+            ::addOptions, ::pinSettings, ::requestHomeRole, ::aboutLauncher, ::chooseLiveTile).show()
+    }
+
+    private fun startEditing() {
+        if (page != Page.HOME) navigate(Page.HOME)
+        editing = true
+        render()
+    }
+
+    private fun pinSettings() {
+        if (tiles.any { it.app == LIMIAR_SETTINGS_KEY ||
+                it.children.any { member -> member.key == LIMIAR_SETTINGS_KEY } }) {
+            toast("Configurações já estão fixadas")
+            return
         }
+        update(TileGrid.place(tiles, Tile(kind = Kind.APP, app = LIMIAR_SETTINGS_KEY, title = LIMIAR_SETTINGS_TITLE)))
+    }
+
+    @Suppress("DEPRECATION")
+    private fun requestHomeRole() {
+        val manager = getSystemService(RoleManager::class.java)
+        if (manager?.isRoleHeld(RoleManager.ROLE_HOME) == true) toast("Limiar já é a tela inicial")
+        else if (manager?.isRoleAvailable(RoleManager.ROLE_HOME) == true)
+            startActivityForResult(manager.createRequestRoleIntent(RoleManager.ROLE_HOME), 200)
+        else startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
+    }
+
+    private fun aboutLauncher() {
+        AlertDialog.Builder(this).setTitle("Limiar")
+            .setMessage("Fotos, contatos, agenda e notificações são tratados no aparelho. O bloco Clima envia somente coordenadas escolhidas ou aproximadas ao Open-Meteo.")
+            .setPositiveButton("Fechar", null).show()
+    }
+
+    private fun chooseLiveTile() {
+        val supported = listOf(Kind.PEOPLE, Kind.PHOTOS, Kind.CALENDAR, Kind.CLOCK, Kind.NOTIFICATIONS, Kind.WEATHER)
+        choose("Configurar Live Tile", supported.map(Kind::title)) { activate(Tile(kind = supported[it])) }
     }
 
     private fun addOptions() {
@@ -659,6 +679,7 @@ class LauncherActivity : Activity() {
             "Renomear" to { input("Nome do bloco", tile.title) { replace(tile.copy(title = it.take(60))) } },
             "Remover da tela inicial" to { update(tiles.filterNot { it.id == tile.id }) }
         )
+        if (tile.app == LIMIAR_SETTINGS_KEY) actions.add(0, "Abrir configurações" to ::options)
         if (tile.kind == Kind.FOLDER) actions.add(0, "Editar pasta" to { folder(tile, true) })
         if (tile.kind == Kind.APP || tile.kind == Kind.FOLDER) actions.add(0, "Agrupar" to { groupTile(tile) })
         if (tile.kind in Kind.PEOPLE..Kind.WEATHER) actions.add(0, "Configurar bloco" to { activate(tile) })
@@ -744,6 +765,10 @@ class LauncherActivity : Activity() {
     }
 
     private fun openApp(key: String?) {
+        if (key == LIMIAR_SETTINGS_KEY) {
+            options()
+            return
+        }
         val app = apps.firstOrNull { it.key == key }
         if (app == null || !drawer.open(app)) toast("Aplicativo indisponível neste perfil")
     }

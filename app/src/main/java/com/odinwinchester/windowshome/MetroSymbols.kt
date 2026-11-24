@@ -74,15 +74,17 @@ object MetroSymbols {
 class AppIconDisplay(private val context: Context, private val style: AppIconStyle = AppIconStyle.default) {
     private val font by lazy { runCatching { context.resources.getFont(R.font.winjs_symbols) }.getOrNull() }
 
+    fun settingsIcon(): Drawable = symbol(MetroSymbol.SETTINGS)
+        ?: SymbolDrawable("⚙", Typeface.DEFAULT, 24)
+
+    private fun symbol(symbol: MetroSymbol): Drawable? = font?.let {
+        SymbolDrawable(symbol.glyph, it, (24 * context.resources.displayMetrics.density).roundToInt())
+            .takeIf(SymbolDrawable::hasGlyph)
+    }
+
     fun icon(app: InstalledApp, independentBounds: Boolean = false): Drawable? {
         val symbol = MetroSymbols.symbolFor(app.component.packageName, style, app.user == Process.myUserHandle())
-        if (symbol != null) {
-            font?.let { typeface ->
-                val icon = SymbolDrawable(symbol.glyph, typeface,
-                    (24 * context.resources.displayMetrics.density).roundToInt())
-                if (icon.hasGlyph) return icon
-            }
-        }
+        if (symbol != null) symbol(symbol)?.let { return it }
         val original = app.icon ?: return null
         if (!independentBounds) return original
         return original.constantState?.newDrawable(context.resources)?.mutate()
