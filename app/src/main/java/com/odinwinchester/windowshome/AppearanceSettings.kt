@@ -62,6 +62,32 @@ internal fun accentForeground(selected: Int?, fallback: Int): Int {
 }
 
 internal class AppearancePreferences(private val store: SharedPreferences) {
+    var homeBackdrop: BackdropMode
+        get() = backdropMode(BackdropMode.SOLID, store.getString("home_backdrop", null))
+        set(value) { store.edit().putString("home_backdrop", value.name).apply() }
+
+    var boardPhoto: String?
+        get() = store.getString("board_photo", null)
+        set(value) { store.edit().putString("board_photo", value).apply() }
+
+    fun mode(tileId: String): BackdropMode = backdropMode(homeBackdrop, store.getString("backdrop:$tileId", null))
+
+    fun setMode(tileId: String, mode: BackdropMode?) {
+        store.edit().putString("backdrop:$tileId", mode?.name).apply()
+    }
+
+    fun opacity(tileId: String? = null): Int {
+        val global = store.getInt("home_opacity", 55)
+        return if (tileId == null) global else store.getInt("opacity:$tileId", global)
+    }
+
+    fun setOpacity(tileId: String?, percentage: Int?) {
+        val key = if (tileId == null) "home_opacity" else "opacity:$tileId"
+        val edit = store.edit()
+        if (percentage == null) edit.remove(key) else edit.putInt(key, percentage.coerceIn(0, 100))
+        edit.apply()
+    }
+
     var iconStyle: AppIconStyle
         get() = AppIconStyle.entries.firstOrNull { it.name == store.getString("icon_style", null) }
             ?: AppIconStyle.default
@@ -113,7 +139,8 @@ internal class AppearanceSettings(
     private val requestHome: () -> Unit,
     private val about: () -> Unit,
     private val configureLiveTile: () -> Unit,
-    private val onIconsChanged: () -> Unit
+    private val onIconsChanged: () -> Unit,
+    private val onWallpaper: () -> Unit
 ) : Dialog(activity, android.R.style.Theme_Material_NoActionBar) {
     private enum class Section(val title: String) {
         SETTINGS("configurações"), PERSONALIZATION("personalização"), START("início"),
@@ -212,6 +239,7 @@ internal class AppearanceSettings(
                 action("Ícones") { open(Section.ICONS) }
             }
             Section.START -> {
+                action("Papel de parede e blocos") { dismiss(); onWallpaper() }
                 action("Editar blocos") { dismiss(); editHome() }
                 action("Adicionar blocos") { dismiss(); addTiles() }
                 action("Fixar Configurações do Limiar") { dismiss(); pinSettings() }

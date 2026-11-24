@@ -289,8 +289,11 @@ class TileFace(
             flipMatrix.postTranslate(w / 2, h / 2)
             canvas.concat(flipMatrix)
         }
-        ink.color = faceColor
-        canvas.drawRect(bounds, ink)
+        val surface = backdrop
+        if (surface == null) {
+            ink.color = faceColor
+            canvas.drawRect(bounds, ink)
+        } else surface.draw(canvas, bounds, faceColor, locked)
         tile.image?.takeUnless { locked }?.let { data.image(Uri.parse(it), w.roundToInt()) }?.let {
             photo(canvas, it, bounds, 1f, 150)
         }
@@ -387,6 +390,12 @@ class TileFace(
     }
 
     private var faceColor = tile.color ?: defaultFaceColor
+    private var backdrop: TileBackdrop? = null
+
+    internal fun updateBackdrop(value: TileBackdrop?) {
+        backdrop = value
+        invalidate()
+    }
 
     fun updateAppIcon(drawable: Drawable?) {
         icon = drawable
@@ -492,6 +501,7 @@ class TileFace(
 
     private fun text(canvas: Canvas, value: String, x: Float, base: Float, size: Float) {
         ink.color = Color.WHITE
+        if (backdrop != null) ink.setShadowLayer(2f * density, 0f, density, Color.BLACK)
         ink.textSize = size
         ink.typeface = tileTypeface
         val available = (width - x - 5 * density).coerceAtLeast(0f)
@@ -500,6 +510,7 @@ class TileFace(
             else value.take((ink.breakText(value, true, (available - ink.measureText("…")).coerceAtLeast(0f), null)))
                 .trimEnd() + "…"
         canvas.drawText(shown, x, base, ink)
+        ink.clearShadowLayer()
     }
 
     private fun drawGallery(canvas: Canvas) {

@@ -84,6 +84,10 @@ class LauncherActivity : Activity() {
     private val widgetManager by lazy { AppWidgetManager.getInstance(this) }
     private var pendingWidget = AppWidgetManager.INVALID_APPWIDGET_ID
     private var editPresentation: (() -> Unit)? = null
+    private var backdropPresentation: (() -> Unit)? = null
+    private var pendingBoardPhotoTile: String? = null
+    private var forcePartitionOnPick = false
+    private var boardPhotoUri: Uri? = null
     private var homeScroll = 0
     private val tileVisualStates = mutableMapOf<String, TileVisualState>()
     private var photoForTile: String? = null
@@ -130,6 +134,8 @@ class LauncherActivity : Activity() {
         homeScroll = savedInstanceState?.getInt("scroll") ?: 0
         appsQuery = savedInstanceState?.getString("query").orEmpty()
         photoForTile = savedInstanceState?.getString("photoTile")
+        pendingBoardPhotoTile = savedInstanceState?.getString("pendingBoardPhotoTile")
+        forcePartitionOnPick = savedInstanceState?.getBoolean("forcePartitionOnPick") == true
         pendingWidget = savedInstanceState?.getInt("pendingWidget", AppWidgetManager.INVALID_APPWIDGET_ID)
             ?: AppWidgetManager.INVALID_APPWIDGET_ID
         savedInstanceState?.getBundle("motion")?.let { bundle ->
@@ -226,6 +232,8 @@ class LauncherActivity : Activity() {
         outState.putInt("scroll", homeScroll)
         outState.putString("query", appsQuery)
         outState.putString("photoTile", photoForTile)
+        outState.putString("pendingBoardPhotoTile", pendingBoardPhotoTile)
+        outState.putBoolean("forcePartitionOnPick", forcePartitionOnPick)
         outState.putInt("pendingWidget", pendingWidget)
         val now = android.os.SystemClock.uptimeMillis()
         outState.putBundle("motion", Bundle().apply {
@@ -338,6 +346,8 @@ class LauncherActivity : Activity() {
     private fun render() {
         coordinator.setVisible(emptySet())
         editPresentation = null
+        backdropPresentation = null
+        refreshWindowWallpaper()
         tileFaces = emptyList()
         homeAccentButtons.clear()
         appSearchField = null
@@ -426,6 +436,18 @@ class LauncherActivity : Activity() {
                 }
             }
             tileFaces = faces
+            backdropPresentation = {
+                val gridWidth = stride * TileGrid.columns
+                val gridHeight = maxOf(bottom * stride, scroll.height)
+                for (face in faces) {
+                    val mode = appearance.mode(face.tile.id)
+                    face.updateBackdrop(if (mode == BackdropMode.SOLID) null else TileBackdrop(
+                        mode, appearance.opacity(face.tile.id), face.tile.cell.column * stride,
+                        face.tile.cell.row * stride, gridWidth, gridHeight
+                    ) { boardPhotoUri?.let { data.image(it, 600) } })
+                }
+            }
+            backdropPresentation?.invoke()
             val add = button("Adicionar blocos") { if (editing) showHomeEditMenu() else addOptions() }
             container.addView(add, FrameLayout.LayoutParams(-2, -2).apply {
                 topMargin = bottom * stride + dp(8)
@@ -808,14 +830,88 @@ class LauncherActivity : Activity() {
     }
 
     private fun showHomeEditMenu() = metroMenu("Editar Início", listOf(
-        "Papel de parede do Android" to {
-            runCatching { startActivity(Intent(Intent.ACTION_SET_WALLPAPER)) }
-                .onFailure { toast("Seletor de papel de parede indisponível") }
-        },
+        "Papel de parede e blocos" to { showBackdropOptions(null) },
         "Adicionar widget" to ::chooseWidget,
         "Preferências do Limiar" to ::options,
         "Concluir edição" to ::goBack
     ))
+
+    private fun refreshWindowWallpaper() {
+        val transparent = page == Page.HOME && tiles.any { appearance.mode(it.id) == BackdropMode.TRANSPARENT }
+        val flag = android.view.WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER
+        if (transparent) window.addFlags(flag) else window.clearFlags(flag)
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        root.setBackgroundColor(if (transparent) Color.TRANSPARENT else 0xff15191f.toInt())
+    }
+
+    private fun refreshBackdrops() {
+        releaseUnusedImageAccess()
+        refreshWindowWallpaper()
+        backdropPresentation?.invoke()
+    }
+
+    private fun setBackdrop(tileId: String?, mode: BackdropMode?) {
+        if (tileId == null) appearance.homeBackdrop = mode ?: BackdropMode.SOLID
+        else appearance.setMode(tileId, mode)
+        refreshBackdrops()
+    }
+
+    private fun showBackdropOptions(tileId: String?) {
+        val actions = mutableListOf<Pair<String, () -> Unit>>()
+        if (tileId != null) actions += "Herdar aparência global" to { setBackdrop(tileId, null) }
+        for (mode in BackdropMode.entries) actions += mode.label to {
+            if (mode == BackdropMode.PARTITIONED && boardPhotoUri == null) pickBoardPhoto(tileId, true)
+            else setBackdrop(tileId, mode)
+        }
+        actions += "Opacidade dos blocos" to { chooseOpacity(tileId) }
+        actions += "Escolher fotografia compartilhada" to { pickBoardPhoto(tileId, true) }
+        if (appearance.boardPhoto != null) actions += "Remover fotografia compartilhada" to {
+            appearance.boardPhoto = null
+            refreshBackdrops()
+        }
+        if (tileId == null) actions += "Alterar papel de parede do Android" to {
+            runCatching { startActivity(Intent(Intent.ACTION_SET_WALLPAPER)) }
+                .onFailure { toast("Seletor de papel de parede indisponível") }
+        }
+        metroMenu(if (tileId == null) "Papel de parede e blocos" else "Aparência do bloco", actions)
+    }
+
+    private fun chooseOpacity(tileId: String?) {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), 0, dp(18), 0) }
+        val current = label("${appearance.opacity(tileId)}%", 17f)
+        val slider = android.widget.SeekBar(this).apply {
+            max = 100
+            progress = appearance.opacity(tileId)
+            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: android.widget.SeekBar, value: Int, fromUser: Boolean) {
+                    current.text = "$value%"
+                }
+                override fun onStartTrackingTouch(bar: android.widget.SeekBar) = Unit
+                override fun onStopTrackingTouch(bar: android.widget.SeekBar) = Unit
+            })
+        }
+        box.addView(current)
+        box.addView(slider)
+        val dialog = AlertDialog.Builder(this).setTitle("Opacidade dos blocos transparentes").setView(box)
+            .setPositiveButton("Aplicar") { _, _ -> appearance.setOpacity(tileId, slider.progress); refreshBackdrops() }
+            .setNegativeButton("Cancelar", null)
+        if (tileId != null) dialog.setNeutralButton("Herdar opacidade") { _, _ ->
+            appearance.setOpacity(tileId, null)
+            refreshBackdrops()
+        }
+        dialog.show()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun pickBoardPhoto(tileId: String?, enablePartition: Boolean) {
+        pendingBoardPhotoTile = tileId
+        forcePartitionOnPick = enablePartition
+        runCatching {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*")
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION), 44)
+        }.onFailure { toast("Seletor de imagens indisponível") }
+    }
 
     private fun chooseWidget() {
         val providers = widgetManager.installedProviders.sortedBy { it.loadLabel(packageManager) }
@@ -901,7 +997,8 @@ class LauncherActivity : Activity() {
 
     private fun options() {
         AppearanceSettings(this, appearance, ::selectAppearanceColor, ::startEditing,
-            ::addOptions, ::pinSettings, ::requestHomeRole, ::aboutLauncher, ::chooseLiveTile, ::refreshIcons).show()
+            ::addOptions, ::pinSettings, ::requestHomeRole, ::aboutLauncher, ::chooseLiveTile, ::refreshIcons,
+            { showBackdropOptions(null) }).show()
     }
 
     private fun startEditing() {
@@ -961,6 +1058,7 @@ class LauncherActivity : Activity() {
                 val palette = listOf(null, 0xff27665a.toInt(), 0xff4d527f.toInt(), 0xff854e3f.toInt(), 0xff3e4959.toInt())
                 replace(tile.copy(color = palette[it]))
             } },
+            "Aparência do bloco" to { showBackdropOptions(tile.id) },
             "Escolher imagem" to { pickPhotos(tile.id) },
             "Remover imagem" to { replace(tile.copy(image = null)) },
             "Renomear" to { input("Nome do bloco", tile.title) { replace(tile.copy(title = it.take(60))) } },
@@ -1081,6 +1179,22 @@ class LauncherActivity : Activity() {
             else widgetManager.getAppWidgetInfo(pendingWidget)?.let(::finishWidget) ?: cancelWidget()
             return
         }
+        if (requestCode == 44) {
+            val uri = if (resultCode == RESULT_OK) result?.data else null
+            if (uri != null) {
+                val granted = runCatching {
+                    contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }.isSuccess
+                if (granted) {
+                    appearance.boardPhoto = uri.toString()
+                    if (forcePartitionOnPick) setBackdrop(pendingBoardPhotoTile, BackdropMode.PARTITIONED)
+                    else refreshBackdrops()
+                } else toast("A fotografia não está disponível")
+            }
+            pendingBoardPhotoTile = null
+            forcePartitionOnPick = false
+            return
+        }
         if (requestCode != 40 || resultCode != RESULT_OK || result == null) return
         val limit = if (photoForTile == null) 9 else 1
         val picked = result.clipData?.let { clips -> (0 until minOf(clips.itemCount, limit)).map { clips.getItemAt(it).uri } }
@@ -1111,9 +1225,11 @@ class LauncherActivity : Activity() {
     private fun releaseUnusedImageAccess() {
         val used = photoSelection.mapTo(mutableSetOf(), Uri::toString)
         tiles.mapNotNullTo(used, Tile::image)
+        appearance.boardPhoto?.let(used::add)
         val permissions = contentResolver.persistedUriPermissions
         val readable = permissions.asSequence().filter { it.isReadPermission }.map { it.uri }.toSet()
         readablePhotos = photoSelection.filter { it in readable }
+        boardPhotoUri = appearance.boardPhoto?.let(Uri::parse)?.takeIf { it in readable }
         for (permission in permissions) {
             if (permission.uri.toString() !in used && permission.isReadPermission) {
                 runCatching {

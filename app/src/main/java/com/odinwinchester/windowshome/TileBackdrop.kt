@@ -1,0 +1,63 @@
+package com.odinwinchester.windowshome
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+
+internal enum class BackdropMode(val label: String) {
+    SOLID("Cor sólida"), TRANSPARENT("Transparência"), PARTITIONED("Fotografia particionada")
+}
+
+internal fun backdropMode(global: BackdropMode, override: String?): BackdropMode =
+    BackdropMode.entries.firstOrNull { it.name == override } ?: global
+
+internal fun backdropAlpha(percentage: Int): Int = (percentage.coerceIn(0, 100) * 255 + 50) / 100
+
+internal data class PhotoFrame(val left: Float, val top: Float, val right: Float, val bottom: Float)
+
+/** One center crop in board coordinates. Each tile translates it by its own position. */
+internal fun photoFrame(bitmapWidth: Int, bitmapHeight: Int, boardWidth: Int, boardHeight: Int): PhotoFrame {
+    val scale = maxOf(boardWidth.toFloat() / bitmapWidth, boardHeight.toFloat() / bitmapHeight)
+    val width = bitmapWidth * scale
+    val height = bitmapHeight * scale
+    val left = (boardWidth - width) / 2f
+    val top = (boardHeight - height) / 2f
+    return PhotoFrame(left, top, left + width, top + height)
+}
+
+internal class TileBackdrop(
+    val mode: BackdropMode,
+    private val opacity: Int,
+    private val x: Int,
+    private val y: Int,
+    private val boardWidth: Int,
+    private val boardHeight: Int,
+    private val photo: () -> Bitmap?
+) {
+    private val destination = RectF()
+    private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private var sourceWidth = 0
+    private var sourceHeight = 0
+
+    fun draw(canvas: Canvas, bounds: RectF, color: Int, locked: Boolean) {
+        if (!locked && mode == BackdropMode.PARTITIONED) {
+            photo()?.let { bitmap ->
+                if (bitmap.width != sourceWidth || bitmap.height != sourceHeight) {
+                    sourceWidth = bitmap.width
+                    sourceHeight = bitmap.height
+                    val crop = photoFrame(sourceWidth, sourceHeight, boardWidth, boardHeight)
+                    destination.set(crop.left - x, crop.top - y, crop.right - x, crop.bottom - y)
+                }
+                paint.alpha = 255
+                canvas.drawBitmap(bitmap, null, destination, paint)
+                paint.color = 0x44000000
+                canvas.drawRect(bounds, paint)
+                return
+            }
+        }
+        paint.color = color
+        if (!locked && mode == BackdropMode.TRANSPARENT) paint.alpha = backdropAlpha(opacity)
+        canvas.drawRect(bounds, paint)
+    }
+}
