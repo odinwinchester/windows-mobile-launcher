@@ -13,7 +13,6 @@ import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
-import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -37,6 +36,11 @@ internal val solidTileColors = listOf(
     SolidTileColor("Magenta", 0xffa80072.toInt()),
     SolidTileColor("Cinza", 0xff767676.toInt())
 )
+
+internal fun individualTileColors(current: Int?): List<Pair<String, Int?>> =
+    listOf("Padrão" to null) + solidTileColors.map { it.name to it.argb } +
+        listOfNotNull(current?.takeUnless { color -> solidTileColors.any { it.argb == color } }
+            ?.let { "Cor personalizada atual" to it })
 
 internal fun Kind.followsGlobalColor(): Boolean = when (this) {
     Kind.PEOPLE, Kind.PHOTOS, Kind.WEATHER -> false
@@ -157,7 +161,7 @@ internal class AppearanceSettings(
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window?.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
-        if (Build.VERSION.SDK_INT >= 30) window?.setDecorFitsSystemWindows(false)
+        window?.let(::configureLauncherWindow)
         open(Section.SETTINGS)
         if (Build.VERSION.SDK_INT >= 33) {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(
@@ -196,12 +200,11 @@ internal class AppearanceSettings(
         val scroll = ScrollView(context).apply {
             setBackgroundColor(screenColor)
             isFillViewport = true
-            if (Build.VERSION.SDK_INT >= 30) {
-                setOnApplyWindowInsetsListener { view, insets ->
-                    val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-                    view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-                    insets
-                }
+            setOnApplyWindowInsetsListener { view, insets ->
+                applyLightSystemIndicators(view)
+                val safe = launcherInsets(insets).safe
+                view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+                insets
             }
         }
         content = LinearLayout(context).apply {

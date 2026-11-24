@@ -30,6 +30,29 @@ internal fun launcherInsets(insets: WindowInsets): LauncherInsets {
     )), insets.systemGestureInsets)
 }
 
+/** Layout and bar colors can be configured before the Views attach. */
+@Suppress("DEPRECATION")
+internal fun configureLauncherWindow(window: android.view.Window) {
+    if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
+    else window.decorView.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+        android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+    if (Build.VERSION.SDK_INT < 35) window.statusBarColor = Color.TRANSPARENT
+    // On Android 15+, this still controls three-button navigation. Gesture navigation is transparent.
+    window.navigationBarColor = Color.TRANSPARENT
+    window.isStatusBarContrastEnforced = false
+    window.isNavigationBarContrastEnforced = false
+    window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+}
+
+internal fun applyLightSystemIndicators(view: android.view.View) {
+    if (Build.VERSION.SDK_INT < 30 || !view.isAttachedToWindow) return
+    val controller = view.windowInsetsController ?: return
+    val darkIconFlags = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+        android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+    if (controller.systemBarsAppearance and darkIconFlags != 0)
+        controller.setSystemBarsAppearance(0, darkIconFlags)
+}
+
 /** Tint the wallpaper only around system indicators, with a fade toward launcher content. */
 internal class EdgeWallpaperContrast(private val fade: Int) : Drawable() {
     private var insets = Insets.NONE

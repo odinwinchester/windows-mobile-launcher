@@ -146,18 +146,11 @@ class LauncherActivity : Activity() {
         }
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(0xff15191f.toInt())
+            setBackgroundColor(Color.BLACK)
         }
-        configureEdgeToEdge()
+        configureLauncherWindow(window)
         root.setOnApplyWindowInsetsListener { view, insets ->
-            // The attached view owns the controller. PhoneWindow may have no DecorView in onCreate.
-            if (Build.VERSION.SDK_INT >= 30 && view.isAttachedToWindow) {
-                val lightBars = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
-                    android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-                val controller = view.windowInsetsController
-                if (controller != null && controller.systemBarsAppearance and lightBars != 0)
-                    controller.setSystemBarsAppearance(0, lightBars)
-            }
+            applyLightSystemIndicators(view)
             val (bars, safe, gestures) = launcherInsets(insets)
             gestureInsetLeft = gestures.left
             gestureInsetRight = gestures.right
@@ -177,21 +170,6 @@ class LauncherActivity : Activity() {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
         }
         render()
-    }
-
-    @Suppress("DEPRECATION")
-    private fun configureEdgeToEdge() {
-        if (Build.VERSION.SDK_INT >= 30) {
-            window.setDecorFitsSystemWindows(false)
-        } else {
-            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
-                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-        }
-        if (Build.VERSION.SDK_INT < 35) window.statusBarColor = Color.TRANSPARENT
-        window.navigationBarColor = Color.TRANSPARENT
-        window.isStatusBarContrastEnforced = false
-        window.isNavigationBarContrastEnforced = false
-        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
     }
 
     override fun onStart() {
@@ -857,7 +835,11 @@ class LauncherActivity : Activity() {
         }
     }
 
-    private fun metroMenu(title: String, actions: List<Pair<String, () -> Unit>>) {
+    private fun metroMenu(
+        title: String,
+        actions: List<Pair<String, () -> Unit>>,
+        swatches: List<Int?> = emptyList()
+    ) {
         val dialog = android.app.Dialog(this)
         val scroll = ScrollView(this)
         val list = LinearLayout(this).apply {
@@ -867,8 +849,15 @@ class LauncherActivity : Activity() {
         }
         scroll.addView(list)
         list.addView(label(title, 23f).apply { setPadding(0, 0, 0, dp(12)); setAccessibilityHeading(true) })
-        for ((caption, action) in actions) {
+        for ((index, item) in actions.withIndex()) {
+            val (caption, action) = item
             list.addView(label(caption, 17f).apply {
+                swatches.getOrNull(index)?.let { color ->
+                    val sample = android.graphics.drawable.ColorDrawable(color)
+                    sample.setBounds(0, 0, dp(28), dp(28))
+                    setCompoundDrawablesRelative(sample, null, null, null)
+                    compoundDrawablePadding = dp(12)
+                }
                 minHeight = dp(48)
                 val style = android.util.TypedValue()
                 theme.resolveAttribute(android.R.attr.selectableItemBackground, style, true)
@@ -899,7 +888,7 @@ class LauncherActivity : Activity() {
             root.background = wallpaperContrast
         } else {
             window.clearFlags(flag)
-            root.setBackgroundColor(0xff15191f.toInt())
+            root.setBackgroundColor(Color.BLACK)
         }
     }
 
@@ -1109,14 +1098,18 @@ class LauncherActivity : Activity() {
         update(TileGrid.place(tiles, tile.copy(size = Size.entries[it]), tile.cell))
     }
 
+    private fun chooseIndividualColor(tile: Tile) {
+        val options = individualTileColors(tile.color)
+        metroMenu("Cor do bloco", options.map { (name, color) ->
+            (if (tile.color == color) "✓  $name" else name) to { replace(tile.copy(color = color)) }
+        }, options.map { (_, color) -> color ?: appearance.tileColor })
+    }
+
     private fun editTile(tile: Tile) {
         val actions = mutableListOf<Pair<String, () -> Unit>>(
             "Redimensionar" to { chooseTileSize(tile) },
             "Mover por coordenadas" to { moveTile(tile) },
-            "Alterar cor" to { choose("Cor", listOf("Padrão", "Verde", "Índigo", "Terracota", "Grafite")) {
-                val palette = listOf(null, 0xff27665a.toInt(), 0xff4d527f.toInt(), 0xff854e3f.toInt(), 0xff3e4959.toInt())
-                replace(tile.copy(color = palette[it]))
-            } },
+            "Alterar cor" to { chooseIndividualColor(tile) },
             "Aparência do bloco" to { showBackdropOptions(tile.id) },
             "Escolher imagem" to { pickPhotos(tile.id) },
             "Remover imagem" to { replace(tile.copy(image = null)) },
