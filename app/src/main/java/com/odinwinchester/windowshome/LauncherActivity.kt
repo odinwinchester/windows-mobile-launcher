@@ -76,6 +76,8 @@ class LauncherActivity : Activity() {
     private var readablePhotos = emptyList<Uri>()
     private var page = Page.HOME
     private var editing = false
+    private var selectedTile: String? = null
+    private var editPresentation: (() -> Unit)? = null
     private var homeScroll = 0
     private val tileVisualStates = mutableMapOf<String, TileVisualState>()
     private var photoForTile: String? = null
@@ -235,7 +237,9 @@ class LauncherActivity : Activity() {
     private fun goBack() {
         if (editing) {
             editing = false
-            render()
+            selectedTile = null
+            editPresentation?.invoke()
+            coordinator.redraw()
         } else navigate(Page.HOME)
     }
 
@@ -319,6 +323,7 @@ class LauncherActivity : Activity() {
 
     private fun render() {
         coordinator.setVisible(emptySet())
+        editPresentation = null
         tileFaces = emptyList()
         homeAccentButtons.clear()
         appSearchField = null
@@ -359,30 +364,40 @@ class LauncherActivity : Activity() {
                 val face = TileFace(this, t, data, weather, { readablePhotos },
                     if (t.app == LIMIAR_SETTINGS_KEY) appIconDisplay.settingsIcon()
                     else app?.let(::displayIcon), app?.component?.packageName,
-                    app?.key?.substringBefore("|")?.toLongOrNull(), editing, tileVisualStates.getOrPut(t.id) { TileVisualState(t.id) }) { editing }
+                    app?.key?.substringBefore("|")?.toLongOrNull(), false, tileVisualStates.getOrPut(t.id) { TileVisualState(t.id) }) { editing }
                 face.updateGlobalColor(appearance.tileColor)
                 val params = FrameLayout.LayoutParams(t.size.width * stride - gap, t.size.height * stride - gap)
                 params.leftMargin = inset + t.cell.column * stride
                 params.topMargin = t.cell.row * stride
                 face.setOnClickListener { val current = tiles.firstOrNull { it.id == t.id } ?: return@setOnClickListener
-                    if (editing) editTile(current) else activate(current) }
-                face.setOnLongClickListener {
-                    if (!editing) {
-                        editing = true
-                        coordinator.redraw()
-                        // Keep this View attached until drop so the system has a valid shadow source.
+                    if (editing) {
+                        selectedTile = current.id
+                        editPresentation?.invoke()
+                    } else activate(current)
+                }
+                var anchorX = .5f
+                var anchorY = .5f
+                face.setOnTouchListener { view, event ->
+                    if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                        anchorX = (event.x / view.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        anchorY = (event.y / view.height.coerceAtLeast(1)).coerceIn(0f, 1f)
                     }
-                    val started = it.startDragAndDrop(ClipData.newPlainText("tile", t.id),
-                        View.DragShadowBuilder(it), t.id, 0)
-                    if (!started) tiles.firstOrNull { tile -> tile.id == t.id }?.let(::editTile)
+                    false
+                }
+                face.setOnLongClickListener {
+                    editing = true
+                    selectedTile = t.id
+                    editPresentation?.invoke()
+                    coordinator.redraw()
+                    face.startDragAndDrop(ClipData.newPlainText("tile", t.id),
+                        TileDragShadow(face, anchorX, anchorY), TileDrag(t.id, anchorX, anchorY), 0)
                     true
                 }
                 container.addView(face, params)
                 faces.add(face)
             }
             tileFaces = faces
-            val add = if (editing) button("Concluir edição") { goBack() }
-            else button("Adicionar blocos") { addOptions() }
+            val add = button("Adicionar blocos") { if (editing) goBack() else addOptions() }
             container.addView(add, FrameLayout.LayoutParams(-2, -2).apply {
                 topMargin = bottom * stride + dp(8)
                 leftMargin = inset
@@ -399,34 +414,113 @@ class LauncherActivity : Activity() {
                 })
             }
             scroll.setOnScrollChangeListener { _, _, y, _, _ -> homeScroll = y; visible() }
+            val controls = LinearLayout(this).apply {
+                background = android.graphics.drawable.ColorDrawable(0xff202831.toInt())
+            }
+            val unpin = button("−") {
+                selectedTile?.let { id -> update(tiles.filterNot { it.id == id }) }
+            }.apply { contentDescription = "Desafixar bloco" }
+            val details = button("⋯") {
+                tiles.firstOrNull { it.id == selectedTile }?.let(::editTile)
+            }.apply { contentDescription = "Opções do bloco" }
+            val resize = button("↘") {
+                tiles.firstOrNull { it.id == selectedTile }?.let(::chooseTileSize)
+            }.apply { contentDescription = "Redimensionar bloco. Pressione e arraste para ajustar." }
+            for (control in listOf(unpin, details, resize)) {
+                control.minWidth = 0
+                control.minimumWidth = 0
+                control.setPadding(0, 0, 0, 0)
+                controls.addView(control, LinearLayout.LayoutParams(dp(48), dp(48)))
+            }
+            val hint = View(this).apply {
+                visibility = View.GONE
+                background = appSearchOutline(controlAccent(), 2)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            container.addView(hint)
+            container.addView(controls)
+            val applySelection = {
+                val selected = faces.firstOrNull { it.tile.id == selectedTile }
+                for (face in faces) face.alpha = if (editing && selected != null && face !== selected) .55f else 1f
+                controls.visibility = if (editing && selected != null) View.VISIBLE else View.GONE
+                add.text = if (editing) "Concluir edição" else "Adicionar blocos"
+                if (editing && selected != null) {
+                    val row = selected.tile.cell.row * stride
+                    val desired = row - scroll.scrollY
+                    val controlHeight = dp(48)
+                    val x = inset + selected.tile.cell.column * stride
+                    controls.layoutParams = FrameLayout.LayoutParams(dp(144), controlHeight).apply {
+                        leftMargin = x.coerceIn(0, (container.width - dp(144)).coerceAtLeast(0))
+                        topMargin = scroll.scrollY + desired.coerceIn(0, (scroll.height - controlHeight).coerceAtLeast(0))
+                    }
+                }
+            }
+            editPresentation = applySelection
+            applySelection()
+            container.setOnClickListener { if (editing) goBack() }
+            scroll.setOnScrollChangeListener { _, _, y, _, _ ->
+                homeScroll = y
+                if (editing && controls.visibility == View.VISIBLE) applySelection()
+                visible()
+            }
+            resize.setOnLongClickListener { view ->
+                val id = selectedTile ?: return@setOnLongClickListener false
+                view.startDragAndDrop(ClipData.newPlainText("tile-size", id),
+                    EmptyDragShadow(), TileDrag(id, 0f, 0f, resizing = true), 0)
+                true
+            }
+            var shown: Pair<Cell, Size>? = null
+            fun proposal(event: DragEvent, drag: TileDrag, tile: Tile): Pair<Cell, Size> =
+                if (drag.resizing) tile.cell to nearestTileSize(
+                    (event.x - inset) / stride - tile.cell.column, event.y / stride - tile.cell.row,
+                    TileGrid.columns - tile.cell.column)
+                else tileDestination((event.x - inset) / stride, event.y / stride,
+                    drag.anchorX, drag.anchorY, tile.size) to tile.size
+            fun clearDrag() {
+                hint.visibility = View.GONE
+                shown = null
+                faces.forEach { it.visibility = View.VISIBLE }
+                applySelection()
+            }
             container.setOnDragListener { _, event ->
+                val drag = event.localState as? TileDrag ?: return@setOnDragListener false
+                val tile = tiles.firstOrNull { it.id == drag.id }
                 when (event.action) {
-                    DragEvent.ACTION_DRAG_STARTED -> event.localState is String
+                    DragEvent.ACTION_DRAG_STARTED -> {
+                        if (!editing || tile == null) return@setOnDragListener false
+                        controls.visibility = View.GONE
+                        if (!drag.resizing) faces.firstOrNull { it.tile.id == drag.id }?.visibility = View.INVISIBLE
+                        true
+                    }
                     DragEvent.ACTION_DRAG_LOCATION -> {
+                        if (tile == null) return@setOnDragListener false
                         val y = event.y - scroll.scrollY
-                        if (y < dp(42)) scroll.scrollBy(0, -dp(13))
-                        if (y > scroll.height - dp(42)) scroll.scrollBy(0, dp(13))
+                        if (y < dp(35)) scroll.scrollBy(0, -dp(10))
+                        if (y > scroll.height - dp(35)) scroll.scrollBy(0, dp(10))
+                        val destination = proposal(event, drag, tile)
+                        if (destination != shown) {
+                            shown = destination
+                            val (cell, size) = destination
+                            hint.layoutParams = FrameLayout.LayoutParams(size.width * stride - gap,
+                                size.height * stride - gap).apply {
+                                leftMargin = inset + cell.column * stride
+                                topMargin = cell.row * stride
+                            }
+                            hint.alpha = if (TileGrid.fits(tiles, tile.copy(size = size), cell)) 1f else .4f
+                            hint.visibility = View.VISIBLE
+                        }
                         true
                     }
                     DragEvent.ACTION_DROP -> {
-                        val t = tiles.firstOrNull { it.id == event.localState } ?: return@setOnDragListener false
-                        val column = ((event.x - inset) / stride).toInt().coerceIn(0, TileGrid.columns - 1)
-                        val row = (event.y / stride).toInt().coerceAtLeast(0)
-                        val target = tiles.firstOrNull { other ->
-                            other.id != t.id && column in other.cell.column until other.cell.column + other.size.width &&
-                                row in other.cell.row until other.cell.row + other.size.height
-                        }
-                        val sameCell = column in t.cell.column until t.cell.column + t.size.width &&
-                            row in t.cell.row until t.cell.row + t.size.height
-                        if (sameCell) container.post { editTile(t) }
-                        else {
-                            val group = target?.let { TileGrid.group(tiles, t, it) } ?: tiles
-                            val next = if (group != tiles) group else TileGrid.place(tiles, t, Cell(column, row))
-                            container.post { update(next) }
-                        }
+                        if (tile == null || !editing) return@setOnDragListener false
+                        val (cell, size) = proposal(event, drag, tile)
+                        val next = settleTileEdit(tiles, tile.copy(size = size), cell)
+                        clearDrag()
+                        if (next != tiles) container.post { if (container.isAttachedToWindow && editing) update(next) }
                         true
                     }
-                    DragEvent.ACTION_DRAG_ENDED -> { container.post { if (container.isAttachedToWindow) render() }; true }
+                    DragEvent.ACTION_DRAG_EXITED -> { hint.visibility = View.GONE; shown = null; true }
+                    DragEvent.ACTION_DRAG_ENDED -> { clearDrag(); true }
                     else -> true
                 }
             }
@@ -712,11 +806,13 @@ class LauncherActivity : Activity() {
         }
     }
 
+    private fun chooseTileSize(tile: Tile) = choose("Tamanho", Size.entries.map(Size::label)) {
+        update(TileGrid.place(tiles, tile.copy(size = Size.entries[it]), tile.cell))
+    }
+
     private fun editTile(tile: Tile) {
         val actions = mutableListOf<Pair<String, () -> Unit>>(
-            "Redimensionar" to { choose("Tamanho", Size.entries.map(Size::label)) {
-                update(TileGrid.place(tiles, tile.copy(size = Size.entries[it]), tile.cell))
-            } },
+            "Redimensionar" to { chooseTileSize(tile) },
             "Mover por coordenadas" to { moveTile(tile) },
             "Alterar cor" to { choose("Cor", listOf("Padrão", "Verde", "Índigo", "Terracota", "Grafite")) {
                 val palette = listOf(null, 0xff27665a.toInt(), 0xff4d527f.toInt(), 0xff854e3f.toInt(), 0xff3e4959.toInt())
