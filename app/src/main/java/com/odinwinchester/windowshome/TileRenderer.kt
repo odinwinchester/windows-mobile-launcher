@@ -131,26 +131,13 @@ class TileVisualState(tileId: String, elapsed: Long = 0L) {
     val periodOffset = Math.floorMod(tileId.hashCode(), 901).toLong()
     val historical = HistoricalPlayback(Math.floorMod(tileId.hashCode(), 1_200).toLong(), periodOffset)
     val decorative = HistoricalPlayback(Math.floorMod(tileId.hashCode(), 2_900).toLong(), periodOffset)
-    private var portraits = emptyList<Uri>()
-    private var columns = 0
-    private var rows = 0
-    private var board: PortraitBoard? = null
+    val peoplePeriod = PeopleMotion.period(periodOffset)
+    var peopleFrame = StillFrame
+    private val peopleSeed = tileId.hashCode()
+    private val peopleBoards = mutableMapOf<Int, PortraitBoard>()
 
-    fun portraitBoard(uris: List<Uri>, columns: Int, rows: Int, index: Int): PortraitBoard {
-        if (portraits != uris || columns != this.columns || rows != this.rows || board == null) {
-            portraits = uris
-            this.columns = columns
-            this.rows = rows
-            board = PortraitBoard(columns, rows, uris.size, (index - 1).coerceAtLeast(0))
-        }
-        return checkNotNull(board)
-    }
-
-    fun clearPortraits() {
-        if (board == null) return
-        board = null
-        portraits = emptyList()
-    }
+    internal fun peopleBoard(cells: Int) =
+        peopleBoards.getOrPut(cells) { PortraitBoard(cells, peopleSeed) }
 }
 
 // Tiles are constructed by the grid with their model and providers.
@@ -240,16 +227,9 @@ class TileFace(
             ValueAnimator.areAnimatorsEnabled())
 
     fun tick(now: Long, admit: () -> Boolean): Long {
-        if (tile.kind != Kind.PEOPLE && tile.kind != Kind.PHOTOS) return tickHistorical(now, admit)
-        val available = when (tile.kind) {
-            Kind.PEOPLE -> {
-                val allowed = contactsAllowed()
-                if (!allowed || data.portraits.isEmpty()) visualState.clearPortraits()
-                allowed && data.portraits.size > 1
-            }
-            Kind.PHOTOS -> photos().size > 1
-            else -> false
-        }
+        if (tile.kind == Kind.PEOPLE) return tickPeople(now, admit)
+        if (tile.kind != Kind.PHOTOS) return tickHistorical(now, admit)
+        val available = photos().size > 1
         if (!motionAllowed() || !available) {
             visibility(false, now)
             if (frame != TileFrame(0, 1f)) {
@@ -259,8 +239,8 @@ class TileFace(
             return 60_000
         }
         visibility(true, now)
-        val period = (if (tile.kind == Kind.PEOPLE) 8000L else 8500L) + visualState.periodOffset
-        val duration = if (tile.kind == Kind.PEOPLE) 1000L else 2000L
+        val period = 8500L + visualState.periodOffset
+        val duration = 2000L
         val time = motionClock.elapsed(now)
         val next = TileMotion.frame(time, period, duration)
         if (next.progress < 1f && !admit()) return deferTransition(now)
@@ -269,6 +249,22 @@ class TileFace(
             if (next.progress < 1f) postInvalidateOnAnimation() else invalidate()
         }
         return if (next.progress < 1f) 16 else period - time % period
+    }
+
+    private fun tickPeople(now: Long, admit: () -> Boolean): Long {
+        val active = motionAllowed() && width > 0 && height > 0 &&
+            (!hasReadyPortraits || !contactsAllowed() || peoplePortraits().size > 1)
+        visibility(active, now)
+        if (!active) return Long.MAX_VALUE
+        val elapsed = motionClock.elapsed(now)
+        val period = visualState.peoplePeriod
+        val next = TileMotion.frame(elapsed, period, PeopleMotion.duration)
+        if (next.progress < 1f && !admit()) return deferTransition(now)
+        if (next != visualState.peopleFrame) {
+            visualState.peopleFrame = next
+            if (next.progress < 1f) postInvalidateOnAnimation() else invalidate()
+        }
+        return if (next.progress < 1f) 16 else period - elapsed % period
     }
 
     private fun deferTransition(now: Long): Long {
@@ -644,40 +640,85 @@ class TileFace(
             small(canvas, "Imagem indisponível", 8 * density, height * .60f)
     }
 
+    private var hasReadyPortraits = false
+    private var portraitSource: List<Uri>? = null
+    private var uniquePortraits = emptyList<Uri>()
+
+    private fun peoplePortraits(): List<Uri> {
+        if (!contactsAllowed()) {
+            portraitSource = null
+            uniquePortraits = emptyList()
+        } else if (portraitSource !== data.portraits) {
+            portraitSource = data.portraits
+            uniquePortraits = data.portraits.distinct()
+        }
+        return uniquePortraits
+    }
+
     private fun drawPeople(canvas: Canvas) {
-        val portraits = if (contactsAllowed()) data.portraits else emptyList()
-        if (portraits.isEmpty()) {
-            visualState.clearPortraits()
-            small(canvas, TilePresentation.emptyMessage(Kind.PEOPLE,
-                data.allowed(android.Manifest.permission.READ_CONTACTS)), 8 * density, height * .60f)
-            return
-        }
-        val cols = if (tile.size == Size.SMALL) 2 else tile.size.width + 1
-        val rows = if (tile.size == Size.SMALL) 2 else tile.size.height + 1
-        val cellW = width.toFloat() / cols
-        val cellH = (height - 12 * density).coerceAtLeast(1f) / rows
+        val current = visualState.peopleFrame
+        val phase = if (presenting && motionAllowed()) current else PeopleMotion.settled(current)
+        val available = peoplePortraits()
+        hasReadyPortraits = available.isNotEmpty() && drawPortraitMosaic(canvas, phase, available)
+        if (!hasReadyPortraits) drawPeopleColors(canvas, phase)
+    }
+
+    private fun drawPortraitMosaic(canvas: Canvas, phase: TileFrame, portraits: List<Uri>): Boolean {
+        val grid = peopleGrid(tile.size, true)
+        val board = visualState.peopleBoard(grid.cells)
+        val cellW = width.toFloat() / grid.columns
+        val cellH = peopleMosaicHeight() / grid.rows
         val radius = min(cellW, cellH) * .43f
-        val currentFrame = if (presenting && motionAllowed()) frame else StillFrame
-        val mosaic = visualState.portraitBoard(portraits, cols, rows, currentFrame.index)
-        mosaic.advance(currentFrame.index)
-        for (slot in mosaic.slots(currentFrame.progress)) {
-            val x = (slot.column + .5f) * cellW
-            val y = (slot.row + .5f) * cellH
-            if (x + radius < 0 || x - radius > width || y + radius < 0 || y - radius > height) continue
-            val index = slot.portrait
+        val pixels = (radius * 2).roundToInt()
+        var drewPortrait = false
+
+        for (cell in 0 until grid.cells) {
+            val index = board.portrait(cell, phase.index, portraits.size)
+            val next = data.image(portraits[index], pixels, person = true)
+            val previous = if (portraits.size > 1 && board.changing(cell, phase.index) &&
+                (phase.progress < 1f || next == null)) {
+                data.image(portraits[board.portrait(cell, phase.index - 1, portraits.size)], pixels, person = true)
+            } else null
+            val base = previous ?: next ?: continue
+            val x = (cell % grid.columns + .5f) * cellW
+            val y = (cell / grid.columns + .5f) * cellH
             portraitBounds.set(x - radius, y - radius, x + radius, y + radius)
-            val bitmap = data.image(portraits[index], (radius * 2).roundToInt(), person = true)
-            ink.color = 0xff43827b.toInt()
-            canvas.drawCircle(x, y, radius, ink)
-            if (bitmap != null) {
-                canvas.save()
-                circle.reset()
-                circle.addCircle(x, y, radius, Path.Direction.CW)
-                canvas.clipPath(circle)
-                photo(canvas, bitmap, portraitBounds, 1f, 255)
-                canvas.restore()
+            val saved = canvas.save()
+            circle.reset()
+            circle.addCircle(x, y, radius, Path.Direction.CW)
+            canvas.clipPath(circle)
+            photo(canvas, base, portraitBounds, 1f, 255)
+            if (previous != null && next != null) {
+                photo(canvas, next, portraitBounds, 1f, (phase.progress * 255).roundToInt())
             }
+            canvas.restoreToCount(saved)
+            drewPortrait = true
         }
+        return drewPortrait
+    }
+
+    private fun peopleMosaicHeight() = (height - 25 * density).coerceAtLeast(1f)
+
+    private fun drawPeopleColors(canvas: Canvas, phase: TileFrame) {
+        val grid = peopleGrid(tile.size, false)
+        val board = visualState.peopleBoard(grid.cells)
+        val cellW = width.toFloat() / grid.columns
+        val cellH = peopleMosaicHeight() / grid.rows
+        val inset = min(density * .5f, min(cellW, cellH) / 5)
+        val lightness = 299 * Color.red(faceColor) + 587 * Color.green(faceColor) + 114 * Color.blue(faceColor)
+        ink.color = if (lightness >= 128_000) Color.BLACK else Color.WHITE
+        for (cell in 0 until grid.cells) {
+            val current = board.shade(cell, phase.index)
+            val shade = if (phase.progress < 1f && board.changing(cell, phase.index)) {
+                val previous = board.shade(cell, phase.index - 1)
+                (previous + (current - previous) * phase.progress).roundToInt()
+            } else current
+            ink.alpha = shade
+            val left = (cell % grid.columns) * cellW
+            val top = (cell / grid.columns) * cellH
+            canvas.drawRect(left + inset, top + inset, left + cellW - inset, top + cellH - inset, ink)
+        }
+        ink.alpha = 255
     }
 
     private fun weatherGlyph(canvas: Canvas, code: Int, x: Float, y: Float, radius: Float) {
