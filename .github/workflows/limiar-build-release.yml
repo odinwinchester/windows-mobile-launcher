@@ -1,0 +1,113 @@
+name: Limiar — Compilar Release privada
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Digite LIMIAR_RELEASE_PRIVADA para compilar
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: limiar-private-release
+  cancel-in-progress: false
+jobs:
+  tests:
+    if: ${{ github.ref == 'refs/heads/development/limiar-reconstrucao-metro' && inputs.confirm == 'LIMIAR_RELEASE_PRIVADA' && github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validar código e lint sem credenciais de assinatura
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          ./gradlew --no-daemon :app:testDebugUnitTest :app:lintRelease
+  release:
+    needs: tests
+    runs-on: ubuntu-24.04
+    environment: android-signing
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Preparar ferramentas
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          python3 -m pip install --disable-pip-version-check cryptography==50.0.2
+      - name: Restaurar a chave, compilar e verificar a assinatura
+        env:
+          STORE_PASSWORD: ${{ secrets.LIMIAR_STORE_PASSWORD }}
+          CIPHERTEXT: ${{ secrets.LIMIAR_KEYSTORE_CIPHERTEXT_B64 }}
+          EXPECTED_CERT: ${{ vars.LIMIAR_SIGNING_CERT_SHA256 }}
+          CONFIGURED: ${{ vars.LIMIAR_SIGNING_ENVIRONMENT_CONFIGURED }}
+          LIMIAR_UPDATE_APK_ID: ${{ vars.LIMIAR_UPDATE_APK_ID }}
+          LIMIAR_UPDATE_METADATA_ID: ${{ vars.LIMIAR_UPDATE_METADATA_ID }}
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          test "$CONFIGURED" = YES
+          test "${#STORE_PASSWORD}" -ge 20
+          test -n "$CIPHERTEXT"
+          [[ "$LIMIAR_UPDATE_APK_ID" =~ ^[A-Za-z0-9_-]{10,128}$ ]]
+          [[ "$LIMIAR_UPDATE_METADATA_ID" =~ ^[A-Za-z0-9_-]{10,128}$ ]]
+          test "$LIMIAR_UPDATE_APK_ID" != "$LIMIAR_UPDATE_METADATA_ID"
+          expected=$(printf '%s' "$EXPECTED_CERT" | tr -d ':' | tr '[:upper:]' '[:lower:]')
+          [[ "$expected" =~ ^[a-f0-9]{64}$ ]]
+          umask 077
+          private=$(mktemp -d "$RUNNER_TEMP/limiar-release.XXXXXX")
+          trap 'rm -rf -- "$private"' EXIT
+          printf '%s' "$STORE_PASSWORD" > "$private/pass"
+          printf '%s' "$CIPHERTEXT" | base64 --decode > "$private/backup.enc"
+          unset CIPHERTEXT
+          python3 scripts/signing_backup.py open "$private/backup.enc" "$private/release.p12" "$private/pass"
+          keytool -exportcert -alias limiar-release -keystore "$private/release.p12" \
+            -storepass:file "$private/pass" -file "$private/cert.der"
+          test "$(sha256sum "$private/cert.der" | cut -d' ' -f1)" = "$expected"
+          LIMIAR_KEYSTORE_PATH="$private/release.p12" LIMIAR_KEY_ALIAS=limiar-release \
+            LIMIAR_STORE_PASSWORD="$STORE_PASSWORD" LIMIAR_KEY_PASSWORD="$STORE_PASSWORD" \
+            ./gradlew --no-daemon :app:assembleRelease
+          unset STORE_PASSWORD
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          apk=app/build/outputs/apk/release/app-release.apk
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          "$tools/apksigner" verify --print-certs "$apk" > "$private/signature.txt"
+          test "$(sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p' "$private/signature.txt")" = "$expected"
+          "$tools/aapt" dump badging "$apk" > "$private/badging.txt"
+          export APK="$apk" BADGING="$private/badging.txt" EXPECTED_SHA256="$expected"
+          mkdir "$RUNNER_TEMP/limiar-private-apk"
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, re, shutil
+          apk = pathlib.Path(os.environ["APK"])
+          badging = pathlib.Path(os.environ["BADGING"]).read_text()
+          match = re.search(r"^package: name='([^']+)' versionCode='([0-9]+)' versionName='([^']+)'", badging, re.M)
+          assert match, "Identidade do APK ausente"
+          pkg, code, name = match.groups()
+          assert pkg == "com.odinwinchester.windowshome" and 2 <= int(code) <= 2_100_000_000
+          assert re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,63}", name)
+          out = pathlib.Path(os.environ["RUNNER_TEMP"]) / "limiar-private-apk"
+          with apk.open("rb") as stream:
+              digest = hashlib.file_digest(stream, "sha256").hexdigest()
+          shutil.copyfile(apk, out / "Limiar.apk")
+          evidence = dict(applicationId=pkg, versionCode=int(code), versionName=name,
+                          size=apk.stat().st_size, sha256=digest,
+                          certificateSha256=os.environ["EXPECTED_SHA256"], commit=os.environ["GITHUB_SHA"])
+          (out / "verification.json").write_text(json.dumps(evidence, indent=2) + "\n")
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Limiar-Release-Privada
+          path: |
+            ${{ runner.temp }}/limiar-private-apk/Limiar.apk
+            ${{ runner.temp }}/limiar-private-apk/verification.json
+          if-no-files-found: error
+          retention-days: 14
