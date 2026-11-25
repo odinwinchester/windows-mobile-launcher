@@ -36,6 +36,23 @@ class PeopleMotionTest {
         }
     }
 
+    @Test fun eachIdleTransitionHasVisibleContrastAndOnlyOneCellInterpolates() {
+        val board = PortraitBoard(16, 28)
+        val period = PeopleMotion.period(0)
+        for (step in 1..32) {
+            val start = TileMotion.frame(step * period, period, PeopleMotion.duration)
+            val middle = TileMotion.frame(step * period + PeopleMotion.duration / 2, period, PeopleMotion.duration)
+            val end = TileMotion.frame(step * period + PeopleMotion.duration, period, PeopleMotion.duration)
+            val cells = 0 until 16
+            val changed = cells.filter { board.shade(it, start) != board.shade(it, end) }.single()
+            val from = board.shade(changed, start)
+            val to = board.shade(changed, end)
+            assertEquals(64, kotlin.math.abs(to - from))
+            assertEquals((from + to) / 2, board.shade(changed, middle))
+            assertTrue(cells.filter { it != changed }.all { board.shade(it, start) == board.shade(it, middle) })
+        }
+    }
+
     @Test fun pauseSettlesTheDisplayAndKeepsProgressForResumption() {
         val state = TileVisualState("People")
         val clock = state.clock

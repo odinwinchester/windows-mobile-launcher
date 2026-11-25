@@ -1,6 +1,7 @@
 package com.odinwinchester.windowshome
 
 import kotlin.random.Random
+import kotlin.math.roundToInt
 
 internal data class PeopleGrid(val columns: Int, val rows: Int) {
     val cells get() = columns * rows
@@ -36,10 +37,12 @@ internal class PortraitBoard(cells: Int, seed: Int) {
     fun portrait(cell: Int, step: Int, count: Int): Int = (cell + changes(cell, step)) % count
 
     fun shade(cell: Int, step: Int): Int =
-        shades[(cell + 3 * changes(cell, step)) % shades.size]
+        14 + cell % 4 * 8 + changes(cell, step) % 2 * 64
 
-    private companion object {
-        // Overlay weights preserve differences even on solid black or white.
-        val shades = intArrayOf(38, 23, 15, 43, 26, 11, 5)
+    fun shade(cell: Int, frame: TileFrame): Int {
+        val current = shade(cell, frame.index)
+        if (frame.progress >= 1f || !changing(cell, frame.index)) return current
+        val previous = shade(cell, frame.index - 1)
+        return (previous + (current - previous) * frame.progress).roundToInt()
     }
 }

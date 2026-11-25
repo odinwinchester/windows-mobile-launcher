@@ -52,6 +52,7 @@ class TileCoordinator(private val update: () -> Unit) {
     private var motionSuspended = false
     private val animating = linkedSetOf<TileFace>()
     private val nextAnimating = linkedSetOf<TileFace>()
+    private val waiting = linkedSetOf<TileFace>()
     private val budget = TileAnimationBudget()
     private var previousMinute = -1L
     private val clock = object : Runnable {
@@ -67,14 +68,21 @@ class TileCoordinator(private val update: () -> Unit) {
             budget.reset()
             nextAnimating.clear()
             fun advance(view: TileFace) {
+                var deferred = false
                 val delay = view.tick(uptime) {
-                    budget.admit().also { if (it) nextAnimating.add(view) }
+                    val admitted = budget.admit()
+                    if (admitted) nextAnimating.add(view) else deferred = true
+                    admitted
                 }
+                if (deferred) waiting.add(view) else waiting.remove(view)
                 wait = min(wait, delay)
             }
             if (!motionSuspended) {
                 for (view in animating) advance(view)
-                for (view in visible) if (view !in animating) advance(view)
+                // Preserve FIFO for tiles already due before considering new requests.
+                val previouslyWaiting = waiting.toList()
+                for (view in previouslyWaiting) advance(view)
+                for (view in visible) if (view !in animating && view !in previouslyWaiting) advance(view)
             }
             animating.clear()
             animating.addAll(nextAnimating)
@@ -98,6 +106,7 @@ class TileCoordinator(private val update: () -> Unit) {
         visible.addAll(views)
         animating.retainAll(views)
         nextAnimating.retainAll(views)
+        waiting.retainAll(views)
         wake()
     }
 
@@ -112,6 +121,7 @@ class TileCoordinator(private val update: () -> Unit) {
         visible.forEach { it.visibility(false) }
         animating.clear()
         nextAnimating.clear()
+        waiting.clear()
     }
 
     fun redraw() {
@@ -708,12 +718,7 @@ class TileFace(
         val lightness = 299 * Color.red(faceColor) + 587 * Color.green(faceColor) + 114 * Color.blue(faceColor)
         ink.color = if (lightness >= 128_000) Color.BLACK else Color.WHITE
         for (cell in 0 until grid.cells) {
-            val current = board.shade(cell, phase.index)
-            val shade = if (phase.progress < 1f && board.changing(cell, phase.index)) {
-                val previous = board.shade(cell, phase.index - 1)
-                (previous + (current - previous) * phase.progress).roundToInt()
-            } else current
-            ink.alpha = shade
+            ink.alpha = board.shade(cell, phase)
             val left = (cell % grid.columns) * cellW
             val top = (cell / grid.columns) * cellH
             canvas.drawRect(left + inset, top + inset, left + cellW - inset, top + cellH - inset, ink)
