@@ -71,4 +71,32 @@ class BetaInfrastructureTest {
         val malformed = JSONObject(backup).put("appearance", JSONObject().put("home_opacity", 200))
         assertTrue(runCatching { LimiarBackup.validate(malformed.toString()) }.isFailure)
     }
+    @Test fun streamingProgressUsesDownloadedBytesAndKnownSize() {
+        val update = UpdateMetadata.parse(metadata().toString(), app)
+        val steps = mutableListOf<Int>()
+        val stream = object : java.io.ByteArrayInputStream(bytes) {
+            override fun read(b: ByteArray, off: Int, len: Int) = super.read(b, off, minOf(len, 3))
+        }
+        verifyUpdateBytes(stream, null, update, steps::add)
+        assertTrue(steps.first() in 1..99)
+        assertTrue(steps.zipWithNext().all { (a, b) -> a < b })
+        assertEquals(100, steps.last())
+    }
+
+    @Test fun onlyAvailableStateOffersAnAnimatedVersionFace() {
+        val release = UpdateMetadata.parse(metadata().put("notes", "Melhorias verificadas").toString(), app)
+        assertEquals("Melhorias verificadas", release.notes)
+        assertNull(UpdateState.Current.availableLabel())
+        assertEquals(release.versionName, UpdateState.Available(release).availableLabel())
+        assertNull(UpdateState.Downloading(release, 21).availableLabel())
+        assertNull(UpdateState.Ready(release).availableLabel())
+    }
+
+    @Test fun nativeUpdatesTilePersistsAndKeepsIndependentAppearance() {
+        val tile = Tile(kind = Kind.APP, app = LIMIAR_UPDATES_KEY, title = LIMIAR_UPDATES_TITLE,
+            size = Size.WIDE, cell = Cell(1, 4), color = 0xff245cab.toInt())
+        assertEquals(tile, TileCodec.decode(TileCodec.encode(listOf(tile))).single())
+        assertTrue(AppSearch.filter(listOf(tile), "atualizacoes", Tile::title).contains(tile))
+    }
+
 }

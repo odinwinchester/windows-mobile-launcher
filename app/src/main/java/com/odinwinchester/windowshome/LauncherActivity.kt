@@ -96,7 +96,9 @@ class LauncherActivity : Activity() {
     private val tileVisualStates = mutableMapOf<String, TileVisualState>()
     private var photoForTile: String? = null
     private var running = false
-    private val updates by lazy { LimiarUpdates(this) { running && !editing } }
+    private val updates by lazy { LimiarUpdates(this, { running && !editing }) { scheduleChanged ->
+        if (running) coordinator.redrawUpdates(scheduleChanged)
+    } }
     private var locationRequest: CancellationSignal? = null
     private var lastCalendarMinute = -1L
     private lateinit var appearance: AppearancePreferences
@@ -435,8 +437,10 @@ class LauncherActivity : Activity() {
                 val app = installed[t.app]
                 val face = TileFace(this, t, data, weather, { readablePhotos },
                     if (t.app == LIMIAR_SETTINGS_KEY) appIconDisplay.settingsIcon()
+                    else if (t.app == LIMIAR_UPDATES_KEY) getDrawable(R.drawable.limiar_updates)
                     else app?.let(::displayIcon), app?.component?.packageName,
-                    app?.key?.substringBefore("|")?.toLongOrNull(), false, tileVisualStates.getOrPut(t.id) { TileVisualState(t.id) }) { editing }
+                    app?.key?.substringBefore("|")?.toLongOrNull(), false, tileVisualStates.getOrPut(t.id) { TileVisualState(t.id) },
+                    if (t.app == LIMIAR_UPDATES_KEY) ({ updates.state }) else null) { editing }
                 face.updateGlobalColor(appearance.tileColor)
                 val params = FrameLayout.LayoutParams(t.size.width * stride - gap, t.size.height * stride - gap)
                 params.leftMargin = inset + t.cell.column * stride
@@ -829,7 +833,7 @@ class LauncherActivity : Activity() {
                         setImageDrawable(displayIcon(app))
                     }
                     (line.getChildAt(1) as TextView).text = app.label
-                    line.setOnClickListener { if (!drawer.open(app)) toast("Aplicativo indisponível") }
+                    line.setOnClickListener { openApp(app.key) }
                     line.setOnLongClickListener {
                         showAppActions(app)
                         true
@@ -870,12 +874,13 @@ class LauncherActivity : Activity() {
                 })
             }
         }
-        actions += "Escolher ícone" to { chooseAppIcon(app.key, app.label) }
+        if (app.key != LIMIAR_UPDATES_KEY) actions += "Escolher ícone" to { chooseAppIcon(app.key, app.label) }
         addSystemAppActions(actions, app)
         metroMenu(app.label, actions)
     }
 
     private fun addSystemAppActions(actions: MutableList<Pair<String, () -> Unit>>, app: InstalledApp) {
+        if (app.key == LIMIAR_UPDATES_KEY) return
         actions += "Informações do aplicativo" to {
             runCatching {
                 if (app.user == android.os.Process.myUserHandle()) startActivity(
@@ -1102,7 +1107,7 @@ class LauncherActivity : Activity() {
     }
 
     private fun displayIcon(app: InstalledApp) =
-        appIconDisplay.icon(app, appearance.iconStyle, appearance.customIcon(app.key))
+        if (app.key == LIMIAR_UPDATES_KEY) getDrawable(R.drawable.limiar_updates) else appIconDisplay.icon(app, appearance.iconStyle, appearance.customIcon(app.key))
 
     private fun chooseAppIcon(appKey: String, label: String) {
         val choices = listOf("Lumia automático" to null, "Ícone original Android" to AppIconStyle.ANDROID.name) +
@@ -1118,7 +1123,7 @@ class LauncherActivity : Activity() {
     private fun refreshIcons() {
         val installed = apps.associateBy(InstalledApp::key)
         tileFaces.forEach { face ->
-            if (face.tile.kind == Kind.APP && face.tile.app != LIMIAR_SETTINGS_KEY)
+            if (face.tile.kind == Kind.APP && face.tile.app !in setOf(LIMIAR_SETTINGS_KEY, LIMIAR_UPDATES_KEY))
                 face.updateAppIcon(installed[face.tile.app]?.let(::displayIcon))
         }
         if (page == Page.APPS) (appList.adapter as? BaseAdapter)?.notifyDataSetChanged()
@@ -1136,7 +1141,7 @@ class LauncherActivity : Activity() {
     private fun options() {
         AppearanceSettings(this, appearance, ::selectAppearanceColor, ::startEditing,
             ::addOptions, ::pinSettings, ::requestHomeRole, ::aboutLauncher, ::chooseLiveTile, ::refreshIcons,
-            { showBackdropOptions(null) }, { updates.checkForUpdate(manual = true) }, ::showBackupOptions).show()
+            { showBackdropOptions(null) }, { updates.show() }, ::showBackupOptions).show()
     }
 
     private fun startEditing() {
@@ -1261,6 +1266,7 @@ class LauncherActivity : Activity() {
             "Remover da tela inicial" to { update(tiles.filterNot { it.id == tile.id }) }
         )
         if (tile.app == LIMIAR_SETTINGS_KEY) actions.add(0, "Abrir configurações" to ::options)
+        else if (tile.app == LIMIAR_UPDATES_KEY) actions.add(0, "Abrir atualizações" to updates::show)
         else tile.app?.takeIf { widgetId(it) == null }?.let { key -> actions.add(0, "Escolher ícone" to { chooseAppIcon(key, tile.title) }) }
         if (tile.kind == Kind.FOLDER) actions.add(0, "Editar pasta" to { folder(tile, true) })
         if (widgetId(tile.app) == null && (tile.kind == Kind.APP || tile.kind == Kind.FOLDER))
@@ -1351,6 +1357,7 @@ class LauncherActivity : Activity() {
     }
 
     private fun openApp(key: String?) {
+        if (key == LIMIAR_UPDATES_KEY) { updates.show(); return }
         if (key == LIMIAR_SETTINGS_KEY) {
             options()
             return

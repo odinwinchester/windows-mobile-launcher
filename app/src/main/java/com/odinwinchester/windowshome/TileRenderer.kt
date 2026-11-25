@@ -129,6 +129,11 @@ class TileCoordinator(private val update: () -> Unit) {
         wake()
     }
 
+    fun redrawUpdates(scheduleChanged: Boolean) {
+        for (face in visible) if (face.tile.app == LIMIAR_UPDATES_KEY) face.invalidate()
+        if (scheduleChanged) wake()
+    }
+
     private fun wake() {
         handler.removeCallbacks(clock)
         if (active) handler.post(clock)
@@ -152,7 +157,7 @@ class TileVisualState(tileId: String, elapsed: Long = 0L) {
 
 // Tiles are constructed by the grid with their model and providers.
 @SuppressLint("ViewConstructor")
-class TileFace(
+class TileFace internal constructor(
     context: Context,
     val tile: Tile,
     private val data: TileData,
@@ -163,6 +168,7 @@ class TileFace(
     private val appProfile: Long?,
     private val editing: Boolean,
     private val visualState: TileVisualState,
+    private val updatesState: (() -> UpdateState)? = null,
     private val editingNow: () -> Boolean
 ) : View(context) {
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -172,7 +178,7 @@ class TileFace(
     private val portraitBounds = RectF()
     private val tileTypeface = Typeface.create("sans-serif", Typeface.NORMAL)
     private val keyguard = context.getSystemService(KeyguardManager::class.java)
-    private val canDecorate = tile.kind == Kind.APP && appPackage != null && tile.title.isNotBlank()
+    private val canDecorate = updatesState == null && tile.kind == Kind.APP && appPackage != null && tile.title.isNotBlank()
     private var presenting = false
     private var frame = TileFrame(0, 1f)
     private var timeText = ""
@@ -288,7 +294,8 @@ class TileFace(
         val canAnimate = height > 0 && motionAllowed()
         val roomForData = height >= 56f * density
         val realContent = if (!canAnimate) null else when (tile.kind) {
-            Kind.APP -> if (roomForData) peekSummary() else null
+            Kind.APP -> if (updatesState != null) updatesState.invoke().availableLabel()
+                else if (roomForData) peekSummary() else null
             Kind.NOTIFICATIONS -> if (roomForData) peekSummary() else null
             Kind.WEATHER -> if (roomForData) weather.value else null
             Kind.CALENDAR -> if (roomForData && calendarVisible()) appointmentCycle() else null
@@ -403,11 +410,13 @@ class TileFace(
             }
             Kind.WEATHER -> drawForecast(canvas, padding, w, h, flip?.flipFace == 1)
             Kind.APP -> {
-                if (appEffect == null) {
+                if (updatesState != null) drawUpdateTile(canvas, updatesState.invoke(), padding, w, h)
+                else if (appEffect == null) {
                     drawAppIdentity(canvas, 0, padding, w, h)
                     if (!locked) drawNoticePeek(canvas, padding, w, h)
                 } else drawAppFaces(canvas, appEffect, padding, w, h)
-                val count = NoticeFeed.items.count { it.packageName == appPackage && it.profile == appProfile }
+                val count = if (updatesState == null)
+                    NoticeFeed.items.count { it.packageName == appPackage && it.profile == appProfile } else 0
                 if (!locked && count > 0) {
                     val center = w - padding * 1.45f
                     ink.color = 0xffe1ad77.toInt()
@@ -560,9 +569,24 @@ class TileFace(
         if (back && stale) small(canvas, "Em cache", padding, bottom * .94f)
     }
 
+    private fun drawUpdateTile(canvas: Canvas, state: UpdateState, padding: Float, w: Float, h: Float) {
+        when (state) {
+            is UpdateState.Downloading -> text(canvas, "${state.percent}%", padding, h * .55f, min(w * .3f, 36f * density))
+            is UpdateState.Ready -> small(canvas, if (tile.size == Size.SMALL) "Pronto" else "Pronto para instalar", padding, h * .56f)
+            else -> drawAppIdentity(canvas, 0, padding, w, h)
+        }
+        val version = state.availableLabel() ?: return
+        if (version == historicalContent) drawPeek(canvas, version, padding, w, h)
+    }
+
     private fun drawNoticePeek(canvas: Canvas, padding: Float, w: Float, h: Float) {
         if (!presenting || !motionAllowed()) return
         val summary = peekSummary()?.takeIf { it == historicalContent } ?: return
+        drawPeek(canvas, summary, padding, w, h)
+    }
+
+    private fun drawPeek(canvas: Canvas, summary: String, padding: Float, w: Float, h: Float) {
+        if (!presenting || !motionAllowed()) return
         val top = if (tile.kind == Kind.NOTIFICATIONS) h * .50f else 0f
         val bottom = h - 22 * density
         if (bottom <= top) return

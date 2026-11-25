@@ -2,6 +2,17 @@ package com.odinwinchester.windowshome
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.Dialog
+import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.PowerManager
+import android.view.View
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.ScrollView
+import android.widget.TextView
 import android.content.ClipData
 import android.content.Intent
 import android.content.pm.PackageInfo
@@ -24,7 +35,7 @@ private const val CHECK_INTERVAL = 6 * 60 * 60_000L
 
 internal data class UpdateMetadata(
     val versionCode: Long, val versionName: String, val applicationId: String,
-    val size: Long, val sha256: String
+    val size: Long, val sha256: String, val notes: String = ""
 ) {
     companion object {
         fun parse(source: String, expectedApp: String): UpdateMetadata {
@@ -34,7 +45,8 @@ internal data class UpdateMetadata(
             require(code is Int || code is Long)
             require(size is Int || size is Long)
             val result = UpdateMetadata((code as Number).toLong(), json.getString("versionName"),
-                json.getString("applicationId"), (size as Number).toLong(), json.getString("sha256"))
+                json.getString("applicationId"), (size as Number).toLong(), json.getString("sha256"),
+                (json.opt("notes") as? String).orEmpty().take(2_000))
             require(result.applicationId == expectedApp && result.versionCode in 1..2_100_000_000L)
             require(result.size in 1..MAX_APK_BYTES && result.sha256.matches(Regex("[a-f0-9]{64}")))
             require(result.versionName.matches(Regex("[A-Za-z0-9][A-Za-z0-9._+-]{0,63}")))
@@ -52,17 +64,24 @@ internal data class UpdateMetadata(
 
 private class UnmatchedBytes : Exception()
 
-internal fun verifyUpdateBytes(input: InputStream, output: OutputStream, metadata: UpdateMetadata) {
+internal fun verifyUpdateBytes(input: InputStream, output: OutputStream?, metadata: UpdateMetadata,
+                               progress: (Int) -> Unit = {}) {
     val digest = MessageDigest.getInstance("SHA-256")
     val buffer = ByteArray(32 * 1024)
     var size = 0L
+    var last = -1
     while (true) {
         val count = input.read(buffer)
         if (count < 0) break
         size += count
         if (size > metadata.size) throw UnmatchedBytes()
         digest.update(buffer, 0, count)
-        output.write(buffer, 0, count)
+        output?.write(buffer, 0, count)
+        val percent = (size * 100 / metadata.size).toInt()
+        if (percent != last) {
+            last = percent
+            progress(percent)
+        }
     }
     if (size != metadata.size || digest.digest().hex() != metadata.sha256) throw UnmatchedBytes()
 }
@@ -95,11 +114,32 @@ private fun <T> readDrive(fileId: String, consume: (InputStream) -> T): T {
     error("Redirecionamentos demais")
 }
 
-internal class LimiarUpdates(private val activity: Activity, private val canPrompt: () -> Boolean) {
+internal sealed interface UpdateState {
+    data object Current : UpdateState
+    data class Available(val release: UpdateMetadata) : UpdateState
+    data class Downloading(val release: UpdateMetadata, val percent: Int) : UpdateState
+    data class Ready(val release: UpdateMetadata) : UpdateState
+
+    fun availableLabel(): String? = (this as? Available)?.release?.versionName
+}
+
+internal class LimiarUpdates(private val activity: Activity, private val canPrompt: () -> Boolean,
+                             private val changed: (Boolean) -> Unit) {
     private val executor = Executors.newSingleThreadExecutor()
     private val prefs = activity.getSharedPreferences("limiar_updater", Activity.MODE_PRIVATE)
     private var busy = false
-    private var available: UpdateMetadata? = null
+    var state: UpdateState = UpdateState.Current
+        private set
+    private var panel: Dialog? = null
+    private var renderPanel: (() -> Unit)? = null
+
+    private fun publish(next: UpdateState) {
+        if (state == next) return
+        val scheduleChanged = state.availableLabel() != next.availableLabel()
+        state = next
+        renderPanel?.invoke()
+        changed(scheduleChanged)
+    }
     private var prompted = 0L
     private val enabled = BuildConfig.UPDATE_METADATA_ID.isNotEmpty() && BuildConfig.UPDATE_APK_ID.isNotEmpty()
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
@@ -143,8 +183,9 @@ internal class LimiarUpdates(private val activity: Activity, private val canProm
         }
         if (busy) return
         val now = System.currentTimeMillis()
+        if (!manual && !canCheckAutomatically()) return
         if (!manual && now >= prefs.getLong("last_check", 0) && now - prefs.getLong("last_check", 0) < CHECK_INTERVAL) {
-            showAvailable(false)
+            notifyAvailable()
             return
         }
         prefs.edit().putLong("last_check", now).apply()
@@ -156,20 +197,105 @@ internal class LimiarUpdates(private val activity: Activity, private val canProm
                 if (manual) message("Não foi possível consultar atualizações")
                 return@done
             }
-            available = result.getOrNull()
-            if (manual && available == null) message("O Limiar está atualizado")
-            showAvailable(manual)
+            val release = result.getOrNull()
+            val ready = state as? UpdateState.Ready
+            if (release == null) publish(UpdateState.Current)
+            else if (ready?.release != release || !archive.isFile) publish(UpdateState.Available(release))
+            if (manual && release == null) message("O Limiar está atualizado")
+            notifyAvailable()
         }
     }
 
-    private fun showAvailable(manual: Boolean) {
-        val update = available ?: return
-        if (!canPrompt() || (!manual && update.versionCode <= prompted)) return
+    private fun canCheckAutomatically(): Boolean {
+        if (activity.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true) return false
+        val connection = activity.getSystemService(ConnectivityManager::class.java) ?: return false
+        return connection.getNetworkCapabilities(connection.activeNetwork)
+            ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+    }
+
+    private fun notifyAvailable() {
+        val update = (state as? UpdateState.Available)?.release ?: return
+        if (!canPrompt() || panel?.isShowing == true || update.versionCode <= prompted) return
         prompted = update.versionCode
-        AlertDialog.Builder(activity).setTitle("Atualização do Limiar")
-            .setMessage("A versão ${update.versionName} está disponível.")
-            .setPositiveButton("Baixar") { _, _ -> download(update) }
-            .setNegativeButton("Agora não", null).show()
+        Toast.makeText(activity, "Limiar ${update.versionName} disponível em Atualizações", Toast.LENGTH_LONG).show()
+    }
+
+    fun show() {
+        if (panel?.isShowing == true) return
+        val dialog = Dialog(activity, android.R.style.Theme_Material_NoActionBar)
+        panel = dialog
+        val list = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.BLACK)
+            val inset = (24 * resources.displayMetrics.density).toInt()
+            setPadding(inset, inset * 2, inset, inset)
+        }
+        fun label(size: Float) = TextView(activity).apply {
+            textSize = size
+            setTextColor(Color.WHITE)
+            list.addView(this)
+        }
+        fun action(title: String, click: () -> Unit) = Button(activity).apply {
+            text = title
+            isAllCaps = false
+            gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
+            setTextColor(android.content.res.ColorStateList(
+                arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
+                intArrayOf(0xffaaaaaa.toInt(), Color.WHITE)))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xff171717.toInt())
+                setStroke(resources.displayMetrics.density.toInt().coerceAtLeast(1), 0xff787878.toInt())
+            }
+            val inset = (12 * resources.displayMetrics.density).toInt()
+            setPadding(inset, inset, inset, inset)
+            val params = LinearLayout.LayoutParams(-1, -2).apply { topMargin = inset }
+            layoutParams = params
+            setOnClickListener { click() }
+            list.addView(this)
+        }
+        label(40f).setText(R.string.updates_title)
+        label(17f).text = activity.getString(R.string.updates_installed_version, installed().versionName)
+        val remote = label(22f)
+        val notes = label(16f)
+        val progress = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            list.addView(this)
+        }
+        val check = action("Verificar atualizações") { checkForUpdate(manual = true) }
+        val download = action("Baixar atualização") { (state as? UpdateState.Available)?.let { download(it.release) } }
+        val install = action("Instalar atualização") { (state as? UpdateState.Ready)?.let { install(it.release) } }
+        action("Voltar") { dialog.dismiss() }
+        renderPanel = {
+            val snapshot = state
+            val release = when (snapshot) {
+                is UpdateState.Available -> snapshot.release
+                is UpdateState.Downloading -> snapshot.release
+                is UpdateState.Ready -> snapshot.release
+                UpdateState.Current -> null
+            }
+            remote.text = when (snapshot) {
+                is UpdateState.Downloading -> "Baixando · ${snapshot.percent}%"
+                is UpdateState.Ready -> "Pronto para instalar · ${snapshot.release.versionName}"
+                is UpdateState.Available -> "Disponível · ${snapshot.release.versionName}"
+                UpdateState.Current -> if (!enabled) "Canal de atualizações ainda não configurado"
+                    else if (busy) "Verificando…" else "Nenhuma atualização disponível"
+            }
+            val description = release?.notes.orEmpty()
+            if (notes.text.toString() != description) notes.text = description
+            notes.visibility = if (description.isNotBlank()) View.VISIBLE else View.GONE
+            progress.visibility = if (snapshot is UpdateState.Downloading) View.VISIBLE else View.GONE
+            if (snapshot is UpdateState.Downloading) progress.progress = snapshot.percent
+            check.isEnabled = !busy && enabled
+            download.visibility = if (snapshot is UpdateState.Available) View.VISIBLE else View.GONE
+            download.isEnabled = !busy
+            install.visibility = if (snapshot is UpdateState.Ready) View.VISIBLE else View.GONE
+            install.isEnabled = !busy
+        }
+        dialog.setContentView(ScrollView(activity).apply { addView(list) })
+        dialog.setOnDismissListener { panel = null; renderPanel = null }
+        dialog.show()
+        dialog.window?.setLayout(-1, -1)
+        renderPanel?.invoke()
     }
 
     private fun verifyArchive(file: File, update: UpdateMetadata) {
@@ -185,6 +311,45 @@ internal class LimiarUpdates(private val activity: Activity, private val canProm
 
     private fun download(update: UpdateMetadata) {
         if (busy) return
+        publish(UpdateState.Downloading(update, 0))
+        background({
+            val partial = File.createTempFile("limiar-update-", ".apk", activity.cacheDir)
+            try {
+                fun fetch(info: UpdateMetadata) {
+                    readDrive(BuildConfig.UPDATE_APK_ID) { source ->
+                        partial.outputStream().use { target ->
+                            verifyUpdateBytes(source, target, info) { percent ->
+                                activity.runOnUiThread {
+                                    if (!activity.isDestroyed && state is UpdateState.Downloading)
+                                        publish(UpdateState.Downloading(update, percent))
+                                }
+                            }
+                        }
+                    }
+                    verifyArchive(partial, info)
+                }
+                try {
+                    fetch(update)
+                } catch (_: UnmatchedBytes) {
+                    // APK and manifest are separate Drive revisions. Refresh once,
+                    // but do not silently install a different release than the one selected.
+                    require(metadata().copy(notes = "") == update.copy(notes = ""))
+                    fetch(update)
+                }
+                check(partial.renameTo(archive))
+            } finally {
+                partial.delete()
+            }
+        }) { result ->
+            if (result.isFailure) {
+                publish(UpdateState.Available(update))
+                message("Arquivo inválido ou publicação em andamento. Tente novamente mais tarde.")
+            } else publish(UpdateState.Ready(update))
+        }
+    }
+
+    private fun install(update: UpdateMetadata) {
+        if (busy) return
         if (!activity.packageManager.canRequestPackageInstalls()) {
             AlertDialog.Builder(activity).setTitle("Autorizar instalação")
                 .setMessage("O Android exige autorização para instalar atualizações pelo Limiar. Depois de concedê-la, pesquise a atualização novamente.")
@@ -196,29 +361,13 @@ internal class LimiarUpdates(private val activity: Activity, private val canProm
             return
         }
         background({
-            val partial = File.createTempFile("limiar-update-", ".apk", activity.cacheDir)
-            try {
-                fun fetch(info: UpdateMetadata) {
-                    readDrive(BuildConfig.UPDATE_APK_ID) { source ->
-                        partial.outputStream().use { verifyUpdateBytes(source, it, info) }
-                    }
-                    verifyArchive(partial, info)
-                }
-                try {
-                    fetch(update)
-                } catch (_: UnmatchedBytes) {
-                    // APK and manifest are separate Drive revisions. Refresh once,
-                    // but do not silently install a different release than the one selected.
-                    require(metadata() == update)
-                    fetch(update)
-                }
-                check(partial.renameTo(archive))
-            } finally {
-                partial.delete()
-            }
+            archive.inputStream().use { verifyUpdateBytes(it, null, update) }
+            verifyArchive(archive, update)
         }) { result ->
-            if (result.isFailure) message("Arquivo inválido ou publicação em andamento. Tente novamente mais tarde.")
-            else if (canPrompt()) {
+            if (result.isFailure) {
+                publish(UpdateState.Available(update))
+                message("Arquivo indisponível ou inválido. Baixe novamente.")
+            } else if (panel?.isShowing == true) {
                 val uri = Uri.parse("content://${activity.packageName}.updates/$UPDATE_APK_FILENAME")
                 val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, APK_MIME)
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -230,11 +379,15 @@ internal class LimiarUpdates(private val activity: Activity, private val canProm
 
     private fun <T> background(work: () -> T, done: (Result<T>) -> Unit) {
         busy = true
+        renderPanel?.invoke()
         executor.execute {
             val result = runCatching(work)
             activity.runOnUiThread {
                 busy = false
-                if (!activity.isDestroyed && !activity.isFinishing) done(result)
+                if (!activity.isDestroyed && !activity.isFinishing) {
+                    done(result)
+                    renderPanel?.invoke()
+                }
             }
         }
     }
@@ -245,6 +398,7 @@ internal class LimiarUpdates(private val activity: Activity, private val canProm
 
     fun close() {
         stop()
+        panel?.dismiss()
         executor.shutdownNow()
     }
 }
