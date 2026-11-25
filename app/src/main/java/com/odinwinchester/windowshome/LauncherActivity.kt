@@ -77,6 +77,11 @@ class LauncherActivity : Activity() {
     private var readablePhotos = emptyList<Uri>()
     private var page = Page.HOME
     private var editing = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (::coordinator.isInitialized) syncTileMotion()
+        }
     private var selectedTile: String? = null
     private val widgetHost by lazy { AppWidgetHost(this, 3702) }
     private val widgetManager by lazy { AppWidgetManager.getInstance(this) }
@@ -103,8 +108,31 @@ class LauncherActivity : Activity() {
     private var pressedX = 0f
     private var pressedY = 0f
     private var back: android.window.OnBackInvokedCallback? = null
+    private val animationSetting = object : android.database.ContentObserver(
+        android.os.Handler(android.os.Looper.getMainLooper())
+    ) {
+        override fun onChange(selfChange: Boolean) = syncTileMotion()
+    }
+
+    private fun syncTileMotion() {
+        val interactive = getSystemService(android.os.PowerManager::class.java)?.isInteractive != false
+        val locked = getSystemService(android.app.KeyguardManager::class.java)?.isDeviceLocked == true
+        val scale = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+        coordinator.setMotionSuspended(editing || !interactive || locked || scale == 0f)
+    }
+
     private val timeEvents = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    coordinator.setMotionSuspended(true)
+                    return
+                }
+                Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
+                    syncTileMotion()
+                    return
+                }
+            }
             lastCalendarMinute = -1
             refreshVisibleData()
             coordinator.redraw()
@@ -184,12 +212,18 @@ class LauncherActivity : Activity() {
             addAction(Intent.ACTION_DATE_CHANGED)
             addAction(Intent.ACTION_TIME_CHANGED)
             addAction(Intent.ACTION_TIMEZONE_CHANGED)
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
         }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(timeEvents, filter, RECEIVER_NOT_EXPORTED)
         else {
             @Suppress("UnspecifiedRegisterReceiverFlag")
             registerReceiver(timeEvents, filter)
         }
+        contentResolver.registerContentObserver(
+            Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, animationSetting
+        )
     }
 
     override fun onResume() {
@@ -199,6 +233,7 @@ class LauncherActivity : Activity() {
         NoticeFeed.changed = { runOnUiThread { if (running) coordinator.redraw() } }
         refreshApps()
         refreshVisibleData()
+        syncTileMotion()
         coordinator.setActive(true)
         coordinator.redraw()
     }
@@ -216,6 +251,7 @@ class LauncherActivity : Activity() {
     override fun onStop() {
         runCatching { widgetHost.stopListening() }
         unregisterReceiver(timeEvents)
+        contentResolver.unregisterContentObserver(animationSetting)
         drawer.stop()
         super.onStop()
     }

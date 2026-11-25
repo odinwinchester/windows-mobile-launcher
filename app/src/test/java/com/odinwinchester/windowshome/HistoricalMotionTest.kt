@@ -111,6 +111,60 @@ class HistoricalMotionTest {
         assertEquals(1, slow.sample(effect, 2, at).current)
     }
 
+    @Test fun anInstalledAppCanUseEachEffectWithoutAnyNotification() {
+        val effects = listOf("a", "b", "c").map { appDecoration(true, true, it) }.toSet()
+        assertEquals(HistoricalEffect.entries.toSet(), effects)
+        assertNull(appDecoration(false, true, "widget"))
+        assertNull(appDecoration(true, false, "app"))
+    }
+
+    @Test fun simultaneousTransitionsHaveThreeSlotsAndDeferredTimeDoesNotJump() {
+        val budget = TileAnimationBudget()
+        repeat(3) { assertTrue(budget.admit()) }
+        assertFalse(budget.admit())
+        val waiting = VisibleTileClock(7_000)
+        waiting.setVisible(false, 200)
+        budget.reset()
+        assertTrue(budget.admit())
+        waiting.setVisible(true, 280)
+        assertEquals(7_000L, waiting.elapsed(280))
+        assertEquals(7_016L, waiting.elapsed(296))
+    }
+
+    @Test fun editingOrReducedMotionSuspendPlaybackAndResumeAtTheSameFrame() {
+        val clock = VisibleTileClock(0)
+        val effect = HistoricalEffect.FLIP
+        val playback = HistoricalPlayback(0)
+        clock.setVisible(true, 0)
+        playback.sample(effect, 2, clock.elapsed(0))
+        val now = effect.period + 200
+        val frame = playback.sample(effect, 2, clock.elapsed(now))
+        assertTrue(frame.isTransitioning)
+        assertFalse(RenderPolicy.shouldAnimate(true, true, true, true))
+        clock.setVisible(false, now)
+        assertFalse(RenderPolicy.shouldAnimate(true, false, true, false))
+        assertFalse(RenderPolicy.shouldAnimate(false, false, true, true))
+        assertFalse(RenderPolicy.shouldAnimate(true, false, false, true))
+        assertTrue(RenderPolicy.shouldAnimate(true, false, true, true))
+        clock.setVisible(true, now + 5_000)
+        assertEquals(frame, playback.sample(effect, 2, clock.elapsed(now + 5_000)))
+    }
+
+    @Test fun decorativeCycleAlternatesBetweenIconAndTitleAndKeepsTileSettings() {
+        val tile = Tile(id = "b", kind = Kind.APP, title = "Drive", size = Size.SMALL,
+            cell = Cell(2, 4), app = "0|drive/.Main", color = 0xffe3c800.toInt(), image = "content://photo")
+        val encoded = TileCodec.encode(listOf(tile))
+        val effect = checkNotNull(appDecoration(true, tile.title.isNotBlank(), tile.id))
+        assertEquals(HistoricalEffect.CYCLE, effect)
+        val state = TileVisualState(tile.id)
+        val initial = state.decorative.sample(effect, 2, 0)
+        val first = effect.period + state.periodOffset + Math.floorMod(tile.id.hashCode(), 2_900)
+        assertEquals(0, initial.current)
+        assertEquals(1, state.decorative.sample(effect, 2, first + effect.duration).current)
+        assertEquals(0, state.decorative.sample(effect, 2, first + effect.period + state.periodOffset + effect.duration).current)
+        assertEquals(tile, TileCodec.decode(encoded).single())
+    }
+
     @Test fun peekUsesOnlyExistingNonblankSummariesFromMatchingProfile() {
         val notices = listOf(Notice("mail", 9, "Outro perfil"), Notice("mail", 0, null),
             Notice("chat", 0, "Outro app"), Notice("mail", 0, " "),

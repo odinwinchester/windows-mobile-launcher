@@ -71,3 +71,21 @@ fun publicTileSummary(notices: List<Notice>, packageName: String?, profile: Long
             it.isNotBlank() && it != excluding && (packageName == null || notice.packageName == packageName && notice.profile == profile)
         }
     }
+
+
+internal fun appDecoration(appAvailable: Boolean, hasTitle: Boolean, tileId: String): HistoricalEffect? =
+    if (appAvailable && hasTitle) HistoricalEffect.entries[Math.floorMod(tileId.hashCode(), HistoricalEffect.entries.size)]
+    else null
+
+/** Existing transitions are considered first, then newly due faces. */
+internal class TileAnimationBudget(private val limit: Int = 3) {
+    private var used = 0
+
+    fun reset() { used = 0 }
+
+    fun admit(): Boolean {
+        if (used >= limit) return false
+        used++
+        return true
+    }
+}
