@@ -25,7 +25,11 @@ jobs:
           set -euo pipefail
           export JAVA_HOME="$JAVA_HOME_21_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
-          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          if [[ ! -f "$ANDROID_HOME/platforms/android-36/android.jar" || ! -x "$ANDROID_HOME/build-tools/36.0.0/apksigner" ]]; then
+            sdkmanager=$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' -type f -print -quit)
+            test -x "$sdkmanager"
+            "$sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
+          fi
           ./gradlew --no-daemon :app:testDebugUnitTest :app:lintRelease
   release:
     needs: tests
@@ -41,7 +45,11 @@ jobs:
           set -euo pipefail
           export JAVA_HOME="$JAVA_HOME_21_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
-          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          if [[ ! -f "$ANDROID_HOME/platforms/android-36/android.jar" || ! -x "$ANDROID_HOME/build-tools/36.0.0/apksigner" ]]; then
+            sdkmanager=$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' -type f -print -quit)
+            test -x "$sdkmanager"
+            "$sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
+          fi
           python3 -m pip install --disable-pip-version-check cryptography==50.0.2
       - name: Restaurar a chave, compilar e verificar a assinatura
         env:
