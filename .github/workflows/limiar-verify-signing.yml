@@ -1,0 +1,41 @@
+name: Limiar — Verificar recuperação da chave
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: ${{ github.ref == 'refs/heads/development/limiar-reconstrucao-metro' }}
+    runs-on: ubuntu-24.04
+    environment: android-signing
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 -m pip install --disable-pip-version-check cryptography==50.0.2
+      - name: Conferir backup e identidade
+        env:
+          STORE_PASSWORD: ${{ secrets.LIMIAR_STORE_PASSWORD }}
+          CIPHERTEXT: ${{ secrets.LIMIAR_KEYSTORE_CIPHERTEXT_B64 }}
+          EXPECTED_CERT: ${{ vars.LIMIAR_SIGNING_CERT_SHA256 }}
+          CONFIGURED: ${{ vars.LIMIAR_SIGNING_ENVIRONMENT_CONFIGURED }}
+        run: |
+          set -euo pipefail
+          test "$CONFIGURED" = YES
+          test "${#STORE_PASSWORD}" -ge 20
+          test -n "$CIPHERTEXT"
+          expected=$(printf '%s' "$EXPECTED_CERT" | tr -d ':' | tr '[:upper:]' '[:lower:]')
+          [[ "$expected" =~ ^[a-f0-9]{64}$ ]]
+          umask 077
+          private=$(mktemp -d "$RUNNER_TEMP/limiar-recovery.XXXXXX")
+          trap 'rm -rf -- "$private"' EXIT
+          printf '%s' "$STORE_PASSWORD" > "$private/pass"
+          printf '%s' "$CIPHERTEXT" | base64 --decode > "$private/backup.enc"
+          unset STORE_PASSWORD CIPHERTEXT
+          python3 scripts/signing_backup.py open "$private/backup.enc" "$private/release.p12" "$private/pass"
+          keytool -exportcert -alias limiar-release -keystore "$private/release.p12" \
+            -storepass:file "$private/pass" -file "$private/cert.der"
+          actual=$(sha256sum "$private/cert.der" | cut -d' ' -f1)
+          test "$expected" = "$actual"
+          printf 'Backup autenticado e certificado SHA-256 conferido: `%s`\n' "$actual" >> "$GITHUB_STEP_SUMMARY"
