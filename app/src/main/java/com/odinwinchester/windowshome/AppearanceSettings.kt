@@ -172,7 +172,9 @@ internal class AppearanceSettings(
     private val about: () -> Unit,
     private val configureLiveTile: () -> Unit,
     private val onIconsChanged: () -> Unit,
-    private val onWallpaper: () -> Unit
+    private val onWallpaper: () -> Unit,
+    private val checkUpdates: () -> Unit,
+    private val backup: () -> Unit
 ) : Dialog(activity, android.R.style.Theme_Material_NoActionBar) {
     private enum class Section(val title: String) {
         SETTINGS("configurações"), PERSONALIZATION("personalização"), START("início"),
@@ -263,6 +265,8 @@ internal class AppearanceSettings(
                         Toast.makeText(context, "Ajustes do Android indisponíveis.", Toast.LENGTH_SHORT).show()
                     }
                 }
+                action("Cópia das personalizações") { dismiss(); backup() }
+                action("Pesquisar atualizações") { dismiss(); checkUpdates() }
                 action("Sobre o Limiar") { dismiss(); about() }
             }
             Section.PERSONALIZATION -> {

@@ -48,6 +48,7 @@ import android.widget.TextView
 import android.widget.Toast
 import android.window.OnBackInvokedDispatcher
 import org.json.JSONArray
+import org.json.JSONObject
 import kotlin.math.roundToInt
 import java.util.concurrent.Executors
 
@@ -95,6 +96,7 @@ class LauncherActivity : Activity() {
     private val tileVisualStates = mutableMapOf<String, TileVisualState>()
     private var photoForTile: String? = null
     private var running = false
+    private val updates by lazy { LimiarUpdates(this) { running && !editing } }
     private var locationRequest: CancellationSignal? = null
     private var lastCalendarMinute = -1L
     private lateinit var appearance: AppearancePreferences
@@ -142,8 +144,10 @@ class LauncherActivity : Activity() {
     @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        appearance = AppearancePreferences(getSharedPreferences("limiar_appearance", MODE_PRIVATE))
         prefs = getSharedPreferences("limiar", MODE_PRIVATE)
+        val appearanceStore = getSharedPreferences("limiar_appearance", MODE_PRIVATE)
+        LimiarBackup.applyPending(prefs, appearanceStore)
+        appearance = AppearancePreferences(appearanceStore)
         val persisted = prefs.getString("tiles", null)
         tiles = if (persisted == null) initialTiles() else runCatching { TileCodec.decode(persisted) }.getOrElse {
             runCatching { TileCodec.decode(prefs.getString("tiles_previous", "[]") ?: "[]") }.getOrDefault(emptyList())
@@ -236,10 +240,12 @@ class LauncherActivity : Activity() {
         syncTileMotion()
         coordinator.setActive(true)
         coordinator.redraw()
+        updates.start()
     }
 
     override fun onPause() {
         running = false
+        updates.stop()
         locationRequest?.cancel()
         locationRequest = null
         NoticeFeed.changed = null
@@ -262,6 +268,7 @@ class LauncherActivity : Activity() {
         appReader.shutdownNow()
         data.close()
         weather.close()
+        updates.close()
         super.onDestroy()
     }
 
@@ -360,10 +367,13 @@ class LauncherActivity : Activity() {
         coordinator.redraw()
     }
 
-    private fun update(next: List<Tile>) {
-        if (next == tiles) return
-        if (!prefs.edit().putString("tiles_previous", TileCodec.encode(tiles))
-                .putString("tiles", TileCodec.encode(next)).commit()) {
+    private fun update(next: List<Tile>, restoredAppearance: JSONObject? = null) {
+        if (next == tiles && restoredAppearance == null) return
+        val editor = prefs.edit().putString("tiles_previous", TileCodec.encode(tiles))
+            .putString("tiles", TileCodec.encode(next))
+        if (restoredAppearance != null) editor.putString(PENDING_APPEARANCE_RESTORE, restoredAppearance.toString())
+            .remove("photos")
+        if (!editor.commit()) {
             toast("Falha ao salvar os blocos")
             return
         }
@@ -372,6 +382,10 @@ class LauncherActivity : Activity() {
             runCatching { widgetHost.deleteAppWidgetId(id) }
         val changedKinds = tiles.map(Tile::kind).toSet() != next.map(Tile::kind).toSet()
         tiles = next
+        if (restoredAppearance != null) {
+            recreate()
+            return
+        }
         if (changedKinds && running) refreshVisibleData()
         releaseUnusedImageAccess()
         render()
@@ -1122,7 +1136,7 @@ class LauncherActivity : Activity() {
     private fun options() {
         AppearanceSettings(this, appearance, ::selectAppearanceColor, ::startEditing,
             ::addOptions, ::pinSettings, ::requestHomeRole, ::aboutLauncher, ::chooseLiveTile, ::refreshIcons,
-            { showBackdropOptions(null) }).show()
+            { showBackdropOptions(null) }, { updates.checkForUpdate(manual = true) }, ::showBackupOptions).show()
     }
 
     private fun startEditing() {
@@ -1149,9 +1163,63 @@ class LauncherActivity : Activity() {
         else startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
     }
 
+    private fun showBackupOptions() {
+        val detail = "O arquivo contém organização, cores e preferências visuais. Fotos, widgets, posição meteorológica e permissões devem ser configurados novamente."
+        AlertDialog.Builder(this).setTitle("Cópia das personalizações").setMessage(detail)
+            .setPositiveButton("Exportar") { _, _ -> pickBackup(true) }
+            .setNeutralButton("Importar") { _, _ -> pickBackup(false) }
+            .setNegativeButton("Cancelar", null).show()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun pickBackup(export: Boolean) {
+        val intent = Intent(if (export) Intent.ACTION_CREATE_DOCUMENT else Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE).setType("application/json")
+        if (export) intent.putExtra(Intent.EXTRA_TITLE, "Limiar-personalizacoes.json")
+        runCatching { startActivityForResult(intent, if (export) 90 else 91) }
+            .onFailure { toast("Seletor de arquivos indisponível") }
+    }
+
+    private fun handleBackup(export: Boolean, uri: Uri) {
+        if (export) {
+            val text = LimiarBackup.encode(tiles, getSharedPreferences("limiar_appearance", MODE_PRIVATE).all)
+            val result = runCatching {
+                val bytes = text.toByteArray()
+                require(bytes.size <= BACKUP_LIMIT)
+                requireNotNull(contentResolver.openOutputStream(uri, "wt")).use { it.write(bytes) }
+            }
+            toast(if (result.isSuccess) "Cópia das personalizações salva" else "Não foi possível salvar a cópia")
+            return
+        }
+        val restored = runCatching {
+            val bytes = requireNotNull(contentResolver.openInputStream(uri)).use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(4096)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    require(output.size() + count <= BACKUP_LIMIT)
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            }
+            require(bytes.size <= BACKUP_LIMIT)
+            LimiarBackup.validate(bytes.toString(Charsets.UTF_8))
+        }.getOrElse { toast("Cópia inválida ou incompatível"); return }
+        AlertDialog.Builder(this).setTitle("Importar personalizações")
+            .setMessage("A cópia substituirá o layout e as preferências visuais atuais.")
+            .setPositiveButton("Importar") { _, _ ->
+                // Reuse the normal tile update path to release removed widget bindings.
+                update(TileCodec.decode(restored.first), restored.second)
+            }.setNegativeButton("Cancelar", null).show()
+    }
+
     private fun aboutLauncher() {
         AlertDialog.Builder(this).setTitle("Limiar")
-            .setMessage("Fotos, contatos, agenda e notificações são tratados no aparelho. O bloco Clima envia somente coordenadas escolhidas ou aproximadas ao Open-Meteo.")
+            .setMessage("Fotos, contatos, agenda e notificações são tratados no aparelho. O bloco Clima envia coordenadas escolhidas ou aproximadas ao Open-Meteo. A beta usa esse serviço para avaliação não comercial. Dados: Open-Meteo (CC BY 4.0), com temperaturas arredondadas.")
+            .setNegativeButton("Licença dos dados") { _, _ ->
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://creativecommons.org/licenses/by/4.0/"))) }
+            }
             .setNeutralButton("Open-Meteo") { _, _ ->
                 runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://open-meteo.com/"))) }
             }
@@ -1303,6 +1371,10 @@ class LauncherActivity : Activity() {
     @Deprecated("Framework result callback for the system document picker")
     override fun onActivityResult(requestCode: Int, resultCode: Int, result: Intent?) {
         super.onActivityResult(requestCode, resultCode, result)
+        if (requestCode == 90 || requestCode == 91) {
+            if (resultCode == RESULT_OK) result?.data?.let { handleBackup(requestCode == 90, it) }
+            return
+        }
         if (requestCode == 42 || requestCode == 43) {
             val id = result?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, pendingWidget) ?: pendingWidget
             if (id != pendingWidget || resultCode != RESULT_OK) {
