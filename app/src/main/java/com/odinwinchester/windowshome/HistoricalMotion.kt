@@ -73,9 +73,55 @@ fun publicTileSummary(notices: List<Notice>, packageName: String?, profile: Long
     }
 
 
-internal fun appDecoration(appAvailable: Boolean, hasTitle: Boolean, tileId: String): HistoricalEffect? =
-    if (appAvailable && hasTitle) HistoricalEffect.entries[Math.floorMod(tileId.hashCode(), HistoricalEffect.entries.size)]
-    else null
+internal class AppDecorationPlayback(tileId: String) {
+    private val seed = tileId.hashCode()
+    internal val period = 6_500L + Math.floorMod(seed, 1_901)
+    internal val firstDelay = period + Math.floorMod(seed, 2_900)
+    private val clock = VisibleTileClock(0)
+    private var cachedStep = -1L
+    private var cachedEffect = HistoricalEffect.FLIP
+
+    fun sample(enabled: Boolean, visibleElapsed: Long): Pair<HistoricalEffect, HistoricalFrame>? {
+        clock.setVisible(enabled, visibleElapsed)
+        if (!enabled) return null
+        val time = clock.elapsed(visibleElapsed)
+        val local = (time - firstDelay).coerceAtLeast(0L)
+        val step = local / period
+        if (step != cachedStep) {
+            cachedEffect = effectAt(step)
+            cachedStep = step
+        }
+        val effect = cachedEffect
+        if (time < firstDelay) return effect to HistoricalFrame(wait = firstDelay - time)
+        val from = (step % 2).toInt()
+        val to = 1 - from
+        val position = local % period
+        if (position >= effect.duration) return effect to HistoricalFrame(to, to, wait = period - position)
+        val t = position / effect.duration.toFloat()
+        return effect to HistoricalFrame(from, to, t * t * (3f - 2f * t), 16)
+    }
+
+    private fun effectAt(step: Long): HistoricalEffect {
+        // Each round uses all three effects. Keep the last choice fixed so that
+        // swapping the first two can prevent a repeat across the round boundary.
+        val round = step / 3
+        val last = lastOf(round)
+        val a = (last + 1) % 3
+        val b = (last + 2) % 3
+        val previousLast = if (round > 0) lastOf(round - 1) else -1
+        val preferred = if (randomFor(round).nextBoolean()) a else b
+        val first = if (preferred == previousLast) a + b - preferred else preferred
+        val index = when ((step % 3).toInt()) {
+            0 -> first
+            1 -> a + b - first
+            else -> last
+        }
+        return HistoricalEffect.entries[index]
+    }
+
+    private fun randomFor(round: Long) = kotlin.random.Random(seed.toLong().shl(32) xor round)
+    private fun lastOf(round: Long) = randomFor(round).nextInt(3)
+}
 
 /** Existing transitions are considered first, then newly due faces. */
 internal class TileAnimationBudget(private val limit: Int = 3) {

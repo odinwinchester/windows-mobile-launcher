@@ -140,7 +140,7 @@ class TileVisualState(tileId: String, elapsed: Long = 0L) {
     val clock = VisibleTileClock(elapsed)
     val periodOffset = Math.floorMod(tileId.hashCode(), 901).toLong()
     val historical = HistoricalPlayback(Math.floorMod(tileId.hashCode(), 1_200).toLong(), periodOffset)
-    val decorative = HistoricalPlayback(Math.floorMod(tileId.hashCode(), 2_900).toLong(), periodOffset)
+    internal val decorative by lazy { AppDecorationPlayback(tileId) }
     val peoplePeriod = PeopleMotion.period(periodOffset)
     var peopleFrame = StillFrame
     private val peopleSeed = tileId.hashCode()
@@ -172,7 +172,7 @@ class TileFace(
     private val portraitBounds = RectF()
     private val tileTypeface = Typeface.create("sans-serif", Typeface.NORMAL)
     private val keyguard = context.getSystemService(KeyguardManager::class.java)
-    private val decoration = appDecoration(tile.kind == Kind.APP && appPackage != null, tile.title.isNotBlank(), tile.id)
+    private val canDecorate = tile.kind == Kind.APP && appPackage != null && tile.title.isNotBlank()
     private var presenting = false
     private var frame = TileFrame(0, 1f)
     private var timeText = ""
@@ -287,15 +287,18 @@ class TileFace(
         if (tile.kind !in historicalKinds) return Long.MAX_VALUE
         val canAnimate = height > 0 && motionAllowed()
         val roomForData = height >= 56f * density
-        val content = if (!canAnimate) null else when (tile.kind) {
-            Kind.APP -> (if (roomForData) peekSummary() else null) ?: decoration
+        val realContent = if (!canAnimate) null else when (tile.kind) {
+            Kind.APP -> if (roomForData) peekSummary() else null
             Kind.NOTIFICATIONS -> if (roomForData) peekSummary() else null
             Kind.WEATHER -> if (roomForData) weather.value else null
             Kind.CALENDAR -> if (roomForData && calendarVisible()) appointmentCycle() else null
             else -> null
         }
+        val decorate = canAnimate && canDecorate && realContent == null
+        if (decorate) visibility(true, now)
+        val decoration = if (canDecorate) visualState.decorative.sample(decorate, motionClock.elapsed(now)) else null
+        val content = realContent ?: decoration?.first
         val effect = when (content) {
-            is HistoricalEffect -> content
             is List<*> -> HistoricalEffect.CYCLE
             is String -> HistoricalEffect.PEEK
             else -> HistoricalEffect.FLIP
@@ -303,8 +306,7 @@ class TileFace(
         val count = if (content is List<*>) content.size else if (content != null) 2 else 0
         val eligible = count >= 2
         visibility(eligible, now)
-        val playback = if (content is HistoricalEffect) visualState.decorative else visualState.historical
-        val next = playback.sample(effect, count, motionClock.elapsed(now))
+        val next = decoration?.second ?: visualState.historical.sample(effect, count, motionClock.elapsed(now))
         if (next.isTransitioning && !admit()) {
             if (historicalContent != content || !historicalFrame.isTransitioning) {
                 historicalContent = content

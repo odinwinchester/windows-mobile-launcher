@@ -111,11 +111,33 @@ class HistoricalMotionTest {
         assertEquals(1, slow.sample(effect, 2, at).current)
     }
 
-    @Test fun anInstalledAppCanUseEachEffectWithoutAnyNotification() {
-        val effects = listOf("a", "b", "c").map { appDecoration(true, true, it) }.toSet()
-        assertEquals(HistoricalEffect.entries.toSet(), effects)
-        assertNull(appDecoration(false, true, "widget"))
-        assertNull(appDecoration(true, false, "app"))
+    @Test fun decorativeRoundsIncludeAllEffectsWithoutConsecutiveRepeats() {
+        for (id in listOf("a", "b", "c", "mail", "drive", "app-123")) {
+            val playback = AppDecorationPlayback(id)
+            playback.sample(true, 0)
+            val effects = (0..59).map { step ->
+                val at = playback.firstDelay + step * playback.period
+                val (effect, frame) = checkNotNull(playback.sample(true, at))
+                assertTrue(frame.isTransitioning)
+                assertEquals(step % 2, frame.previous)
+                assertEquals(1 - step % 2, frame.current)
+                effect
+            }
+            assertTrue(effects.zipWithNext().all { (a, b) -> a != b })
+            assertTrue(effects.chunked(3).all { it.toSet() == HistoricalEffect.entries.toSet() })
+        }
+    }
+
+    @Test fun notificationPriorityFreezesTheDecorativeSequence() {
+        val app = AppDecorationPlayback("app-1")
+        val other = AppDecorationPlayback("app-2")
+        app.sample(true, 0)
+        assertTrue(app.firstDelay != other.firstDelay)
+        val during = app.firstDelay + 100
+        val frame = app.sample(true, during)
+        assertNull(app.sample(false, during))
+        assertNull(app.sample(false, during + 90_000))
+        assertEquals(frame, app.sample(true, during + 90_000))
     }
 
     @Test fun simultaneousTransitionsHaveThreeSlotsAndDeferredTimeDoesNotJump() {
@@ -150,18 +172,16 @@ class HistoricalMotionTest {
         assertEquals(frame, playback.sample(effect, 2, clock.elapsed(now + 5_000)))
     }
 
-    @Test fun decorativeCycleAlternatesBetweenIconAndTitleAndKeepsTileSettings() {
+    @Test fun decorativePlaybackAlternatesBetweenIconAndTitleAndKeepsTileSettings() {
         val tile = Tile(id = "b", kind = Kind.APP, title = "Drive", size = Size.SMALL,
             cell = Cell(2, 4), app = "0|drive/.Main", color = 0xffe3c800.toInt(), image = "content://photo")
         val encoded = TileCodec.encode(listOf(tile))
-        val effect = checkNotNull(appDecoration(true, tile.title.isNotBlank(), tile.id))
-        assertEquals(HistoricalEffect.CYCLE, effect)
         val state = TileVisualState(tile.id)
-        val initial = state.decorative.sample(effect, 2, 0)
-        val first = effect.period + state.periodOffset + Math.floorMod(tile.id.hashCode(), 2_900)
-        assertEquals(0, initial.current)
-        assertEquals(1, state.decorative.sample(effect, 2, first + effect.duration).current)
-        assertEquals(0, state.decorative.sample(effect, 2, first + effect.period + state.periodOffset + effect.duration).current)
+        val playback = state.decorative
+        assertEquals(0, playback.sample(true, 0)?.second?.current)
+        val first = playback.firstDelay
+        assertEquals(1, playback.sample(true, first + 560)?.second?.current)
+        assertEquals(0, playback.sample(true, first + playback.period + 560)?.second?.current)
         assertEquals(tile, TileCodec.decode(encoded).single())
     }
 
