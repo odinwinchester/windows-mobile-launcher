@@ -22,25 +22,53 @@ import kotlin.math.roundToInt
 
 internal data class SolidTileColor(val name: String, val argb: Int)
 
-// Solid accents selected for this launcher, with contrast for white symbols.
+// Microsoft Windows UX guide (2014), p. 150, Windows Phone 8 column.
+// https://download.microsoft.com/download/f/c/4/fc4b7011-14f1-4cc1-8959-3d838d7e6419/windows8_uxguide.pdf#page=150
 internal val solidTileColors = listOf(
-    SolidTileColor("Azul", 0xff0063b1.toInt()),
-    SolidTileColor("Ciano", 0xff007c91.toInt()),
-    SolidTileColor("Verde", 0xff107c10.toInt()),
-    SolidTileColor("Lima", 0xff537900.toInt()),
-    SolidTileColor("Vermelho", 0xffe81123.toInt()),
-    SolidTileColor("Laranja", 0xffc44e00.toInt()),
-    SolidTileColor("Amarelo", 0xff927200.toInt()),
-    SolidTileColor("Rosa", 0xffe3008c.toInt()),
-    SolidTileColor("Violeta", 0xff744da9.toInt()),
-    SolidTileColor("Magenta", 0xffa80072.toInt()),
-    SolidTileColor("Cinza", 0xff767676.toInt())
+    SolidTileColor("Lima", 0xffa4c400.toInt()),
+    SolidTileColor("Verde", 0xff60a917.toInt()),
+    SolidTileColor("Esmeralda", 0xff008a00.toInt()),
+    SolidTileColor("Verde-azulado", 0xff00aba9.toInt()),
+    SolidTileColor("Ciano", 0xff1ba1e2.toInt()),
+    SolidTileColor("Cobalto", 0xff0050ef.toInt()),
+    SolidTileColor("Índigo", 0xff6a00ff.toInt()),
+    SolidTileColor("Violeta", 0xffaa00ff.toInt()),
+    SolidTileColor("Rosa", 0xfff472d0.toInt()),
+    SolidTileColor("Magenta", 0xffd80073.toInt()),
+    SolidTileColor("Carmesim", 0xffa20025.toInt()),
+    SolidTileColor("Vermelho", 0xffe51400.toInt()),
+    SolidTileColor("Laranja", 0xfffa6800.toInt()),
+    SolidTileColor("Âmbar", 0xfff0a30a.toInt()),
+    SolidTileColor("Amarelo", 0xffe3c800.toInt()),
+    SolidTileColor("Marrom", 0xff825a2c.toInt()),
+    SolidTileColor("Oliva", 0xff6d8764.toInt()),
+    SolidTileColor("Aço", 0xff647687.toInt()),
+    SolidTileColor("Malva", 0xff76608a.toInt()),
+    SolidTileColor("Siena", 0xffa0522d.toInt()),
+
+    SolidTileColor("Azul (Limiar)", 0xff0063b1.toInt()),
+    SolidTileColor("Ciano (Limiar)", 0xff007c91.toInt()),
+    SolidTileColor("Verde (Limiar)", 0xff107c10.toInt()),
+    SolidTileColor("Lima (Limiar)", 0xff537900.toInt()),
+    SolidTileColor("Vermelho (Limiar)", 0xffe81123.toInt()),
+    SolidTileColor("Laranja (Limiar)", 0xffc44e00.toInt()),
+    SolidTileColor("Amarelo (Limiar)", 0xff927200.toInt()),
+    SolidTileColor("Rosa (Limiar)", 0xffe3008c.toInt()),
+    SolidTileColor("Violeta (Limiar)", 0xff744da9.toInt()),
+    SolidTileColor("Magenta (Limiar)", 0xffa80072.toInt()),
+    SolidTileColor("Cinza (Limiar)", 0xff767676.toInt())
 )
 
 internal fun individualTileColors(current: Int?): List<Pair<String, Int?>> =
-    listOf("Padrão" to null) + solidTileColors.map { it.name to it.argb } +
+    tileColorChoices(current, "Padrão", "Cor personalizada atual")
+
+internal fun globalTileColors(current: Int?): List<Pair<String, Int?>> =
+    tileColorChoices(current, "Padrão do Limiar", "Cor anterior")
+
+private fun tileColorChoices(current: Int?, defaultLabel: String, savedLabel: String): List<Pair<String, Int?>> =
+    listOf(defaultLabel to null) + solidTileColors.map { it.name to it.argb } +
         listOfNotNull(current?.takeUnless { color -> solidTileColors.any { it.argb == color } }
-            ?.let { "Cor personalizada atual" to it })
+            ?.let { savedLabel to it })
 
 internal fun Kind.followsGlobalColor(): Boolean = when (this) {
     Kind.PEOPLE, Kind.PHOTOS, Kind.WEATHER -> false
@@ -266,9 +294,7 @@ internal class AppearanceSettings(
 
     private fun showColors() {
         description("Escolher uma cor redefine as cores individuais dos blocos temáticos. Você pode personalizá-los novamente depois.")
-        val legacy = preferences.tileColor?.takeUnless { current -> solidTileColors.any { it.argb == current } }
-        val options = listOf("Padrão do Limiar" to null) + solidTileColors.map { it.name to it.argb } +
-            listOfNotNull(legacy?.let { "Cor anterior" to it })
+        val options = globalTileColors(preferences.tileColor)
         val rows = mutableListOf<Pair<Int?, TextView>>()
         fun markSelection() {
             val selected = preferences.tileColor

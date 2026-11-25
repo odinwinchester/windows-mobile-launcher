@@ -54,9 +54,42 @@ class AppearancePreferencesTest {
         assertEquals(original, reset.zip(original).map { (new, old) -> new.copy(color = old.color) })
         assertEquals(listOf(Kind.PEOPLE, Kind.PHOTOS, Kind.WEATHER),
             reset.filter { it.color != null }.map(Tile::kind))
-        solidTileColors.forEach {
-            org.junit.Assert.assertTrue(it.name, 1.05 / (luminance(it.argb) + 0.05) >= 4.5)
-        }
+    }
+
+    @Test fun bothPickersUseTheExactMicrosoftColorsAndKeepTheLimiarColors() {
+        val expectedRgb = listOf(
+            0xa4c400, 0x60a917, 0x008a00, 0x00aba9, 0x1ba1e2, 0x0050ef, 0x6a00ff, 0xaa00ff,
+            0xf472d0, 0xd80073, 0xa20025, 0xe51400, 0xfa6800, 0xf0a30a, 0xe3c800, 0x825a2c,
+            0x6d8764, 0x647687, 0x76608a, 0xa0522d,
+            0x0063b1, 0x007c91, 0x107c10, 0x537900, 0xe81123, 0xc44e00, 0x927200, 0xe3008c,
+            0x744da9, 0xa80072, 0x767676
+        )
+        val saved = 0xff123456.toInt()
+        val expected = listOf(null) + expectedRgb.map { it or (0xff shl 24) } + saved
+        assertEquals(expected, globalTileColors(saved).map { it.second })
+        assertEquals(expected, individualTileColors(saved).map { it.second })
+    }
+
+    @Test fun brightAndPreviouslySavedColorsRoundTripWithoutChangingBackdropSettings() {
+        val values = mutableMapOf<String, Any>()
+        val preferences = AppearancePreferences(fakeStore(values))
+        val yellow = 0xffe3c800.toInt()
+        val originalYellow = 0xff927200.toInt()
+        val tile = Tile(kind = Kind.APP, color = originalYellow)
+        preferences.homeBackdrop = BackdropMode.PARTITIONED
+        preferences.boardPhoto = "content://board"
+        preferences.setMode(tile.id, BackdropMode.TRANSPARENT)
+        preferences.setOpacity(tile.id, 100)
+        preferences.tileColor = yellow
+
+        val reopened = AppearancePreferences(fakeStore(values))
+        val restoredTile = TileCodec.decode(TileCodec.encode(listOf(tile))).single()
+        assertEquals(yellow, resolveTileColor(null, reopened.tileColor, 0xff313c48.toInt()))
+        assertEquals(originalYellow, resolveTileColor(restoredTile.color, reopened.tileColor, yellow))
+        assertEquals(BackdropMode.PARTITIONED, reopened.homeBackdrop)
+        assertEquals("content://board", reopened.boardPhoto)
+        assertEquals(BackdropMode.TRANSPARENT, reopened.mode(tile.id))
+        assertEquals(255, backdropAlpha(reopened.opacity(tile.id)))
     }
 
     @Test fun settingsTileReplacesAndroidSettingsInPlace() {
