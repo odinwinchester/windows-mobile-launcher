@@ -86,7 +86,7 @@ internal fun resolveTileColor(individual: Int?, global: Int?, default: Int): Int
 // The accent's original RGB is used on tile surfaces. Lighten the foreground
 // variant for labels and controls on the launcher's dark backgrounds.
 internal fun accentForeground(selected: Int?, fallback: Int): Int {
-    if (selected == null) return fallback
+    if (selected == null || selected == Color.BLACK) return fallback
     fun lighten(shift: Int): Int {
         val channel = (selected ushr shift) and 255
         return channel + (255 - channel) * 45 / 100
@@ -110,6 +110,10 @@ internal class AppearancePreferences(private val store: SharedPreferences) {
     var boardPhoto: String?
         get() = store.getString("board_photo", null)
         set(value) { store.edit().putString("board_photo", value).apply() }
+
+    fun removeWallpaper() {
+        store.edit().remove("board_photo").putBoolean("show_system_wallpaper", false).apply()
+    }
 
     fun mode(tileId: String): BackdropMode = backdropMode(homeBackdrop, store.getString("backdrop:$tileId", null))
 

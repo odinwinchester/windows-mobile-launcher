@@ -1024,8 +1024,7 @@ class LauncherActivity : Activity() {
                 }
             }
             actions += "Remover papel de parede" to {
-                appearance.boardPhoto = null
-                appearance.showSystemWallpaper = false
+                appearance.removeWallpaper()
                 refreshBackdrops()
             }
             actions += "Restaurar fundo preto" to {
@@ -1206,7 +1205,8 @@ class LauncherActivity : Activity() {
     private fun startEditing() {
         if (page != Page.HOME) navigate(Page.HOME)
         editing = true
-        render()
+        editPresentation?.invoke()
+        coordinator.redraw()
     }
 
     private fun pinSettings() {

@@ -62,7 +62,7 @@ class AppearancePreferencesTest {
             0xf472d0, 0xd80073, 0xa20025, 0xe51400, 0xfa6800, 0xf0a30a, 0xe3c800, 0x825a2c,
             0x6d8764, 0x647687, 0x76608a, 0xa0522d,
             0x0063b1, 0x007c91, 0x107c10, 0x537900, 0xe81123, 0xc44e00, 0x927200, 0xe3008c,
-            0x744da9, 0xa80072, 0x767676
+            0x744da9, 0xa80072, 0x767676, 0x000000
         )
         val saved = 0xff123456.toInt()
         val expected = listOf(null) + expectedRgb.map { it or (0xff shl 24) } + saved
@@ -90,6 +90,27 @@ class AppearancePreferencesTest {
         assertEquals("content://board", reopened.boardPhoto)
         assertEquals(BackdropMode.TRANSPARENT, reopened.mode(tile.id))
         assertEquals(255, backdropAlpha(reopened.opacity(tile.id)))
+    }
+
+    @Test fun removingWallpaperPreservesTilePersonalizationAndPersistsBlack() {
+        val values = mutableMapOf<String, Any>()
+        val prefs = AppearancePreferences(fakeStore(values))
+        assertEquals(0xff000000.toInt(), prefs.backgroundColor)
+        assertEquals(true, prefs.showSystemWallpaper)
+        prefs.homeBackdrop = BackdropMode.PARTITIONED
+        prefs.boardPhoto = "content://board"
+        prefs.tileColor = 0xff0050ef.toInt()
+        prefs.setMode("selected", BackdropMode.TRANSPARENT)
+        prefs.setOpacity("selected", 27)
+        prefs.removeWallpaper()
+        val restored = AppearancePreferences(fakeStore(values))
+        assertNull(restored.boardPhoto)
+        assertEquals(false, restored.showSystemWallpaper)
+        assertEquals(0xff000000.toInt(), restored.backgroundColor)
+        assertEquals(0xff0050ef.toInt(), restored.tileColor)
+        assertEquals(BackdropMode.PARTITIONED, restored.homeBackdrop)
+        assertEquals(BackdropMode.TRANSPARENT, restored.mode("selected"))
+        assertEquals(27, restored.opacity("selected"))
     }
 
     @Test fun settingsTileReplacesAndroidSettingsInPlace() {
@@ -132,7 +153,7 @@ class AppearancePreferencesTest {
     private fun fakeStore(values: MutableMap<String, Any>): SharedPreferences {
         val editor = proxy(SharedPreferences.Editor::class.java) { self, method, args ->
             when (method) {
-                "putInt", "putString" -> self.also { values[args[0] as String] = args[1] }
+                "putInt", "putString", "putBoolean" -> self.also { values[args[0] as String] = args[1] }
                 "remove" -> self.also { values.remove(args[0] as String) }
                 "apply" -> null
                 else -> error(method)
@@ -141,7 +162,7 @@ class AppearancePreferencesTest {
         return proxy(SharedPreferences::class.java) { _, method, args ->
             when (method) {
                 "contains" -> values.containsKey(args[0] as String)
-                "getInt", "getString" -> values[args[0] as String] ?: args[1]
+                "getInt", "getString", "getBoolean" -> values[args[0] as String] ?: args[1]
                 "edit" -> editor
                 else -> error(method)
             }
