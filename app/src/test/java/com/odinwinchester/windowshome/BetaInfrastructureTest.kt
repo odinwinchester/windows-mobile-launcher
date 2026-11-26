@@ -51,11 +51,15 @@ class BetaInfrastructureTest {
         assertTrue(runCatching { verifyUpdateBytes(broken, ByteArrayOutputStream(), update) }.isFailure)
     }
 
-    @Test fun downloadRedirectsRemainHttpsAndInsideDrive() {
-        assertTrue(allowedUpdateHost(URL("https://drive.google.com/uc")))
-        assertTrue(allowedUpdateHost(URL("https://drive.usercontent.google.com/download")))
-        for (url in listOf("http://drive.google.com", "https://drive.google.com.example.test",
-            "https://user@drive.google.com", "https://drive.google.com:444")) assertFalse(allowedUpdateHost(URL(url)))
+    @Test fun updatesUseTaggedPublicAssetsAndRejectUnrelatedRedirects() {
+        assertTrue(allowedUpdateHost(updateManifestUrl()))
+        assertTrue(allowedUpdateHost(updateAssetUrl(4)))
+        assertEquals("/odinwinchester/limiar-releases/releases/download/v4/Limiar.apk", updateAssetUrl(4).path)
+        assertTrue(allowedUpdateHost(URL("https://release-assets.githubusercontent.com/path?signature=value")))
+        for (url in listOf("http://github.com/odinwinchester/limiar-releases/releases/latest/download/update.json",
+            "https://release-assets.githubusercontent.com.example.test/path", "https://user@release-assets.githubusercontent.com/path",
+            "https://release-assets.githubusercontent.com:444/path", "https://github.com/other/repo/releases/download/v4/Limiar.apk",
+            "https://drive.google.com/uc")) assertFalse(allowedUpdateHost(URL(url)))
     }
 
     @Test fun portableBackupPreservesGeometryAndColorsAndOmitsExternalGrants() {

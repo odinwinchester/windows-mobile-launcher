@@ -88,12 +88,27 @@ internal fun verifyUpdateBytes(input: InputStream, output: OutputStream?, metada
 
 private fun ByteArray.hex() = joinToString("") { "%02x".format(it.toInt() and 255) }
 
-internal fun allowedUpdateHost(url: URL) = url.protocol == "https" && url.userInfo == null &&
-    (url.port == -1 || url.port == 443) && url.host.lowercase() in setOf("drive.google.com", "drive.usercontent.google.com")
+private const val RELEASE_CHANNEL = "https://github.com/odinwinchester/limiar-releases/releases"
+internal fun updateManifestUrl() = URL("$RELEASE_CHANNEL/latest/download/update.json")
+internal fun updateAssetUrl(versionCode: Long): URL {
+    require(versionCode in 1..2_100_000_000L)
+    return URL("$RELEASE_CHANNEL/download/v$versionCode/Limiar.apk")
+}
 
-private fun <T> readDrive(fileId: String, consume: (InputStream) -> T): T {
-    require(fileId.matches(Regex("[A-Za-z0-9_-]{10,128}")))
-    var url = URL("https://drive.google.com/uc?export=download&id=$fileId")
+internal fun allowedUpdateHost(url: URL): Boolean {
+    if (url.protocol != "https" || url.userInfo != null || url.ref != null ||
+        (url.port != -1 && url.port != 443)) return false
+    return when (url.host.lowercase()) {
+        "github.com" -> url.query == null &&
+            Regex("/odinwinchester/limiar-releases/releases/(latest/download/update[.]json|download/v[1-9][0-9]{0,9}/(update[.]json|Limiar[.]apk))").matches(url.path)
+        "release-assets.githubusercontent.com", "objects.githubusercontent.com",
+        "github-releases.githubusercontent.com", "objects-origin.githubusercontent.com" -> true
+        else -> false
+    }
+}
+
+private fun <T> readRelease(initial: URL, consume: (InputStream) -> T): T {
+    var url = initial
     repeat(5) {
         require(allowedUpdateHost(url))
         val connection = url.openConnection() as HttpsURLConnection
@@ -141,7 +156,6 @@ internal class LimiarUpdates(private val activity: Activity, private val canProm
         changed(scheduleChanged)
     }
     private var prompted = 0L
-    private val enabled = BuildConfig.UPDATE_METADATA_ID.isNotEmpty() && BuildConfig.UPDATE_APK_ID.isNotEmpty()
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private val periodic = object : Runnable {
         override fun run() {
@@ -154,7 +168,7 @@ internal class LimiarUpdates(private val activity: Activity, private val canProm
     private fun installed(): PackageInfo =
         activity.packageManager.getPackageInfo(activity.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
 
-    private fun metadata() = readDrive(BuildConfig.UPDATE_METADATA_ID) { stream ->
+    private fun metadata() = readRelease(updateManifestUrl()) { stream ->
         // Stream a bounded payload, including when the server omits the length header.
         val result = java.io.ByteArrayOutputStream()
         val buffer = ByteArray(1024)
@@ -168,19 +182,13 @@ internal class LimiarUpdates(private val activity: Activity, private val canProm
     }
 
     fun start() {
-        if (enabled) {
-            stop()
-            periodic.run()
-        }
+        stop()
+        periodic.run()
     }
 
     fun stop() { main.removeCallbacks(periodic) }
 
     fun checkForUpdate(manual: Boolean = false) {
-        if (!enabled) {
-            if (manual) message("Canal de atualizações ainda não configurado")
-            return
-        }
         if (busy) return
         val now = System.currentTimeMillis()
         if (!manual && !canCheckAutomatically()) return
@@ -277,15 +285,14 @@ internal class LimiarUpdates(private val activity: Activity, private val canProm
                 is UpdateState.Downloading -> "Baixando · ${snapshot.percent}%"
                 is UpdateState.Ready -> "Pronto para instalar · ${snapshot.release.versionName}"
                 is UpdateState.Available -> "Disponível · ${snapshot.release.versionName}"
-                UpdateState.Current -> if (!enabled) "Canal de atualizações ainda não configurado"
-                    else if (busy) "Verificando…" else "Nenhuma atualização disponível"
+                UpdateState.Current -> if (busy) "Verificando…" else "Nenhuma atualização disponível"
             }
             val description = release?.notes.orEmpty()
             if (notes.text.toString() != description) notes.text = description
             notes.visibility = if (description.isNotBlank()) View.VISIBLE else View.GONE
             progress.visibility = if (snapshot is UpdateState.Downloading) View.VISIBLE else View.GONE
             if (snapshot is UpdateState.Downloading) progress.progress = snapshot.percent
-            check.isEnabled = !busy && enabled
+            check.isEnabled = !busy
             download.visibility = if (snapshot is UpdateState.Available) View.VISIBLE else View.GONE
             download.isEnabled = !busy
             install.visibility = if (snapshot is UpdateState.Ready) View.VISIBLE else View.GONE
@@ -315,27 +322,17 @@ internal class LimiarUpdates(private val activity: Activity, private val canProm
         background({
             val partial = File.createTempFile("limiar-update-", ".apk", activity.cacheDir)
             try {
-                fun fetch(info: UpdateMetadata) {
-                    readDrive(BuildConfig.UPDATE_APK_ID) { source ->
-                        partial.outputStream().use { target ->
-                            verifyUpdateBytes(source, target, info) { percent ->
-                                activity.runOnUiThread {
-                                    if (!activity.isDestroyed && state is UpdateState.Downloading)
-                                        publish(UpdateState.Downloading(update, percent))
-                                }
+                readRelease(updateAssetUrl(update.versionCode)) { source ->
+                    partial.outputStream().use { target ->
+                        verifyUpdateBytes(source, target, update) { percent ->
+                            activity.runOnUiThread {
+                                if (!activity.isDestroyed && state is UpdateState.Downloading)
+                                    publish(UpdateState.Downloading(update, percent))
                             }
                         }
                     }
-                    verifyArchive(partial, info)
                 }
-                try {
-                    fetch(update)
-                } catch (_: UnmatchedBytes) {
-                    // APK and manifest are separate Drive revisions. Refresh once,
-                    // but do not silently install a different release than the one selected.
-                    require(metadata().copy(notes = "") == update.copy(notes = ""))
-                    fetch(update)
-                }
+                verifyArchive(partial, update)
                 check(partial.renameTo(archive))
             } finally {
                 partial.delete()
@@ -343,7 +340,7 @@ internal class LimiarUpdates(private val activity: Activity, private val canProm
         }) { result ->
             if (result.isFailure) {
                 publish(UpdateState.Available(update))
-                message("Arquivo inválido ou publicação em andamento. Tente novamente mais tarde.")
+                message("Não foi possível baixar ou validar a atualização. Tente novamente.")
             } else publish(UpdateState.Ready(update))
         }
     }

@@ -58,8 +58,6 @@ jobs:
           CIPHERTEXT: ${{ secrets.LIMIAR_KEYSTORE_CIPHERTEXT_B64 }}
           EXPECTED_CERT: ${{ vars.LIMIAR_SIGNING_CERT_SHA256 }}
           CONFIGURED: ${{ vars.LIMIAR_SIGNING_ENVIRONMENT_CONFIGURED }}
-          LIMIAR_UPDATE_APK_ID: ${{ vars.LIMIAR_UPDATE_APK_ID }}
-          LIMIAR_UPDATE_METADATA_ID: ${{ vars.LIMIAR_UPDATE_METADATA_ID }}
         run: |
           set -euo pipefail
           export JAVA_HOME="$JAVA_HOME_21_X64"
@@ -67,9 +65,6 @@ jobs:
           test "$CONFIGURED" = YES
           test "${#STORE_PASSWORD}" -ge 20
           test -n "$CIPHERTEXT"
-          [[ "$LIMIAR_UPDATE_APK_ID" =~ ^[A-Za-z0-9_-]{10,128}$ ]]
-          [[ "$LIMIAR_UPDATE_METADATA_ID" =~ ^[A-Za-z0-9_-]{10,128}$ ]]
-          test "$LIMIAR_UPDATE_APK_ID" != "$LIMIAR_UPDATE_METADATA_ID"
           expected=$(printf '%s' "$EXPECTED_CERT" | tr -d ':' | tr '[:upper:]' '[:lower:]')
           [[ "$expected" =~ ^[a-f0-9]{64}$ ]]
           umask 077
