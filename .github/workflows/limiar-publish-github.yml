@@ -1,0 +1,122 @@
+name: Limiar — Distribuir Release pública
+on:
+  workflow_dispatch:
+    inputs:
+      build_run_id:
+        description: Execução da compilação privada assinada
+        required: true
+        type: string
+      approved_apk_sha256:
+        description: SHA-256 exato do APK autorizado
+        required: true
+        type: string
+      notes:
+        description: Notas públicas da versão
+        required: true
+        type: string
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: limiar-public-distribution
+  cancel-in-progress: false
+jobs:
+  distribute:
+    if: ${{ github.ref == 'refs/heads/development/limiar-reconstrucao-metro' && github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    environment: github-distribution
+    timeout-minutes: 10
+    steps:
+      - name: Validar origem, assinatura e integridade
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RUN: ${{ inputs.build_run_id }}
+          APPROVED_SHA: ${{ inputs.approved_apk_sha256 }}
+          RELEASE_NOTES: ${{ inputs.notes }}
+        run: |
+          set -euo pipefail
+          [[ "$BUILD_RUN" =~ ^[0-9]+$ && "$APPROVED_SHA" =~ ^[a-f0-9]{64}$ ]]
+          workflow=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/limiar-build-release.yml" --jq .id)
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN" |
+            jq -e --argjson workflow "$workflow" --arg repo "$GITHUB_REPOSITORY" '
+              .workflow_id == $workflow and .event == "workflow_dispatch" and .conclusion == "success"
+              and .head_branch == "development/limiar-reconstrucao-metro" and .head_repository.full_name == $repo
+            ' > /dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN" --jq .head_sha > "$RUNNER_TEMP/limiar-build-sha"
+          gh run download "$BUILD_RUN" -R "$GITHUB_REPOSITORY" -n Limiar-Release-Privada -D "$RUNNER_TEMP/limiar-release"
+          cd "$RUNNER_TEMP/limiar-release"
+          printf '%s  Limiar.apk\n' "$APPROVED_SHA" | sha256sum --check --status
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          sdk="$ANDROID_HOME/build-tools/36.0.0"
+          "$sdk/apksigner" verify --print-certs Limiar.apk > "$RUNNER_TEMP/limiar-certs.txt"
+          "$sdk/aapt" dump badging Limiar.apk > "$RUNNER_TEMP/limiar-badging.txt"
+          python3 - <<'PY'
+          import json, os, re
+          from pathlib import Path
+
+          temp = Path(os.environ["RUNNER_TEMP"])
+          data = json.loads(Path("verification.json").read_text())
+          official = "9f9e2c0d2130d88bec7683192453938bdfe4e6589587595d1d3338dbe0bbe889"
+          found = re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([a-f0-9]{64})$", (temp / "limiar-certs.txt").read_text(), re.M)
+          if found != [official] or data["certificateSha256"] != official:
+              raise SystemExit("Certificado incorreto")
+          package = re.search(r"^package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'",
+                              (temp / "limiar-badging.txt").read_text(), re.M)
+          code = data["versionCode"]
+          name = data["versionName"]
+          size = Path("Limiar.apk").stat().st_size
+          if (not package or package.groups() != ("com.odinwinchester.windowshome", str(code), name)
+                  or data["applicationId"] != "com.odinwinchester.windowshome"
+                  or type(code) is not int or not 4 <= code <= 2_100_000_000
+                  or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,63}", name)
+                  or data["size"] != size or not 0 < size <= 64 * 1024 * 1024
+                  or data["sha256"] != os.environ["APPROVED_SHA"]
+                  or data["commit"] != (temp / "limiar-build-sha").read_text().strip()):
+              raise SystemExit("Identidade ou origem incorreta")
+          notes = os.environ["RELEASE_NOTES"]
+          if not notes.strip() or len(notes) > 2000:
+              raise SystemExit("Forneça até 2000 caracteres de notas")
+          public = {k: data[k] for k in ("applicationId", "versionCode", "versionName", "size", "sha256")}
+          public["notes"] = notes
+          Path("update.json").write_text(json.dumps(public, ensure_ascii=False) + "\n")
+          Path("notes.md").write_text(notes + "\n")
+          PY
+      - name: Publicar exclusivamente APK, notas e manifesto
+        env:
+          GH_TOKEN: ${{ secrets.LIMIAR_RELEASES_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN" || { echo "Secret LIMIAR_RELEASES_TOKEN ausente"; exit 1; }
+          repo=odinwinchester/limiar-releases
+          gh api "repos/$repo" | jq -e --arg repo "$repo" '.full_name == $repo and .private == false' >/dev/null
+          cd "$RUNNER_TEMP/limiar-release"
+          code=$(jq -r .versionCode update.json)
+          tag="v$code"
+          name=$(jq -r .versionName update.json)
+          sha=$(jq -r .sha256 update.json)
+          size=$(jq -r .size update.json)
+          manifest_sha=$(sha256sum update.json | cut -d' ' -f1)
+          gh api "repos/$repo/releases?per_page=100" | jq -e --argjson code "$code" '
+            all(.[] | select(.draft == false and .prerelease == false);
+                (.tag_name | test("^v[1-9][0-9]{0,9}$")) and (.tag_name[1:] | tonumber) < $code)
+          ' >/dev/null
+          if ! gh api "repos/$repo/contents/RELEASE_NOTES.md" --silent; then
+            branch=$(gh api "repos/$repo" --jq .default_branch)
+            content=$(printf '# Limiar\n\nNotas de versão, APK assinado e metadados estão em Releases.\n' | base64 -w0)
+            gh api -X PUT "repos/$repo/contents/RELEASE_NOTES.md" -f message="Add distribution release notes"               -f content="$content" -f branch="$branch" --silent
+          fi
+          if gh release view "$tag" -R "$repo" --json isDraft --jq .isDraft > "$RUNNER_TEMP/draft-state"; then
+            grep -qx true "$RUNNER_TEMP/draft-state"
+          else
+            gh release create "$tag" -R "$repo" --draft --title "Limiar $name" --notes-file notes.md
+          fi
+          gh release upload "$tag" Limiar.apk update.json -R "$repo" --clobber
+          gh release view "$tag" -R "$repo" --json assets | jq -e --argjson size "$size" --arg hash "sha256:$sha" --arg manifest "sha256:$manifest_sha" '
+            .assets | length == 2 and any(.[]; .name == "Limiar.apk" and .size == $size and .digest == $hash)
+                and any(.[]; .name == "update.json" and .digest == $manifest)
+          ' >/dev/null
+          gh release edit "$tag" -R "$repo" --draft=false --prerelease=false --latest
+          base="https://github.com/$repo/releases"
+          curl -fsSL --retry 3 "$base/latest/download/update.json" | cmp -s - update.json
+          curl -fsSL --retry 3 "$base/download/$tag/Limiar.apk" | sha256sum | grep -F "$sha"
