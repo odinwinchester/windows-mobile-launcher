@@ -43,6 +43,14 @@ def request(url, method="GET", data=None, content_type=None, token=None, missing
     except HTTPError as error:
         if missing and error.code == 404:
             return None
+        if url == "https://oauth2.googleapis.com/token":
+            try:
+                reason = json.loads(error.read(8192)).get("error")
+            except (ValueError, AttributeError):
+                reason = None
+            if reason in ("invalid_grant", "invalid_client", "invalid_request",
+                          "unauthorized_client", "invalid_scope", "unsupported_grant_type"):
+                raise RuntimeError(f"OAuth do Google recusado: {reason} (HTTP {error.code})") from None
         raise RuntimeError(f"API retornou HTTP {error.code} em {method} {urlsplit(url).path}") from None
 
 
