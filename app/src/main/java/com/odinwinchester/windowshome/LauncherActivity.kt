@@ -447,26 +447,48 @@ class LauncherActivity : Activity() {
                 params.topMargin = t.cell.row * stride
                 face.setOnClickListener { val current = tiles.firstOrNull { it.id == t.id } ?: return@setOnClickListener
                     if (editing) {
-                        selectedTile = current.id
-                        editPresentation?.invoke()
+                        if (selectedTile == null) {
+                            selectedTile = current.id
+                            editPresentation?.invoke()
+                        } else if (selectedTile != current.id) goBack()
                     } else activate(current)
                 }
                 var anchorX = .5f
                 var anchorY = .5f
+                var downX = 0f
+                var downY = 0f
+                var moving = false
                 face.setOnTouchListener { view, event ->
-                    if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-                        anchorX = (event.x / view.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                        anchorY = (event.y / view.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    when (event.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> {
+                            anchorX = (event.x / view.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            anchorY = (event.y / view.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            downX = event.rawX
+                            downY = event.rawY
+                            moving = false
+                            if (editing && selectedTile == t.id) view.parent.requestDisallowInterceptTouchEvent(true)
+                        }
+                        MotionEvent.ACTION_MOVE -> {
+                            val slop = android.view.ViewConfiguration.get(this).scaledTouchSlop
+                            if (editing && selectedTile == t.id && !moving &&
+                                kotlin.math.hypot(event.rawX - downX, event.rawY - downY) > slop) {
+                                view.cancelLongPress()
+                                moving = face.startDragAndDrop(ClipData.newPlainText("tile", t.id),
+                                    TileDragShadow(face, anchorX, anchorY), TileDrag(t.id, anchorX, anchorY), 0)
+                                if (moving) view.isPressed = false
+                            }
+                        }
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                            view.parent.requestDisallowInterceptTouchEvent(false)
                     }
-                    false
+                    moving
                 }
                 face.setOnLongClickListener {
                     editing = true
                     selectedTile = t.id
+                    face.parent.requestDisallowInterceptTouchEvent(true)
                     editPresentation?.invoke()
                     coordinator.redraw()
-                    face.startDragAndDrop(ClipData.newPlainText("tile", t.id),
-                        TileDragShadow(face, anchorX, anchorY), TileDrag(t.id, anchorX, anchorY), 0)
                     true
                 }
                 container.addView(face, params)
@@ -523,23 +545,30 @@ class LauncherActivity : Activity() {
                 })
             }
             scroll.setOnScrollChangeListener { _, _, y, _, _ -> homeScroll = y; visible() }
-            val controls = LinearLayout(this).apply {
-                background = android.graphics.drawable.ColorDrawable(0xff202831.toInt())
-            }
+            val controls = FrameLayout(this)
             val unpin = button("−") {
                 selectedTile?.let { id -> update(tiles.filterNot { it.id == id }) }
             }.apply { contentDescription = "Desafixar bloco" }
-            val details = button("⋯") {
-                tiles.firstOrNull { it.id == selectedTile }?.let(::editTile)
-            }.apply { contentDescription = "Opções do bloco" }
+            val color = button("◈") {
+                tiles.firstOrNull { it.id == selectedTile }?.let(::chooseIndividualColor)
+            }.apply { contentDescription = "Alterar cor individual" }
             val resize = button("↘") {
                 tiles.firstOrNull { it.id == selectedTile }?.let(::chooseTileSize)
             }.apply { contentDescription = "Redimensionar bloco. Pressione e arraste para ajustar." }
-            for (control in listOf(unpin, details, resize)) {
+            val corners = listOf(
+                unpin to (Gravity.TOP or Gravity.LEFT),
+                color to (Gravity.TOP or Gravity.RIGHT),
+                resize to (Gravity.BOTTOM or Gravity.RIGHT)
+            )
+            for ((control, gravity) in corners) {
                 control.minWidth = 0
                 control.minimumWidth = 0
+                control.minHeight = 0
+                control.minimumHeight = 0
                 control.setPadding(0, 0, 0, 0)
-                controls.addView(control, LinearLayout.LayoutParams(dp(48), dp(48)))
+                control.setTextColor(Color.WHITE)
+                control.setBackgroundColor(0xee202831.toInt())
+                controls.addView(control, FrameLayout.LayoutParams(dp(48), dp(48), gravity))
             }
             val hint = View(this).apply {
                 visibility = View.GONE
@@ -550,16 +579,20 @@ class LauncherActivity : Activity() {
             container.addView(controls)
             fun positionControls() {
                 val selected = faces.firstOrNull { it.tile.id == selectedTile } ?: return
-                val row = selected.tile.cell.row * stride
-                val height = selected.tile.size.height * stride - gap
-                val controlHeight = dp(48)
-                val relative = floatingControlsTop(row - scroll.scrollY, height, scroll.height, controlHeight)
-                val x = inset + selected.tile.cell.column * stride
-                val left = x.coerceIn(0, (container.width - dp(144)).coerceAtLeast(0))
-                val top = scroll.scrollY + relative
+                val tile = selected.tile
+                val width = tile.size.width * stride - gap
+                val height = tile.size.height * stride - gap
+                val left = inset + tile.cell.column * stride
+                val top = tile.cell.row * stride
                 val previous = controls.layoutParams as? FrameLayout.LayoutParams
-                if (previous?.leftMargin == left && previous.topMargin == top && previous.width == dp(144)) return
-                controls.layoutParams = FrameLayout.LayoutParams(dp(144), controlHeight).apply {
+                if (previous?.leftMargin == left && previous.topMargin == top &&
+                    previous.width == width && previous.height == height) return
+                val size = minOf(dp(48), width / 3, height / 3).coerceAtLeast(1)
+                for ((control, gravity) in corners) {
+                    control.layoutParams = FrameLayout.LayoutParams(size, size, gravity)
+                    control.textSize = if (size < dp(32)) 13f else 18f
+                }
+                controls.layoutParams = FrameLayout.LayoutParams(width, height).apply {
                     leftMargin = left
                     topMargin = top
                 }
@@ -933,12 +966,15 @@ class LauncherActivity : Activity() {
         dialog.window?.setLayout((root.width - dp(48)).coerceAtLeast(dp(220)), -2)
     }
 
-    private fun showHomeEditMenu() = metroMenu("Editar Início", listOf(
-        "Papel de parede e blocos" to { showBackdropOptions(null) },
-        "Adicionar widget" to ::chooseWidget,
-        "Preferências do Limiar" to ::options,
-        "Concluir edição" to ::goBack
-    ))
+    private fun showHomeEditMenu() = metroMenu("Editar Início", buildList {
+        tiles.firstOrNull { it.id == selectedTile }?.let { selected ->
+            add("Opções avançadas do bloco" to { editTile(selected) })
+        }
+        add("Papel de parede e blocos" to { showBackdropOptions(null) })
+        add("Adicionar widget" to ::chooseWidget)
+        add("Preferências do Limiar" to ::options)
+        add("Concluir edição" to ::goBack)
+    })
 
     private fun refreshWindowWallpaper() {
         val transparent = appearance.homeBackdrop == BackdropMode.TRANSPARENT ||
