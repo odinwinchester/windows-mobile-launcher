@@ -97,8 +97,8 @@ jobs:
           sha=$(jq -r .sha256 update.json)
           size=$(jq -r .size update.json)
           manifest_sha=$(sha256sum update.json | cut -d' ' -f1)
-          gh api "repos/$repo/releases?per_page=100" | jq -e --argjson code "$code" '
-            all(.[] | select(.draft == false and .prerelease == false);
+          gh api --paginate "repos/$repo/releases?per_page=100" | jq -se --argjson code "$code" '
+            all(.[][] | select(.draft == false and .prerelease == false);
                 (.tag_name | test("^v[1-9][0-9]{0,9}$")) and (.tag_name[1:] | tonumber) < $code)
           ' >/dev/null
           if ! gh api "repos/$repo/contents/RELEASE_NOTES.md" --silent; then
@@ -112,7 +112,8 @@ jobs:
             gh release create "$tag" -R "$repo" --draft --title "Limiar $name" --notes-file notes.md
           fi
           gh release upload "$tag" Limiar.apk update.json -R "$repo" --clobber
-          gh release view "$tag" -R "$repo" --json assets | jq -e --argjson size "$size" --arg hash "sha256:$sha" --arg manifest "sha256:$manifest_sha" '
+          release_api=$(gh release view "$tag" -R "$repo" --json apiUrl --jq .apiUrl)
+          gh api "$release_api" | jq -e --argjson size "$size" --arg hash "sha256:$sha" --arg manifest "sha256:$manifest_sha" '
             .assets | length == 2 and any(.[]; .name == "Limiar.apk" and .size == $size and .digest == $hash)
                 and any(.[]; .name == "update.json" and .digest == $manifest)
           ' >/dev/null
