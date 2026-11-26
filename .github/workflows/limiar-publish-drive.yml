@@ -4,18 +4,18 @@ on:
     inputs:
       build_run_id:
         description: ID da execução Release privada aprovada no POCO
-        required: true
+        required: false
         type: string
       approved_apk_sha256:
         description: SHA-256 do APK aprovado
-        required: true
+        required: false
         type: string
       notes:
         description: Novidades públicas
         required: false
         type: string
       confirm:
-        description: Digite PUBLICAR_LIMIAR_NO_DRIVE após autorização do proprietário
+        description: VERIFICAR_LIMIAR_DRIVE para diagnóstico ou PUBLICAR_LIMIAR_NO_DRIVE para publicar
         required: true
         type: string
 permissions:
@@ -26,7 +26,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: ${{ github.ref == 'refs/heads/development/limiar-reconstrucao-metro' && inputs.confirm == 'PUBLICAR_LIMIAR_NO_DRIVE' && github.event.repository.private }}
+    if: ${{ github.ref == 'refs/heads/development/limiar-reconstrucao-metro' && (inputs.confirm == 'PUBLICAR_LIMIAR_NO_DRIVE' || inputs.confirm == 'VERIFICAR_LIMIAR_DRIVE') && github.event.repository.private }}
     environment: drive-publishing
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -35,6 +35,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Obter e verificar o APK aprovado
+        if: ${{ inputs.confirm == 'PUBLICAR_LIMIAR_NO_DRIVE' }}
         env:
           GH_TOKEN: ${{ github.token }}
           BUILD_RUN: ${{ inputs.build_run_id }}
@@ -77,7 +78,7 @@ jobs:
               or evidence["sha256"] != os.environ["APPROVED_SHA"] or evidence["commit"] != run["head_sha"]):
               raise SystemExit("Assinatura, versão ou origem do APK divergente")
           PY
-      - name: Enviar APK, verificar e atualizar os metadados
+      - name: Verificar acesso ao Drive ou publicar arquivos
         env:
           LIMIAR_DRIVE_CLIENT_ID: ${{ secrets.LIMIAR_DRIVE_CLIENT_ID }}
           LIMIAR_DRIVE_CLIENT_SECRET: ${{ secrets.LIMIAR_DRIVE_CLIENT_SECRET }}
@@ -85,5 +86,12 @@ jobs:
           LIMIAR_DRIVE_FOLDER_ID: 1Sx7-AKqgmN9C9CKFf2Mmy1eVULr-U8en
           LIMIAR_UPDATE_APK_ID: 1NevJRETEfQbQ0aHECyu449dVAbwmM91h
           LIMIAR_UPDATE_METADATA_ID: 1_QydwdLk14G35PkA1TI_2C5Y0D5tYpON
+          DRIVE_OPERATION: ${{ inputs.confirm }}
           RELEASE_NOTES: ${{ inputs.notes }}
-        run: python3 scripts/limiar_publish_drive.py "$RUNNER_TEMP/limiar-approved"
+        run: |
+          set -euo pipefail
+          if [[ "$DRIVE_OPERATION" == VERIFICAR_LIMIAR_DRIVE ]]; then
+            python3 scripts/limiar_publish_drive.py --preflight
+          else
+            python3 scripts/limiar_publish_drive.py "$RUNNER_TEMP/limiar-approved"
+          fi

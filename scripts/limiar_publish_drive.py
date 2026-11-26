@@ -115,25 +115,10 @@ def public_read(token, file_id, expected):
             raise ValueError("O download anônimo não devolveu os bytes esperados")
 
 
-def publish(directory):
-    evidence = json.loads((directory / "verification.json").read_text())
-    with (directory / "Limiar.apk").open("rb") as stream:
-        apk = stream.read(32 * 1024 * 1024 + 1)
-    if (
-        not 0 < len(apk) <= 32 * 1024 * 1024 or len(apk) != evidence["size"]
-        or hashlib.sha256(apk).hexdigest() != evidence["sha256"]
-        or evidence["applicationId"] != PACKAGE
-        or type(evidence["versionCode"]) is not int
-        or not 2 <= evidence["versionCode"] <= 2_100_000_000
-        or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,63}", evidence["versionName"])
-    ):
-        raise ValueError("APK divergente da evidência de compilação")
-    notes = os.environ["RELEASE_NOTES"]
-    if len(notes) > 2000:
-        raise ValueError("Novidades excedem 2.000 caracteres")
-    manifest = {k: evidence[k] for k in ("applicationId", "versionCode", "versionName", "size", "sha256")}
-    manifest["notes"] = notes
-    metadata = (json.dumps(manifest, ensure_ascii=False) + "\n").encode()
+def inspect_channel():
+    for secret in ("LIMIAR_DRIVE_CLIENT_ID", "LIMIAR_DRIVE_CLIENT_SECRET", "LIMIAR_DRIVE_REFRESH_TOKEN"):
+        if not os.environ.get(secret):
+            raise ValueError(f"Secret ausente no ambiente drive-publishing: {secret}")
     parent, apk_id, metadata_id = (
         os.environ[key] for key in ("LIMIAR_DRIVE_FOLDER_ID", "LIMIAR_UPDATE_APK_ID", "LIMIAR_UPDATE_METADATA_ID")
     )
@@ -156,6 +141,36 @@ def publish(directory):
     apk_mime = "application/vnd.android.package-archive"
     apk_exists = inspect(token, apk_id, "Limiar.apk", apk_mime, parent)
     metadata_exists = inspect(token, metadata_id, "update.json", "application/json", parent)
+    return token, parent, apk_id, metadata_id, apk_exists, metadata_exists
+
+
+def preflight():
+    _, _, _, _, apk, metadata = inspect_channel()
+    print("OAuth válido, pasta privada e acesso de escrita confirmado.")
+    print(f"Limiar.apk visível ao OAuth: {apk is not None}. update.json visível: {metadata is not None}.")
+
+
+def publish(directory):
+    evidence = json.loads((directory / "verification.json").read_text())
+    with (directory / "Limiar.apk").open("rb") as stream:
+        apk = stream.read(32 * 1024 * 1024 + 1)
+    if (
+        not 0 < len(apk) <= 32 * 1024 * 1024 or len(apk) != evidence["size"]
+        or hashlib.sha256(apk).hexdigest() != evidence["sha256"]
+        or evidence["applicationId"] != PACKAGE
+        or type(evidence["versionCode"]) is not int
+        or not 2 <= evidence["versionCode"] <= 2_100_000_000
+        or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,63}", evidence["versionName"])
+    ):
+        raise ValueError("APK divergente da evidência de compilação")
+    notes = os.environ["RELEASE_NOTES"]
+    if len(notes) > 2000:
+        raise ValueError("Novidades excedem 2.000 caracteres")
+    manifest = {k: evidence[k] for k in ("applicationId", "versionCode", "versionName", "size", "sha256")}
+    manifest["notes"] = notes
+    metadata = (json.dumps(manifest, ensure_ascii=False) + "\n").encode()
+    token, parent, apk_id, metadata_id, apk_exists, metadata_exists = inspect_channel()
+    apk_mime = "application/vnd.android.package-archive"
     if metadata_exists:
         previous = json.loads(request(f"{API}/files/{metadata_id}?alt=media", token=token))
         if previous.get("applicationId") != PACKAGE or type(previous.get("versionCode")) is not int:
@@ -173,7 +188,10 @@ def publish(directory):
 
 if __name__ == "__main__":
     try:
-        publish(Path(sys.argv[1]))
+        if sys.argv[1] == "--preflight":
+            preflight()
+        else:
+            publish(Path(sys.argv[1]))
     except (ValueError, RuntimeError, KeyError, OSError) as error:
-        sys.exit(f"Publicação interrompida ({type(error).__name__}). " +
+        sys.exit(f"Operação interrompida ({type(error).__name__}). " +
                  (str(error) if type(error) in (ValueError, RuntimeError) else "Revise a configuração."))
