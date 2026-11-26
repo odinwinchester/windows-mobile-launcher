@@ -6,7 +6,6 @@ import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.core.graphics.ColorUtils
 import kotlin.math.roundToInt
 
 internal class MetroColorGrid(
@@ -69,7 +68,7 @@ internal class MetroColorGrid(
 
     private fun showSelection(button: TextView, color: Int?) {
         val fill = color ?: 0xff222222.toInt()
-        val foreground = if (ColorUtils.calculateLuminance(fill or Color.BLACK) > .179) Color.BLACK else Color.WHITE
+        val foreground = if (Color.luminance(fill or Color.BLACK) > .179f) Color.BLACK else Color.WHITE
         button.isSelected = color == selected
         button.text = if (button.isSelected) "✓" else if (color == null) "↺" else ""
         button.setTextColor(foreground)
