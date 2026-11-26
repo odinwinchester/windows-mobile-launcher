@@ -944,12 +944,12 @@ class LauncherActivity : Activity() {
         val transparent = appearance.homeBackdrop == BackdropMode.TRANSPARENT ||
             tiles.any { appearance.mode(it.id) == BackdropMode.TRANSPARENT }
         val flag = android.view.WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER
-        if (transparent) {
+        if (transparent && appearance.showSystemWallpaper) {
             window.addFlags(flag)
             root.background = wallpaperContrast
         } else {
             window.clearFlags(flag)
-            root.setBackgroundColor(Color.BLACK)
+            root.setBackgroundColor(appearance.backgroundColor)
         }
     }
 
@@ -978,9 +978,31 @@ class LauncherActivity : Activity() {
             appearance.boardPhoto = null
             refreshBackdrops()
         }
-        if (tileId == null) actions += "Alterar papel de parede do Android" to {
-            runCatching { startActivity(Intent(Intent.ACTION_SET_WALLPAPER)) }
-                .onFailure { toast("Seletor de papel de parede indisponível") }
+        if (tileId == null) {
+            actions += "Cor do fundo" to {
+                showColorGrid("Cor do fundo", solidTileColors.map { it.name to it.argb },
+                    appearance.backgroundColor) { color ->
+                    appearance.backgroundColor = color ?: Color.BLACK
+                    appearance.showSystemWallpaper = false
+                    refreshWindowWallpaper()
+                }
+            }
+            actions += "Remover papel de parede" to {
+                appearance.boardPhoto = null
+                appearance.showSystemWallpaper = false
+                refreshBackdrops()
+            }
+            actions += "Restaurar fundo preto" to {
+                appearance.backgroundColor = Color.BLACK
+                appearance.showSystemWallpaper = false
+                refreshWindowWallpaper()
+            }
+            actions += "Usar papel de parede do Android" to {
+                appearance.showSystemWallpaper = true
+                refreshWindowWallpaper()
+                runCatching { startActivity(Intent(Intent.ACTION_SET_WALLPAPER)) }
+                    .onFailure { toast("Seletor de papel de parede indisponível") }
+            }
         }
         metroMenu(if (tileId == null) "Papel de parede e blocos" else "Aparência do bloco", actions)
     }
@@ -1141,7 +1163,8 @@ class LauncherActivity : Activity() {
     private fun options() {
         AppearanceSettings(this, appearance, ::selectAppearanceColor, ::startEditing,
             ::addOptions, ::pinSettings, ::requestHomeRole, ::aboutLauncher, ::chooseLiveTile, ::refreshIcons,
-            { showBackdropOptions(null) }, { updates.show() }, ::showBackupOptions).show()
+            { showBackdropOptions(null) }, { updates.show() }, ::showBackupOptions, ::showThemePresets,
+            { activate(Tile(kind = Kind.NOTIFICATIONS)) }).show()
     }
 
     private fun startEditing() {
@@ -1247,11 +1270,51 @@ class LauncherActivity : Activity() {
         update(TileGrid.place(tiles, tile.copy(size = Size.entries[it]), tile.cell))
     }
 
+    private fun showColorGrid(title: String, choices: List<Pair<String, Int?>>, selected: Int?, pick: (Int?) -> Unit) {
+        val dialog = android.app.Dialog(this)
+        val scroll = ScrollView(this).apply { setBackgroundColor(Color.BLACK) }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+        }
+        panel.addView(label(title, 24f).apply { setAccessibilityHeading(true); setPadding(0, 0, 0, dp(12)) })
+        panel.addView(MetroColorGrid(this, choices, selected) { color -> pick(color); dialog.dismiss() })
+        scroll.addView(panel)
+        dialog.setContentView(scroll)
+        dialog.show()
+        dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.BLACK))
+        dialog.window?.setLayout((root.width - dp(32)).coerceAtLeast(dp(220)), -2)
+    }
+
     private fun chooseIndividualColor(tile: Tile) {
-        val options = individualTileColors(tile.color)
-        metroMenu("Cor do bloco", options.map { (name, color) ->
-            (if (tile.color == color) "✓  $name" else name) to { replace(tile.copy(color = color)) }
-        }, options.map { (_, color) -> color ?: appearance.tileColor })
+        showColorGrid("Cor do bloco · ↺ herda a cor global", individualTileColors(tile.color), tile.color) { color ->
+            val next = tiles.map { if (it.id == tile.id) it.copy(color = color) else it }
+            if (next != tiles && prefs.edit().putString("tiles_previous", TileCodec.encode(tiles))
+                    .putString("tiles", TileCodec.encode(next)).commit()) {
+                tiles = next
+                tileFaces.firstOrNull { it.tile.id == tile.id }?.updateGlobalColor(appearance.tileColor, color)
+            } else if (next != tiles) toast("Falha ao salvar a cor do bloco")
+        }
+    }
+
+    private fun showThemePresets() = metroMenu("Temas predefinidos", listOf(
+        "Padrão do Limiar" to { applyThemePreset(null, Color.BLACK, BackdropMode.SOLID, 55, true) },
+        "Lumia cobalto" to { applyThemePreset(0xff0050ef.toInt(), Color.BLACK, BackdropMode.SOLID, 55, false) },
+        "Violeta translúcido" to { applyThemePreset(0xffaa00ff.toInt(), 0xff211631.toInt(), BackdropMode.TRANSPARENT, 55, false) },
+        "Fotografia compartilhada" to {
+            if (boardPhotoUri == null) pickBoardPhoto(null, true)
+            else applyThemePreset(appearance.tileColor, Color.BLACK, BackdropMode.PARTITIONED, 55, false)
+        }
+    ))
+
+    private fun applyThemePreset(color: Int?, background: Int, mode: BackdropMode, opacity: Int, systemWallpaper: Boolean) {
+        appearance.tileColor = color
+        appearance.backgroundColor = background
+        appearance.homeBackdrop = mode
+        appearance.setOpacity(null, opacity)
+        appearance.showSystemWallpaper = systemWallpaper
+        applyAppearance(color)
+        refreshBackdrops()
     }
 
     private fun editTile(tile: Tile) {

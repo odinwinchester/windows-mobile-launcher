@@ -56,7 +56,8 @@ internal val solidTileColors = listOf(
     SolidTileColor("Rosa (Limiar)", 0xffe3008c.toInt()),
     SolidTileColor("Violeta (Limiar)", 0xff744da9.toInt()),
     SolidTileColor("Magenta (Limiar)", 0xffa80072.toInt()),
-    SolidTileColor("Cinza (Limiar)", 0xff767676.toInt())
+    SolidTileColor("Cinza (Limiar)", 0xff767676.toInt()),
+    SolidTileColor("Preto absoluto", Color.BLACK)
 )
 
 internal fun individualTileColors(current: Int?): List<Pair<String, Int?>> =
@@ -97,6 +98,14 @@ internal class AppearancePreferences(private val store: SharedPreferences) {
     var homeBackdrop: BackdropMode
         get() = backdropMode(BackdropMode.SOLID, store.getString("home_backdrop", null))
         set(value) { store.edit().putString("home_backdrop", value.name).apply() }
+
+    var backgroundColor: Int
+        get() = store.getInt("home_background_color", Color.BLACK)
+        set(value) { store.edit().putInt("home_background_color", value).apply() }
+
+    var showSystemWallpaper: Boolean
+        get() = store.getBoolean("show_system_wallpaper", true)
+        set(value) { store.edit().putBoolean("show_system_wallpaper", value).apply() }
 
     var boardPhoto: String?
         get() = store.getString("board_photo", null)
@@ -174,11 +183,13 @@ internal class AppearanceSettings(
     private val onIconsChanged: () -> Unit,
     private val onWallpaper: () -> Unit,
     private val checkUpdates: () -> Unit,
-    private val backup: () -> Unit
+    private val backup: () -> Unit,
+    private val presets: () -> Unit,
+    private val notifications: () -> Unit
 ) : Dialog(activity, android.R.style.Theme_Material_NoActionBar) {
     private enum class Section(val title: String) {
         SETTINGS("configurações"), PERSONALIZATION("personalização"), START("início"),
-        COLORS("cores"), ICONS("ícones"), LIVE_TILES("live tiles")
+        COLORS("cores"), ICONS("ícones"), LIVE_TILES("live tiles"), SYSTEM("sistema")
     }
 
     private val screenColor = Color.BLACK
@@ -253,11 +264,28 @@ internal class AppearanceSettings(
 
         when (section) {
             Section.SETTINGS -> {
-                action("Personalização") { open(Section.PERSONALIZATION) }
+                category("◈", "Personalização", "Cores, ícones e temas") { open(Section.PERSONALIZATION) }
+                category("▦", "Tela inicial", "Fundo, blocos e widgets") { open(Section.START) }
+                category("▣", "Live Tiles", "Configurar conteúdo dos blocos") { open(Section.LIVE_TILES) }
+                category("▤", "Notificações", "Configurar o acesso às notificações") { dismiss(); notifications() }
+                category("⚙", "Sistema", "Tela inicial padrão e ajustes do Android") { open(Section.SYSTEM) }
+                category("↥", "Backup", "Exportar e importar preferências") { dismiss(); backup() }
+                category("↻", "Atualizações", "Verificar a versão do Limiar") { dismiss(); checkUpdates() }
+                category("ⓘ", "Sobre o Limiar", "Informações e créditos") { dismiss(); about() }
+            }
+            Section.PERSONALIZATION -> {
                 action("Cores") { open(Section.COLORS) }
                 action("Ícones") { open(Section.ICONS) }
-                action("Tela inicial") { open(Section.START) }
-                action("Live Tiles") { open(Section.LIVE_TILES) }
+                action("Temas predefinidos") { dismiss(); presets() }
+            }
+            Section.START -> {
+                action("Papel de parede e blocos") { dismiss(); onWallpaper() }
+                action("Editar blocos") { dismiss(); editHome() }
+                action("Adicionar blocos") { dismiss(); addTiles() }
+                action("Fixar Configurações do Limiar") { dismiss(); pinSettings() }
+            }
+            Section.SYSTEM -> {
+                action("Usar como tela inicial") { dismiss(); requestHome() }
                 action("Configurações do Android") {
                     try {
                         activity.startActivity(Intent(Settings.ACTION_SETTINGS))
@@ -265,20 +293,6 @@ internal class AppearanceSettings(
                         Toast.makeText(context, "Ajustes do Android indisponíveis.", Toast.LENGTH_SHORT).show()
                     }
                 }
-                action("Cópia das personalizações") { dismiss(); backup() }
-                action("Pesquisar atualizações") { dismiss(); checkUpdates() }
-                action("Sobre o Limiar") { dismiss(); about() }
-            }
-            Section.PERSONALIZATION -> {
-                action("Cores") { open(Section.COLORS) }
-                action("Ícones") { open(Section.ICONS) }
-            }
-            Section.START -> {
-                action("Papel de parede e blocos") { dismiss(); onWallpaper() }
-                action("Editar blocos") { dismiss(); editHome() }
-                action("Adicionar blocos") { dismiss(); addTiles() }
-                action("Fixar Configurações do Limiar") { dismiss(); pinSettings() }
-                action("Usar como tela inicial") { dismiss(); requestHome() }
             }
             Section.COLORS -> showColors()
             Section.ICONS -> {
@@ -298,34 +312,30 @@ internal class AppearanceSettings(
 
     private fun showColors() {
         description("Escolher uma cor redefine as cores individuais dos blocos temáticos. Você pode personalizá-los novamente depois.")
-        val options = globalTileColors(preferences.tileColor)
-        val rows = mutableListOf<Pair<Int?, TextView>>()
-        fun markSelection() {
-            val selected = preferences.tileColor
-            for ((color, label) in rows) {
-                val checked = color == selected
-                label.isSelected = checked
-                label.setTextColor(if (checked) accentForeground(selected, accent) else Color.WHITE)
-                val name = label.tag as String
-                label.text = if (checked) "✓  $name" else name
-            }
+        content.addView(MetroColorGrid(context, globalTileColors(preferences.tileColor), preferences.tileColor, onColorChanged))
+    }
+
+    private fun category(symbol: String, title: String, summary: String, click: () -> Unit) {
+        val row = LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(60)
+            isFocusable = true
+            val style = TypedValue()
+            context.theme.resolveAttribute(android.R.attr.selectableItemBackground, style, true)
+            setBackgroundResource(style.resourceId)
+            setOnClickListener { click() }
         }
-        for ((name, color) in options) {
-            val label = action(name) {
-                onColorChanged(color)
-                markSelection()
-            }
-            label.tag = name
-            if (color != null) {
-                val swatch = android.graphics.drawable.ColorDrawable(color).apply {
-                    setBounds(0, 0, dp(30), dp(30))
-                }
-                label.setCompoundDrawablesRelative(swatch, null, null, null)
-                label.compoundDrawablePadding = dp(16)
-            }
-            rows += color to label
-        }
-        markSelection()
+        row.addView(text(symbol, 24f).apply {
+            gravity = Gravity.CENTER
+            setTextColor(accentForeground(preferences.tileColor, accent))
+            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(dp(46), -1))
+        row.addView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(text(title, 20f))
+            addView(text(summary, 14f).apply { setTextColor(secondary) })
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        content.addView(row, LinearLayout.LayoutParams(-1, -2))
     }
 
     private fun description(message: String) {
