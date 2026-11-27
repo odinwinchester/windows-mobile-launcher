@@ -43,7 +43,7 @@ class MetroSymbolsTest {
             iconChoice(AppIconStyle.default, "CLOCK", MetroSymbol.MAIL))
         assertEquals(IconChoice(false, MetroSymbol.MAIL),
             iconChoice(AppIconStyle.MINIMAL, null, MetroSymbol.MAIL))
-        assertEquals(IconChoice(true, null),
+        assertEquals(IconChoice(false, null),
             iconChoice(AppIconStyle.MINIMAL, null, null))
     }
 
@@ -58,9 +58,10 @@ class MetroSymbolsTest {
             iconChoice(AppIconStyle.CUSTOM, "invalid", MetroSymbol.MAIL))
     }
 
-    @Test fun driveAndUnknownAppsUseTheOriginalWithoutGuessingACategory() {
-        val matched = MetroSymbols.symbolFor("com.google.android.apps.docs", AppIconStyle.METRO, true)
+    @Test fun unknownAppsDoNotRequestOriginalFallbackInMinimalStyle() {
+        val matched = MetroSymbols.symbolFor("com.google.android.apps.docs", AppIconStyle.MINIMAL, true)
         assertNull(matched)
+        assertEquals(IconChoice(false, null), iconChoice(AppIconStyle.MINIMAL, null, matched))
         assertEquals(IconChoice(true, null), iconChoice(AppIconStyle.METRO, null, matched))
         assertEquals(IconChoice(true, null), iconChoice(AppIconStyle.CUSTOM, "invalid", null))
     }
