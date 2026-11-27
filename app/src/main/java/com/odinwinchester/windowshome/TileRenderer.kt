@@ -644,7 +644,9 @@ class TileFace internal constructor(
         text(canvas, value, x, base, 12 * density)
 
     private fun text(canvas: Canvas, value: String, x: Float, base: Float, size: Float) {
-        ink.color = Color.WHITE
+        // Keep text readable on newly supported light solid colors such as white.
+        val lightSolidSurface = backdrop == null && tile.image == null && Color.luminance(faceColor) > .48f
+        ink.color = if (lightSolidSurface) Color.BLACK else Color.WHITE
         if (backdrop != null) ink.setShadowLayer(2f * density, 0f, density, Color.BLACK)
         ink.textSize = size
         ink.typeface = tileTypeface
