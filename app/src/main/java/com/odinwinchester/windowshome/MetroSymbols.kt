@@ -109,9 +109,8 @@ class AppIconDisplay(private val context: Context) {
         val adaptive = app.icon as? AdaptiveIconDrawable ?: return null
         val foreground = adaptive.foreground ?: return null
         return runCatching {
-            val copy = foreground.constantState?.newDrawable()?.mutate() ?: foreground.mutate()
-            copy.setTint(Color.WHITE)
-            copy
+            val state = foreground.constantState ?: return null
+            state.newDrawable().mutate().apply { setTint(Color.WHITE) }
         }.getOrNull()
     }
 
