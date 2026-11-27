@@ -50,7 +50,7 @@ internal val solidTileColors = listOf(
     SolidTileColor("Branco", Color.WHITE),
     SolidTileColor("Prata", 0xffe5e5e5.toInt()),
     SolidTileColor("Azul-céu", 0xff00a4ef.toInt()),
-    SolidTileColor("Azul-claro", 0xff7fba00.toInt()),
+    SolidTileColor("Azul-claro", 0xff00bcf2.toInt()),
     SolidTileColor("Azul-real", 0xff2d89ef.toInt()),
     SolidTileColor("Azul-marinho", 0xff2b5797.toInt()),
     SolidTileColor("Azul-profundo", 0xff00188f.toInt()),
