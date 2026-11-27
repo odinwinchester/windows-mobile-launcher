@@ -63,18 +63,6 @@ class CoreTest {
         assertEquals(TileFrame(1, 1f), TileMotion.frame(9000, 8000, 1000))
     }
 
-    @Test fun portraitMovementLeavesOtherRowsAndColumnsStable() {
-        val board = PortraitBoard(3, 3, 12)
-        val initial = board.slots(1f)
-        board.advance(1)
-        val middle = board.slots(.5f)
-        assertEquals(initial.filter { it.row != 0f }, middle.filter { it.row != 0f })
-        assertEquals(10, middle.size)
-        val complete = board.slots(1f)
-        board.advance(2)
-        assertEquals(complete.filter { it.column != 1f }, board.slots(.5f).filter { it.column != 1f })
-    }
-
     @Test fun accessibilityAndLifecycleSuppressAnimation() {
         assertFalse(RenderPolicy.shouldAnimate(false, false, true, true))
         assertFalse(RenderPolicy.shouldAnimate(true, true, true, true))

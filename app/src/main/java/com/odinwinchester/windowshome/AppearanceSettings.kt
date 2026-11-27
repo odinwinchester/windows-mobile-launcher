@@ -1,0 +1,388 @@
+package com.odinwinchester.windowshome
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.Dialog
+import android.content.Intent
+import android.content.SharedPreferences
+import android.graphics.Color
+import android.graphics.Typeface
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.WindowManager
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import kotlin.math.roundToInt
+
+internal data class SolidTileColor(val name: String, val argb: Int)
+
+// Microsoft Windows UX guide (2014), p. 150, Windows Phone 8 column.
+// https://download.microsoft.com/download/f/c/4/fc4b7011-14f1-4cc1-8959-3d838d7e6419/windows8_uxguide.pdf#page=150
+internal val solidTileColors = listOf(
+    SolidTileColor("Lima", 0xffa4c400.toInt()),
+    SolidTileColor("Verde", 0xff60a917.toInt()),
+    SolidTileColor("Esmeralda", 0xff008a00.toInt()),
+    SolidTileColor("Verde-azulado", 0xff00aba9.toInt()),
+    SolidTileColor("Ciano", 0xff1ba1e2.toInt()),
+    SolidTileColor("Cobalto", 0xff0050ef.toInt()),
+    SolidTileColor("Índigo", 0xff6a00ff.toInt()),
+    SolidTileColor("Violeta", 0xffaa00ff.toInt()),
+    SolidTileColor("Rosa", 0xfff472d0.toInt()),
+    SolidTileColor("Magenta", 0xffd80073.toInt()),
+    SolidTileColor("Carmesim", 0xffa20025.toInt()),
+    SolidTileColor("Vermelho", 0xffe51400.toInt()),
+    SolidTileColor("Laranja", 0xfffa6800.toInt()),
+    SolidTileColor("Âmbar", 0xfff0a30a.toInt()),
+    SolidTileColor("Amarelo", 0xffe3c800.toInt()),
+    SolidTileColor("Marrom", 0xff825a2c.toInt()),
+    SolidTileColor("Oliva", 0xff6d8764.toInt()),
+    SolidTileColor("Aço", 0xff647687.toInt()),
+    SolidTileColor("Malva", 0xff76608a.toInt()),
+    SolidTileColor("Siena", 0xffa0522d.toInt()),
+
+    // Tons claros e variações adicionais para a paleta Metro.
+    SolidTileColor("Branco", Color.WHITE),
+    SolidTileColor("Prata", 0xffe5e5e5.toInt()),
+    SolidTileColor("Azul-céu", 0xff00a4ef.toInt()),
+    SolidTileColor("Azul-claro", 0xff00bcf2.toInt()),
+    SolidTileColor("Azul-real", 0xff2d89ef.toInt()),
+    SolidTileColor("Azul-marinho", 0xff2b5797.toInt()),
+    SolidTileColor("Azul-profundo", 0xff00188f.toInt()),
+    SolidTileColor("Turquesa", 0xff00b7c3.toInt()),
+    SolidTileColor("Verde-menta", 0xff00cc6a.toInt()),
+    SolidTileColor("Verde-folha", 0xff00a300.toInt()),
+    SolidTileColor("Verde-floresta", 0xff008272.toInt()),
+    SolidTileColor("Verde-vivo", 0xff7fba00.toInt()),
+    SolidTileColor("Laranja-claro", 0xffff8c00.toInt()),
+    SolidTileColor("Tangerina", 0xfff7630c.toInt()),
+    SolidTileColor("Coral", 0xffff5722.toInt()),
+    SolidTileColor("Cobre", 0xffda3b01.toInt()),
+
+    SolidTileColor("Azul (Limiar)", 0xff0063b1.toInt()),
+    SolidTileColor("Ciano (Limiar)", 0xff007c91.toInt()),
+    SolidTileColor("Verde (Limiar)", 0xff107c10.toInt()),
+    SolidTileColor("Lima (Limiar)", 0xff537900.toInt()),
+    SolidTileColor("Vermelho (Limiar)", 0xffe81123.toInt()),
+    SolidTileColor("Laranja (Limiar)", 0xffc44e00.toInt()),
+    SolidTileColor("Amarelo (Limiar)", 0xff927200.toInt()),
+    SolidTileColor("Rosa (Limiar)", 0xffe3008c.toInt()),
+    SolidTileColor("Violeta (Limiar)", 0xff744da9.toInt()),
+    SolidTileColor("Magenta (Limiar)", 0xffa80072.toInt()),
+    SolidTileColor("Cinza (Limiar)", 0xff767676.toInt()),
+    SolidTileColor("Preto absoluto", Color.BLACK)
+)
+
+internal fun individualTileColors(current: Int?): List<Pair<String, Int?>> =
+    tileColorChoices(current, "Padrão", "Cor personalizada atual")
+
+internal fun globalTileColors(current: Int?): List<Pair<String, Int?>> =
+    tileColorChoices(current, "Padrão do Limiar", "Cor anterior")
+
+private fun tileColorChoices(current: Int?, defaultLabel: String, savedLabel: String): List<Pair<String, Int?>> =
+    listOf(defaultLabel to null) + solidTileColors.map { it.name to it.argb } +
+        listOfNotNull(current?.takeUnless { color -> solidTileColors.any { it.argb == color } }
+            ?.let { savedLabel to it })
+
+internal fun Kind.followsGlobalColor(): Boolean = when (this) {
+    Kind.PEOPLE, Kind.PHOTOS, Kind.WEATHER -> false
+    else -> true
+}
+
+internal fun resetThemedTileColors(tiles: List<Tile>): List<Tile> = tiles.map {
+    if (it.kind.followsGlobalColor() && it.color != null) it.copy(color = null) else it
+}
+
+internal fun resolveTileColor(individual: Int?, global: Int?, default: Int): Int =
+    individual ?: global ?: default
+
+// The accent's original RGB is used on tile surfaces. Lighten the foreground
+// variant for labels and controls on the launcher's dark backgrounds.
+internal fun accentForeground(selected: Int?, fallback: Int): Int {
+    if (selected == null || selected == Color.BLACK) return fallback
+    fun lighten(shift: Int): Int {
+        val channel = (selected ushr shift) and 255
+        return channel + (255 - channel) * 45 / 100
+    }
+    return (0xff shl 24) or (lighten(16) shl 16) or (lighten(8) shl 8) or lighten(0)
+}
+
+internal class AppearancePreferences(private val store: SharedPreferences) {
+    var homeBackdrop: BackdropMode
+        get() = backdropMode(BackdropMode.SOLID, store.getString("home_backdrop", null))
+        set(value) { store.edit().putString("home_backdrop", value.name).apply() }
+
+    var backgroundColor: Int
+        get() = store.getInt("home_background_color", Color.BLACK)
+        set(value) { store.edit().putInt("home_background_color", value).apply() }
+
+    var showSystemWallpaper: Boolean
+        get() = store.getBoolean("show_system_wallpaper", true)
+        set(value) { store.edit().putBoolean("show_system_wallpaper", value).apply() }
+
+    var boardPhoto: String?
+        get() = store.getString("board_photo", null)
+        set(value) { store.edit().putString("board_photo", value).apply() }
+
+    fun removeWallpaper() {
+        store.edit().remove("board_photo").putBoolean("show_system_wallpaper", false).apply()
+    }
+
+    fun mode(tileId: String): BackdropMode = backdropMode(homeBackdrop, store.getString("backdrop:$tileId", null))
+
+    fun setMode(tileId: String, mode: BackdropMode?) {
+        store.edit().putString("backdrop:$tileId", mode?.name).apply()
+    }
+
+    fun opacity(tileId: String? = null): Int {
+        val global = store.getInt("home_opacity", 55)
+        return if (tileId == null) global else store.getInt("opacity:$tileId", global)
+    }
+
+    fun setOpacity(tileId: String?, percentage: Int?) {
+        val key = if (tileId == null) "home_opacity" else "opacity:$tileId"
+        val edit = store.edit()
+        if (percentage == null) edit.remove(key) else edit.putInt(key, percentage.coerceIn(0, 100))
+        edit.apply()
+    }
+
+    var iconStyle: AppIconStyle
+        get() = AppIconStyle.entries.firstOrNull { it.name == store.getString("icon_style", null) }
+            ?: AppIconStyle.default
+        set(value) { store.edit().putString("icon_style", value.name).apply() }
+
+    fun customIcon(appKey: String): String? = store.getString("icon_for:$appKey", null)
+
+    fun setCustomIcon(appKey: String, value: String?) {
+        val edit = store.edit()
+        val key = "icon_for:$appKey"
+        if (value == null) edit.remove(key) else edit.putString(key, value)
+        edit.apply()
+    }
+
+    var tileColor: Int?
+        get() = if (store.contains("tile_color")) store.getInt("tile_color", 0) else null
+        set(value) {
+            val edit = store.edit()
+            if (value == null) edit.remove("tile_color") else edit.putInt("tile_color", value)
+            edit.apply()
+        }
+}
+
+internal const val LIMIAR_SETTINGS_KEY = "limiar:settings"
+internal const val LIMIAR_SETTINGS_TITLE = "Configurações do Limiar"
+
+internal fun installSettingsTile(tiles: List<Tile>, platformSettingsPackage: String?): List<Tile> {
+    if (tiles.any { it.app == LIMIAR_SETTINGS_KEY || it.children.any { member -> member.key == LIMIAR_SETTINGS_KEY } })
+        return tiles
+    val index = tiles.indexOfFirst {
+        val packageName = it.app?.substringAfter('|', "")?.substringBefore('/')
+        it.kind == Kind.APP && packageName != null &&
+            (packageName == "com.android.settings" || packageName == platformSettingsPackage)
+    }
+    if (index < 0) return TileGrid.place(tiles, Tile(kind = Kind.APP, app = LIMIAR_SETTINGS_KEY, title = LIMIAR_SETTINGS_TITLE))
+    return tiles.mapIndexed { i, tile ->
+        if (i == index) tile.copy(app = LIMIAR_SETTINGS_KEY, title = LIMIAR_SETTINGS_TITLE, image = null)
+        else tile
+    }
+}
+
+internal class AppearanceSettings(
+    private val activity: Activity,
+    private val preferences: AppearancePreferences,
+    private val onColorChanged: (Int?) -> Unit,
+    private val editHome: () -> Unit,
+    private val addTiles: () -> Unit,
+    private val pinSettings: () -> Unit,
+    private val requestHome: () -> Unit,
+    private val about: () -> Unit,
+    private val configureLiveTile: () -> Unit,
+    private val onIconsChanged: () -> Unit,
+    private val onWallpaper: () -> Unit,
+    private val checkUpdates: () -> Unit,
+    private val backup: () -> Unit,
+    private val presets: () -> Unit,
+    private val notifications: () -> Unit
+) : Dialog(activity, android.R.style.Theme_Material_NoActionBar) {
+    private enum class Section(val title: String) {
+        SETTINGS("configurações"), PERSONALIZATION("personalização"), START("início"),
+        COLORS("cores"), ICONS("ícones"), LIVE_TILES("live tiles"), SYSTEM("sistema")
+    }
+
+    private val screenColor = Color.BLACK
+    private val accent = 0xff60cdff.toInt()
+    private val secondary = 0xffbdbdbd.toInt()
+    private lateinit var content: LinearLayout
+    private val sections = ArrayDeque<Section>()
+
+    @Suppress("DEPRECATION")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window?.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
+        window?.let(::configureLauncherWindow)
+        open(Section.SETTINGS)
+        if (Build.VERSION.SDK_INT >= 33) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, ::goBack
+            )
+        } else {
+            installLegacyBackHandler()
+        }
+    }
+
+    // Android 12 and earlier do not provide OnBackInvokedDispatcher.
+    @SuppressLint("GestureBackNavigation")
+    private fun installLegacyBackHandler() {
+        setOnKeyListener { _, key, event ->
+            if (key != KeyEvent.KEYCODE_BACK) return@setOnKeyListener false
+            if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) goBack()
+            true
+        }
+    }
+
+    private fun open(section: Section) {
+        sections.addLast(section)
+        display(section)
+    }
+
+    private fun goBack() {
+        if (sections.size <= 1) {
+            dismiss()
+        } else {
+            sections.removeLast()
+            display(sections.last())
+        }
+    }
+
+    private fun display(section: Section) {
+        val scroll = ScrollView(context).apply {
+            setBackgroundColor(screenColor)
+            isFillViewport = true
+            setOnApplyWindowInsetsListener { view, insets ->
+                applyLightSystemIndicators(view)
+                val safe = launcherInsets(insets).safe
+                view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+                insets
+            }
+        }
+        content = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(24))
+        }
+        scroll.addView(content)
+        setContentView(scroll)
+        scroll.requestApplyInsets()
+        action(if (sections.size == 1) "‹  Fechar" else "‹  Voltar") { goBack() }
+        content.addView(text(section.title, 36f).apply {
+            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            setAccessibilityHeading(true)
+            setPadding(0, dp(8), 0, dp(24))
+        })
+
+        when (section) {
+            Section.SETTINGS -> {
+                category("◈", "Personalização", "Cores, ícones e temas") { open(Section.PERSONALIZATION) }
+                category("▦", "Tela inicial", "Fundo, blocos e widgets") { open(Section.START) }
+                category("▣", "Live Tiles", "Configurar conteúdo dos blocos") { open(Section.LIVE_TILES) }
+                category("▤", "Notificações", "Configurar o acesso às notificações") { dismiss(); notifications() }
+                category("⚙", "Sistema", "Tela inicial padrão e ajustes do Android") { open(Section.SYSTEM) }
+                category("↥", "Backup", "Exportar e importar preferências") { dismiss(); backup() }
+                category("↻", "Atualizações", "Verificar a versão do Limiar") { dismiss(); checkUpdates() }
+                category("ⓘ", "Sobre o Limiar", "Informações e créditos") { dismiss(); about() }
+            }
+            Section.PERSONALIZATION -> {
+                action("Cores") { open(Section.COLORS) }
+                action("Ícones") { open(Section.ICONS) }
+                action("Temas predefinidos") { dismiss(); presets() }
+            }
+            Section.START -> {
+                action("Papel de parede e blocos") { dismiss(); onWallpaper() }
+                action("Editar blocos") { dismiss(); editHome() }
+                action("Adicionar blocos") { dismiss(); addTiles() }
+                action("Fixar Configurações do Limiar") { dismiss(); pinSettings() }
+            }
+            Section.SYSTEM -> {
+                action("Usar como tela inicial") { dismiss(); requestHome() }
+                action("Configurações do Android") {
+                    try {
+                        activity.startActivity(Intent(Settings.ACTION_SETTINGS))
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        Toast.makeText(context, "Ajustes do Android indisponíveis.", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            Section.COLORS -> showColors()
+            Section.ICONS -> {
+                for (style in AppIconStyle.entries) {
+                    val checked = style == preferences.iconStyle
+                    action(if (checked) "✓  ${style.label}" else style.label) {
+                        preferences.iconStyle = style
+                        onIconsChanged()
+                        display(Section.ICONS)
+                    }.isSelected = checked
+                }
+                description("No modo Personalizado, escolha o ícone pelo menu individual do aplicativo.")
+            }
+            Section.LIVE_TILES -> action("Configurar conteúdo") { dismiss(); configureLiveTile() }
+        }
+    }
+
+    private fun showColors() {
+        description("Escolher uma cor redefine as cores individuais dos blocos temáticos. Você pode personalizá-los novamente depois.")
+        content.addView(MetroColorGrid(context, globalTileColors(preferences.tileColor), preferences.tileColor, onColorChanged))
+    }
+
+    private fun category(symbol: String, title: String, summary: String, click: () -> Unit) {
+        val row = LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(60)
+            isFocusable = true
+            val style = TypedValue()
+            context.theme.resolveAttribute(android.R.attr.selectableItemBackground, style, true)
+            setBackgroundResource(style.resourceId)
+            setOnClickListener { click() }
+        }
+        row.addView(text(symbol, 24f).apply {
+            gravity = Gravity.CENTER
+            setTextColor(accentForeground(preferences.tileColor, accent))
+            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(dp(46), -1))
+        row.addView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(text(title, 20f))
+            addView(text(summary, 14f).apply { setTextColor(secondary) })
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        content.addView(row, LinearLayout.LayoutParams(-1, -2))
+    }
+
+    private fun description(message: String) {
+        content.addView(text(message, 16f).apply {
+            setTextColor(secondary)
+            setPadding(0, 0, 0, dp(16))
+        })
+    }
+
+    private fun action(title: String, click: () -> Unit): TextView = text(title, 20f).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = dp(52)
+        val selectable = TypedValue()
+        context.theme.resolveAttribute(android.R.attr.selectableItemBackground, selectable, true)
+        setBackgroundResource(selectable.resourceId)
+        isFocusable = true
+        setOnClickListener { click() }
+        content.addView(this, LinearLayout.LayoutParams(-1, -2))
+    }
+
+    private fun text(value: String, size: Float) = TextView(context).apply {
+        text = value
+        textSize = size
+        setTextColor(Color.WHITE)
+    }
+
+    private fun dp(value: Int) = (value * context.resources.displayMetrics.density).roundToInt()
+}

@@ -1,0 +1,22 @@
+# Assinatura permanente pelo navegador do Android
+
+A referência do Purple Charm usa GitHub Actions, um environment de assinatura, geração manual, backup AES-256-GCM com scrypt e recuperação conferida por certificado. O Limiar usa seu próprio PKCS12, alias limiar-release, secrets LIMIAR e formato de backup independente. O plano de Terminal/Termux fica suspenso.
+
+## Antes de qualquer geração
+
+1. No Chrome do Android, abra o repositório privado do Limiar no GitHub. Se o menu estiver reduzido, selecione **Site para computador**.
+2. Revise **Actions**, **Releases**, **Settings → Secrets and variables → Actions** e **Settings → Environments**. Confira também seus backups privados e APKs Release anteriores. Se houver uma chave, backup ou certificado oficial do Limiar, pare a geração e recupere essa identidade. O certificado Debug do C2 é uma identidade distinta, para testes.
+3. Os workflows foram preparados na branch de desenvolvimento. O GitHub exige que o workflow manual esteja na branch padrão antes de expor **Run workflow**. Enquanto main for a branch padrão e não contiver o arquivo, o botão pode ficar indisponível. A ativação exige decisão separada do proprietário, como tornar a branch de desenvolvimento a padrão temporariamente, sem alterar o conteúdo de main. Isso muda a configuração do repositório.
+4. Em repositório privado, confirme que seu plano atual dá acesso a environments e secrets de environment. No GitHub Free, esse recurso é limitado a repositórios públicos. Revisores obrigatórios e temporizadores também podem estar indisponíveis em repositório privado. Não mude a visibilidade, nem use secrets de repositório como substituição automática. Se o recurso necessário estiver indisponível, interrompa o fluxo e mantenha o custo zero.
+
+## Configurar quando a ativação estiver autorizada
+
+1. Em **Settings → Environments → New environment**, crie **android-signing** no Limiar. Restrinja o deployment à branch **development/limiar-reconstrucao-metro**. Revise quem pode alterar os workflows dessa branch e habilite aprovação de revisores se o plano e a organização oferecerem essa proteção. Use somente colaboradores de confiança. Se a restrição de branch estiver indisponível, não adicione a senha.
+2. No ambiente, crie o secret **LIMIAR_STORE_PASSWORD** com senha aleatória, exclusiva e longa (mínimo 20 caracteres). Guarde-a em um gerenciador e separada da cópia cifrada. Crie a variável **LIMIAR_SIGNING_ENVIRONMENT_CONFIGURED** com valor **YES** somente após verificar as regras na interface. A variável registra a conferência, sem substituir as proteções do GitHub. Deixe **LIMIAR_SIGNING_CERT_SHA256** e **LIMIAR_KEYSTORE_CIPHERTEXT_B64** ausentes até obter o primeiro backup.
+3. Somente após confirmar que o Limiar nunca teve chave oficial, abra **Actions → Limiar — Gerar chave permanente → Run workflow**. Selecione a branch de desenvolvimento e confirme com **LIMIAR_SEM_CHAVE_OFICIAL**. O workflow bloqueia nova geração se detectar execução anterior, backup ou fingerprint. Se a primeira execução falhar, preserve o histórico e verifique o ocorrido antes de pedir qualquer nova tentativa.
+4. No resultado, baixe **Limiar-Encrypted-Signing-Backup**. Abra o ZIP com o gerenciador de arquivos do Android. Guarde `limiar-backup.enc` em armazenamento privado antes dos 30 dias de retenção. O ZIP inclui somente o backup cifrado, sua codificação Base64 e o SHA-256 público. Copie o conteúdo de `limiar-backup.base64.txt` diretamente para o secret de environment **LIMIAR_KEYSTORE_CIPHERTEXT_B64**. Copie `certificate.sha256` para a variável **LIMIAR_SIGNING_CERT_SHA256**. Não envie senha, backup ou Base64 no chat.
+5. Execute **Limiar — Verificar recuperação da chave**. O resultado deve autenticar o backup e reproduzir o mesmo SHA-256. Somente o fingerprint pode ser compartilhado. O runner exclui seus temporários ao terminar e a verificação não anexa a chave restaurada.
+
+A mesma senha protege o PKCS12 e o envelope scrypt/AES-256-GCM. Perder a senha ou todas as cópias bloqueia futuras atualizações com essa identidade. Mantenha o backup cifrado separado da senha. Esta preparação não configura o Drive, não empacota a beta e não autoriza publicação.
+
+[Workflows manuais e branch padrão](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow) · [Disponibilidade e regras dos environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)

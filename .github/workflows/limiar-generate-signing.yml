@@ -1,0 +1,75 @@
+name: Limiar — Gerar chave permanente
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Confirme a inexistência de chave oficial digitando LIMIAR_SEM_CHAVE_OFICIAL
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: limiar-signing-generation
+  cancel-in-progress: false
+jobs:
+  generate:
+    if: ${{ github.ref == 'refs/heads/development/limiar-reconstrucao-metro' && inputs.confirm == 'LIMIAR_SEM_CHAVE_OFICIAL' }}
+    runs-on: ubuntu-24.04
+    environment: android-signing
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Bloquear substituição de chave
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HAS_BACKUP: ${{ secrets.LIMIAR_KEYSTORE_CIPHERTEXT_B64 != '' }}
+          EXPECTED_CERT: ${{ vars.LIMIAR_SIGNING_CERT_SHA256 }}
+          CONFIGURED: ${{ vars.LIMIAR_SIGNING_ENVIRONMENT_CONFIGURED }}
+        run: |
+          set -euo pipefail
+          test "$CONFIGURED" = YES
+          test "$HAS_BACKUP" = false
+          test -z "$EXPECTED_CERT"
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          prior=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/limiar-generate-signing.yml/runs?per_page=100" --jq ".workflow_runs[] | select(.id != $GITHUB_RUN_ID) | .id")
+          test -z "$prior" || { echo "Execução anterior detectada; verifique o histórico de custódia."; exit 1; }
+          count=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=Limiar-Encrypted-Signing-Backup&per_page=100" --jq .total_count)
+          test "$count" = 0
+      - name: Preparar criptografia
+        run: python3 -m pip install --disable-pip-version-check cryptography==50.0.2
+      - name: Gerar e verificar o backup criptografado
+        env:
+          STORE_PASSWORD: ${{ secrets.LIMIAR_STORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test "${#STORE_PASSWORD}" -ge 20
+          umask 077
+          private=$(mktemp -d "$RUNNER_TEMP/limiar-signing.XXXXXX")
+          trap 'rm -rf -- "$private"' EXIT
+          output="$RUNNER_TEMP/limiar-signing-export"
+          mkdir "$output"
+          printf '%s' "$STORE_PASSWORD" > "$private/pass"
+          unset STORE_PASSWORD
+          keytool -genkeypair -noprompt -storetype PKCS12 -keystore "$private/release.p12" \
+            -alias limiar-release -dname 'CN=Limiar, OU=Android, O=Limiar' -keyalg RSA -keysize 3072 \
+            -validity 10000 -storepass:file "$private/pass"
+          keytool -exportcert -alias limiar-release -keystore "$private/release.p12" \
+            -storepass:file "$private/pass" -file "$private/cert.der"
+          sha256sum "$private/cert.der" | cut -d' ' -f1 > "$output/certificate.sha256"
+          python3 scripts/signing_backup.py seal "$private/release.p12" "$output/limiar-backup.enc" "$private/pass"
+          python3 scripts/signing_backup.py open "$output/limiar-backup.enc" "$private/check.p12" "$private/pass"
+          cmp "$private/release.p12" "$private/check.p12"
+          base64 -w0 "$output/limiar-backup.enc" > "$output/limiar-backup.base64.txt"
+          printf 'SHA-256 público do certificado: `%s`\n' "$(cat "$output/certificate.sha256")" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Limiar-Encrypted-Signing-Backup
+          path: |
+            ${{ runner.temp }}/limiar-signing-export/limiar-backup.enc
+            ${{ runner.temp }}/limiar-signing-export/limiar-backup.base64.txt
+            ${{ runner.temp }}/limiar-signing-export/certificate.sha256
+          if-no-files-found: error
+          retention-days: 30

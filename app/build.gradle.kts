@@ -2,16 +2,34 @@ plugins {
     id("com.android.application")
     kotlin("android")
 }
+fun releaseEnv(name: String) = providers.environmentVariable("LIMIAR_$name").orNull.orEmpty()
+val signingPath = releaseEnv("KEYSTORE_PATH")
+val storePasswordValue = releaseEnv("STORE_PASSWORD")
+val keyPasswordValue = releaseEnv("KEY_PASSWORD")
+val keyAliasValue = releaseEnv("KEY_ALIAS")
+
 android {
     namespace = "com.odinwinchester.windowshome"
     compileSdk = 36
     buildToolsVersion = "36.0.0"
+    buildFeatures { buildConfig = true }
     defaultConfig {
         applicationId = "com.odinwinchester.windowshome"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 5
+        versionName = "0.2.0-beta.4"
+        testInstrumentationRunner = "com.odinwinchester.windowshome.LauncherStartupTest"
+    }
+    if (listOf(signingPath, storePasswordValue, keyPasswordValue, keyAliasValue).all { it.isNotBlank() }) {
+        signingConfigs.create("official") {
+            storeFile = file(signingPath)
+            storeType = "PKCS12"
+            storePassword = storePasswordValue
+            keyPassword = keyPasswordValue
+            keyAlias = keyAliasValue
+        }
+        buildTypes.getByName("release").signingConfig = signingConfigs.getByName("official")
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -26,4 +44,15 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
 dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517")
+}
+
+val verifyOfficialRelease by tasks.registering {
+    doLast {
+        check(listOf(signingPath, storePasswordValue, keyPasswordValue, keyAliasValue).all { it.isNotBlank() }) {
+            "Configure a assinatura oficial LIMIAR antes de gerar a Release."
+        }
+    }
+}
+tasks.matching { it.name in setOf("packageRelease", "packageReleaseBundle") }.configureEach {
+    dependsOn(verifyOfficialRelease)
 }

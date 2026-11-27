@@ -3,7 +3,9 @@ package com.odinwinchester.windowshome
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Camera
 import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
@@ -30,6 +32,9 @@ object RenderPolicy {
 
 data class TileFrame(val index: Int, val progress: Float)
 
+private val StillFrame = TileFrame(0, 1f)
+private val historicalKinds = setOf(Kind.APP, Kind.NOTIFICATIONS, Kind.WEATHER, Kind.CALENDAR)
+
 object TileMotion {
     fun frame(elapsed: Long, period: Long, duration: Long): TileFrame {
         val time = elapsed.coerceAtLeast(0)
@@ -44,6 +49,11 @@ class TileCoordinator(private val update: () -> Unit) {
     private val handler = Handler(Looper.getMainLooper())
     private val visible = linkedSetOf<TileFace>()
     private var active = false
+    private var motionSuspended = false
+    private val animating = linkedSetOf<TileFace>()
+    private val nextAnimating = linkedSetOf<TileFace>()
+    private val waiting = linkedSetOf<TileFace>()
+    private val budget = TileAnimationBudget()
     private var previousMinute = -1L
     private val clock = object : Runnable {
         override fun run() {
@@ -55,7 +65,27 @@ class TileCoordinator(private val update: () -> Unit) {
             }
             var wait = TileTime.untilNextMinute(now)
             val uptime = SystemClock.uptimeMillis()
-            for (view in visible) wait = min(wait, view.tick(uptime))
+            budget.reset()
+            nextAnimating.clear()
+            fun advance(view: TileFace) {
+                var deferred = false
+                val delay = view.tick(uptime) {
+                    val admitted = budget.admit()
+                    if (admitted) nextAnimating.add(view) else deferred = true
+                    admitted
+                }
+                if (deferred) waiting.add(view) else waiting.remove(view)
+                wait = min(wait, delay)
+            }
+            if (!motionSuspended) {
+                for (view in animating) advance(view)
+                // Preserve FIFO for tiles already due before considering new requests.
+                val previouslyWaiting = waiting.toList()
+                for (view in previouslyWaiting) advance(view)
+                for (view in visible) if (view !in animating && view !in previouslyWaiting) advance(view)
+            }
+            animating.clear()
+            animating.addAll(nextAnimating)
             handler.removeCallbacks(this)
             handler.postDelayed(this, wait.coerceAtLeast(16))
         }
@@ -65,7 +95,7 @@ class TileCoordinator(private val update: () -> Unit) {
         if (value == active) return
         active = value
         previousMinute = -1
-        if (!active) visible.forEach { it.visibility(false) }
+        if (!active) pauseFaces()
         wake()
     }
 
@@ -74,12 +104,34 @@ class TileCoordinator(private val update: () -> Unit) {
         (visible - views).forEach { it.visibility(false) }
         visible.clear()
         visible.addAll(views)
+        animating.retainAll(views)
+        nextAnimating.retainAll(views)
+        waiting.retainAll(views)
         wake()
+    }
+
+    fun setMotionSuspended(value: Boolean) {
+        if (motionSuspended == value) return
+        motionSuspended = value
+        if (value) pauseFaces()
+        wake()
+    }
+
+    private fun pauseFaces() {
+        visible.forEach { it.visibility(false) }
+        animating.clear()
+        nextAnimating.clear()
+        waiting.clear()
     }
 
     fun redraw() {
         visible.forEach(View::invalidate)
         wake()
+    }
+
+    fun redrawUpdates(scheduleChanged: Boolean) {
+        for (face in visible) if (face.tile.app == LIMIAR_UPDATES_KEY) face.invalidate()
+        if (scheduleChanged) wake()
     }
 
     private fun wake() {
@@ -88,19 +140,36 @@ class TileCoordinator(private val update: () -> Unit) {
     }
 }
 
+/** Lives with a tile ID, independently of any one Home view. */
+class TileVisualState(tileId: String, elapsed: Long = 0L) {
+    val clock = VisibleTileClock(elapsed)
+    val periodOffset = Math.floorMod(tileId.hashCode(), 901).toLong()
+    val historical = HistoricalPlayback(Math.floorMod(tileId.hashCode(), 1_200).toLong(), periodOffset)
+    internal val decorative by lazy { AppDecorationPlayback(tileId) }
+    val peoplePeriod = PeopleMotion.period(periodOffset)
+    var peopleFrame = StillFrame
+    private val peopleSeed = tileId.hashCode()
+    private val peopleBoards = mutableMapOf<Int, PortraitBoard>()
+
+    internal fun peopleBoard(cells: Int) =
+        peopleBoards.getOrPut(cells) { PortraitBoard(cells, peopleSeed) }
+}
+
 // Tiles are constructed by the grid with their model and providers.
 @SuppressLint("ViewConstructor")
-class TileFace(
+class TileFace internal constructor(
     context: Context,
     val tile: Tile,
     private val data: TileData,
     private val weather: Weather,
     private val photos: () -> List<Uri>,
-    private val icon: Drawable?,
+    private var icon: Drawable?,
     private val appPackage: String?,
     private val appProfile: Long?,
     private val editing: Boolean,
-    initialElapsed: Long
+    private val visualState: TileVisualState,
+    private val updatesState: (() -> UpdateState)? = null,
+    private val editingNow: () -> Boolean
 ) : View(context) {
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val bounds = RectF()
@@ -109,58 +178,164 @@ class TileFace(
     private val portraitBounds = RectF()
     private val tileTypeface = Typeface.create("sans-serif", Typeface.NORMAL)
     private val keyguard = context.getSystemService(KeyguardManager::class.java)
+    private val canDecorate = updatesState == null && tile.kind == Kind.APP && appPackage != null && tile.title.isNotBlank()
+    private var presenting = false
     private var frame = TileFrame(0, 1f)
     private var timeText = ""
     private var timeMinute = Long.MIN_VALUE
     private var timeZone = ""
     private var timeStyle = false
-    private var elapsed = initialElapsed
-    private var since = -1L
-    private var board: PortraitBoard? = null
-    private var previousPortraits = emptyList<Uri>()
+    private val motionClock = visualState.clock
     private val density = resources.displayMetrics.density
+    private var historicalContent: Any? = null
+    private var historicalFrame = HistoricalFrame()
+    private val flipCamera by lazy { Camera() }
+    private val flipMatrix by lazy { Matrix() }
+    private var notices: List<Notice>? = null
+    private var cachedSummary: String? = null
+    private var cachedPeekSummary: String? = null
+    private var appointments: List<Appointment>? = null
+    private var cachedCycle = emptyList<Appointment>()
+
+    private fun visibleSummary(): String? {
+        if (!NoticeFeed.connected || tile.kind == Kind.APP && appPackage == null) return null
+        val current = NoticeFeed.items
+        if (current !== notices) {
+            notices = current
+            cachedSummary = publicTileSummary(current, appPackage, appProfile)
+            cachedPeekSummary = if (tile.kind == Kind.NOTIFICATIONS) {
+                publicTileSummary(current, appPackage, appProfile, excluding = cachedSummary)
+            } else cachedSummary
+        }
+        return cachedSummary
+    }
+
+    private fun peekSummary(): String? {
+        visibleSummary() ?: return null
+        return cachedPeekSummary
+    }
+
+    private fun appointmentCycle(): List<Appointment> {
+        val current = data.appointments
+        if (current !== appointments) {
+            appointments = current
+            cachedCycle = cycleAppointments(current, tile.size.width > 2)
+        }
+        return cachedCycle
+    }
 
     init {
         isFocusable = true
         contentDescription = tile.title
     }
 
-    fun motionTime(): Long = elapsed + if (since >= 0) SystemClock.uptimeMillis() - since else 0L
-
-    fun visibility(visible: Boolean) {
-        val now = SystemClock.uptimeMillis()
-        if (visible && since < 0) since = now
-        if (!visible && since >= 0) {
-            elapsed += now - since
-            since = -1
+    fun visibility(visible: Boolean, now: Long = SystemClock.uptimeMillis()) {
+        motionClock.setVisible(visible, now)
+        if (!visible) {
+            historicalContent = null
+            if (presenting) invalidate()
         }
+        presenting = visible
     }
 
-    fun tick(now: Long): Long {
-        val available = when (tile.kind) {
-            Kind.PEOPLE -> data.portraits.size > 1
-            Kind.PHOTOS -> photos().size > 1
-            else -> false
-        }
-        if (!RenderPolicy.shouldAnimate(true, editing, available, ValueAnimator.areAnimatorsEnabled())) {
-            visibility(false)
+    private fun motionAllowed() =
+        RenderPolicy.shouldAnimate(true, editingNow(), keyguard?.isDeviceLocked != true,
+            ValueAnimator.areAnimatorsEnabled())
+
+    fun tick(now: Long, admit: () -> Boolean): Long {
+        if (tile.kind == Kind.PEOPLE) return tickPeople(now, admit)
+        if (tile.kind != Kind.PHOTOS) return tickHistorical(now, admit)
+        val available = photos().size > 1
+        if (!motionAllowed() || !available) {
+            visibility(false, now)
             if (frame != TileFrame(0, 1f)) {
                 frame = TileFrame(0, 1f)
                 invalidate()
             }
             return 60_000
         }
-        visibility(true)
-        val period = if (tile.kind == Kind.PEOPLE) 8000L else 8500L
-        val duration = if (tile.kind == Kind.PEOPLE) 1000L else 2000L
-        val time = elapsed + now - since
+        visibility(true, now)
+        val period = 8500L + visualState.periodOffset
+        val duration = 2000L
+        val time = motionClock.elapsed(now)
         val next = TileMotion.frame(time, period, duration)
+        if (next.progress < 1f && !admit()) return deferTransition(now)
         if (next != frame) {
             frame = next
             if (next.progress < 1f) postInvalidateOnAnimation() else invalidate()
         }
         return if (next.progress < 1f) 16 else period - time % period
     }
+
+    private fun tickPeople(now: Long, admit: () -> Boolean): Long {
+        val active = motionAllowed() && width > 0 && height > 0 &&
+            (!hasReadyPortraits || !contactsAllowed() || peoplePortraits().size > 1)
+        visibility(active, now)
+        if (!active) return Long.MAX_VALUE
+        val elapsed = motionClock.elapsed(now)
+        val period = visualState.peoplePeriod
+        val next = TileMotion.frame(elapsed, period, PeopleMotion.duration)
+        if (next.progress < 1f && !admit()) return deferTransition(now)
+        if (next != visualState.peopleFrame) {
+            visualState.peopleFrame = next
+            if (next.progress < 1f) postInvalidateOnAnimation() else invalidate()
+        }
+        return if (next.progress < 1f) 16 else period - elapsed % period
+    }
+
+    private fun deferTransition(now: Long): Long {
+        // Hold the visual clock at the pending transition until a slot is free.
+        motionClock.setVisible(false, now)
+        return 80
+    }
+
+    private fun tickHistorical(now: Long, admit: () -> Boolean): Long {
+        if (tile.kind !in historicalKinds) return Long.MAX_VALUE
+        val canAnimate = height > 0 && motionAllowed()
+        val roomForData = height >= 56f * density
+        val realContent = if (!canAnimate) null else when (tile.kind) {
+            Kind.APP -> if (updatesState != null) updatesState.invoke().availableLabel()
+                else if (roomForData) peekSummary() else null
+            Kind.NOTIFICATIONS -> if (roomForData) peekSummary() else null
+            Kind.WEATHER -> if (roomForData) weather.value else null
+            Kind.CALENDAR -> if (roomForData && calendarVisible()) appointmentCycle() else null
+            else -> null
+        }
+        val decorate = canAnimate && canDecorate && realContent == null
+        if (decorate) visibility(true, now)
+        val decoration = if (canDecorate) visualState.decorative.sample(decorate, motionClock.elapsed(now)) else null
+        val content = realContent ?: decoration?.first
+        val effect = when (content) {
+            is List<*> -> HistoricalEffect.CYCLE
+            is String -> HistoricalEffect.PEEK
+            else -> HistoricalEffect.FLIP
+        }
+        val count = if (content is List<*>) content.size else if (content != null) 2 else 0
+        val eligible = count >= 2
+        visibility(eligible, now)
+        val next = decoration?.second ?: visualState.historical.sample(effect, count, motionClock.elapsed(now))
+        if (next.isTransitioning && !admit()) {
+            if (historicalContent != content || !historicalFrame.isTransitioning) {
+                historicalContent = content
+                historicalFrame = HistoricalFrame(next.previous, next.previous)
+                invalidate()
+            }
+            return deferTransition(now)
+        }
+        val contentChanged = historicalContent != content
+        historicalContent = content
+        if (contentChanged || next.previous != historicalFrame.previous || next.current != historicalFrame.current ||
+            next.progress != historicalFrame.progress) {
+            historicalFrame = next
+            if (next.isTransitioning) postInvalidateOnAnimation() else invalidate()
+        }
+        return next.wait
+    }
+
+    private fun contactsAllowed() = data.allowed(android.Manifest.permission.READ_CONTACTS)
+
+    private fun calendarVisible() = tile.size != Size.SMALL &&
+        data.allowed(android.Manifest.permission.READ_CALENDAR)
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
@@ -169,16 +344,33 @@ class TileFace(
         bounds.set(0f, 0f, w, h)
         canvas.save()
         canvas.clipRect(bounds)
-        ink.color = tile.color ?: when (tile.kind) {
-            Kind.PEOPLE -> 0xff205c57.toInt()
-            Kind.PHOTOS -> 0xff41496f.toInt()
-            Kind.WEATHER -> 0xff265272.toInt()
-            Kind.CLOCK -> 0xff48405e.toInt()
-            Kind.CALENDAR -> 0xff68424d.toInt()
-            else -> 0xff313c48.toInt()
-        }
-        canvas.drawRect(bounds, ink)
         val locked = keyguard?.isDeviceLocked == true
+        val appEffect = (historicalContent as? HistoricalEffect)?.takeIf {
+            presenting && !locked && motionAllowed() && (height < 56f * density || peekSummary() == null)
+        }
+        val flip = historicalFrame.takeIf {
+            tile.kind == Kind.WEATHER && !locked && motionAllowed() &&
+                historicalContent != null && historicalContent == weather.value
+        }
+        val turning = flip ?: historicalFrame.takeIf { appEffect == HistoricalEffect.FLIP }
+        val fixedBackdrop = appEffect == HistoricalEffect.FLIP && backdrop != null
+        if (fixedBackdrop) drawSurface(canvas, locked)
+        if (turning != null && turning.isTransitioning) {
+            val angle = turning.flipAngle
+            if (kotlin.math.abs(angle) >= 89.9f) {
+                canvas.restore()
+                return
+            }
+            flipCamera.save()
+            flipCamera.setLocation(0f, 0f, -max(8f, w / 36f))
+            flipCamera.rotateY(angle)
+            flipCamera.getMatrix(flipMatrix)
+            flipCamera.restore()
+            flipMatrix.preTranslate(-w / 2, -h / 2)
+            flipMatrix.postTranslate(w / 2, h / 2)
+            canvas.concat(flipMatrix)
+        }
+        if (!fixedBackdrop) drawSurface(canvas, locked)
         tile.image?.takeUnless { locked }?.let { data.image(Uri.parse(it), w.roundToInt()) }?.let {
             photo(canvas, it, bounds, 1f, 150)
         }
@@ -197,9 +389,11 @@ class TileFace(
                 if (tile.size != Size.SMALL) {
                     small(canvas, TileTime.date(now), padding, h * .56f)
                     val next = data.appointments.firstOrNull()
-                    if (!locked && next != null) {
-                        small(canvas, next.title, padding, h * .70f)
-                        if (tile.size.width > 2) small(canvas, next.timeLabel(), padding, h * .82f)
+                    if (!locked && calendarVisible() && next != null) {
+                        val cycle = appointmentCycle()
+                        if (motionAllowed() && historicalContent == cycle && cycle.size > 1) {
+                            drawAppointmentCycle(canvas, cycle, padding, h)
+                        } else drawAppointment(canvas, next, padding, h)
                     } else small(canvas, if (locked) "Agenda protegida" else TilePresentation.emptyMessage(
                         Kind.CALENDAR, data.allowed(android.Manifest.permission.READ_CALENDAR)), padding, h * .75f)
                 }
@@ -208,39 +402,21 @@ class TileFace(
                 val active = NoticeFeed.items
                 text(canvas, active.size.toString(), padding, h * .47f, min(w * .28f, 38f * density))
                 if (tile.size != Size.SMALL) small(canvas,
-                    if (!locked) active.firstNotNullOfOrNull(Notice::summary)
+                    if (!locked) visibleSummary()
                         ?: TilePresentation.emptyMessage(Kind.NOTIFICATIONS, NoticeFeed.connected).takeIf { active.isEmpty() }
                         ?: "Ativas"
                     else "Conteúdo protegido", padding, h * .70f)
+                if (!locked) drawNoticePeek(canvas, padding, w, h)
             }
-            Kind.WEATHER -> {
-                val state = weather.value
-                if (state == null) {
-                    small(canvas, when {
-                        weather.place == null -> "Definir localidade"
-                        weather.failed -> "Sem conexão"
-                        else -> "Consultando…"
-                    }, padding, h * .64f)
-                } else {
-                    text(canvas, "${state.temperature}°", padding, h * .44f, min(w * .27f, 34f * density))
-                    val stale = WeatherRules.isStale(state, System.currentTimeMillis()) || weather.failed
-                    if (tile.size != Size.SMALL) {
-                        weatherGlyph(canvas, state.code, w - padding * 2.5f, h * .34f, padding)
-                        small(canvas, WeatherRules.description(state.code), padding, h * .58f)
-                        small(canvas, "${state.low}° / ${state.high}°" + if (stale) " · em cache" else "", padding, h * .72f)
-                        weather.place?.label?.let { small(canvas, it, padding, h * .83f) }
-                    } else if (stale) small(canvas, "Em cache", padding, h * .66f)
-                }
-            }
+            Kind.WEATHER -> drawForecast(canvas, padding, w, h, flip?.flipFace == 1)
             Kind.APP -> {
-                val size = min(w, h).times(.37f).roundToInt()
-                icon?.apply {
-                    val left = (w - size).roundToInt() / 2
-                    val top = (h * .45f - size / 2).roundToInt()
-                    setBounds(left, top, left + size, top + size)
-                    draw(canvas)
-                } ?: text(canvas, tile.title.take(1), padding, h * .55f, 28f * density)
-                val count = NoticeFeed.items.count { it.packageName == appPackage && it.profile == appProfile }
+                if (updatesState != null) drawUpdateTile(canvas, updatesState.invoke(), padding, w, h)
+                else if (appEffect == null) {
+                    drawAppIdentity(canvas, 0, padding, w, h)
+                    if (!locked) drawNoticePeek(canvas, padding, w, h)
+                } else drawAppFaces(canvas, appEffect, padding, w, h)
+                val count = if (updatesState == null)
+                    NoticeFeed.items.count { it.packageName == appPackage && it.profile == appProfile } else 0
                 if (!locked && count > 0) {
                     val center = w - padding * 1.45f
                     ink.color = 0xffe1ad77.toInt()
@@ -268,7 +444,8 @@ class TileFace(
             ink.color = 0xb0161a20.toInt()
             canvas.drawRect(0f, h - 25f * density, w, h, ink)
         }
-        small(canvas, tile.title, padding, h - 8f * density)
+        if (appEffect == null || appEffect == HistoricalEffect.FLIP && historicalFrame.flipFace == 0)
+            small(canvas, tile.title, padding, h - 8f * density)
         if (editing) {
             ink.style = Paint.Style.STROKE
             ink.strokeWidth = 2f * density
@@ -277,6 +454,176 @@ class TileFace(
             ink.style = Paint.Style.FILL
         }
         canvas.restore()
+    }
+
+    private fun drawSurface(canvas: Canvas, locked: Boolean) {
+        val surface = backdrop
+        if (surface == null) {
+            ink.color = faceColor
+            canvas.drawRect(bounds, ink)
+        } else surface.draw(canvas, bounds, faceColor, locked)
+    }
+
+    private fun drawAppIdentity(canvas: Canvas, face: Int, padding: Float, w: Float, h: Float) {
+        if (face == 1) {
+            text(canvas, tile.title, padding, h * .56f, min(20 * density, w * .23f))
+            return
+        }
+        val size = min(w, h).times(.37f).roundToInt()
+        icon?.apply {
+            val left = (w - size).roundToInt() / 2
+            val top = (h * .45f - size / 2).roundToInt()
+            setBounds(left, top, left + size, top + size)
+            draw(canvas)
+        } ?: text(canvas, tile.title.take(1), padding, h * .55f, 28f * density)
+    }
+
+    private fun drawAppFaces(canvas: Canvas, effect: HistoricalEffect, padding: Float, w: Float, h: Float) {
+        val current = historicalFrame
+        when {
+            effect == HistoricalEffect.FLIP -> drawAppIdentity(canvas, current.flipFace, padding, w, h)
+            !current.isTransitioning -> drawAppPanel(canvas, current.current, 0f, padding, w, h)
+            effect == HistoricalEffect.PEEK -> {
+                val offset = current.peekOffset(h)
+                val edge = h + offset
+                val saved = canvas.save()
+                canvas.clipRect(0f, edge, w, h)
+                drawAppPanel(canvas, 0, 0f, padding, w, h)
+                canvas.restoreToCount(saved)
+                drawAppPanel(canvas, 1, offset, padding, w, h)
+            }
+            else -> {
+                val offset = h * current.progress
+                drawAppPanel(canvas, current.previous, -offset, padding, w, h)
+                drawAppPanel(canvas, current.current, h - offset, padding, w, h)
+            }
+        }
+    }
+
+    private fun drawAppPanel(canvas: Canvas, face: Int, offset: Float, padding: Float, w: Float, h: Float) {
+        val saved = canvas.save()
+        canvas.translate(0f, offset)
+        canvas.clipRect(bounds)
+        drawAppIdentity(canvas, face, padding, w, h)
+        if (face == 0) small(canvas, tile.title, padding, h - 8f * density)
+        canvas.restoreToCount(saved)
+    }
+
+    private val defaultFaceColor = when (tile.kind) {
+        Kind.PEOPLE -> 0xff205c57.toInt()
+        Kind.PHOTOS -> 0xff41496f.toInt()
+        Kind.WEATHER -> 0xff265272.toInt()
+        Kind.CLOCK -> 0xff48405e.toInt()
+        Kind.CALENDAR -> 0xff68424d.toInt()
+        else -> 0xff313c48.toInt()
+    }
+
+    private var faceColor = tile.color ?: defaultFaceColor
+    private var backdrop: TileBackdrop? = null
+
+    internal fun updateBackdrop(value: TileBackdrop?) {
+        backdrop = value
+        invalidate()
+    }
+
+    fun updateAppIcon(drawable: Drawable?) {
+        icon = drawable
+        invalidate()
+    }
+
+    fun updateGlobalColor(color: Int?, individual: Int? = tile.color) {
+        val next = resolveTileColor(individual, color.takeIf { tile.kind.followsGlobalColor() }, defaultFaceColor)
+        if (faceColor == next) return
+        faceColor = next
+        invalidate()
+    }
+
+    private fun drawForecast(canvas: Canvas, padding: Float, w: Float, h: Float, back: Boolean) {
+        val state = weather.value
+        if (state == null) {
+            small(canvas, when {
+                weather.place == null -> "Definir localidade"
+                weather.failed -> "Sem conexão"
+                else -> "Consultando…"
+            }, padding, h * .64f)
+            return
+        }
+        val bottom = h - 10 * density
+        val stale = WeatherRules.isStale(state, System.currentTimeMillis()) || weather.failed
+        if (back) {
+            small(canvas, "Mín. ${state.low}°", padding, bottom * .40f)
+            small(canvas, "Máx. ${state.high}°", padding, bottom * .66f)
+            if (!stale && tile.size != Size.SMALL) {
+                weather.place?.label?.let { small(canvas, it, padding, bottom * .85f) }
+            }
+        } else {
+            text(canvas, "${state.temperature}°", padding, h * .44f, min(w * .27f, 34f * density))
+            if (tile.size != Size.SMALL) {
+                weatherGlyph(canvas, state.code, w - padding * 2.5f, h * .34f, padding)
+                small(canvas, WeatherRules.description(state.code), padding, h * .58f)
+                small(canvas, "${state.low}° / ${state.high}°" + if (stale) " · em cache" else "",
+                    padding, h * .72f)
+                weather.place?.label?.let { small(canvas, it, padding, h * .83f) }
+            } else if (stale) small(canvas, "Em cache", padding, h * .66f)
+        }
+        if (back && stale) small(canvas, "Em cache", padding, bottom * .94f)
+    }
+
+    private fun drawUpdateTile(canvas: Canvas, state: UpdateState, padding: Float, w: Float, h: Float) {
+        when (state) {
+            is UpdateState.Downloading -> text(canvas, "${state.percent}%", padding, h * .55f, min(w * .3f, 36f * density))
+            is UpdateState.Ready -> small(canvas, if (tile.size == Size.SMALL) "Pronto" else "Pronto para instalar", padding, h * .56f)
+            else -> drawAppIdentity(canvas, 0, padding, w, h)
+        }
+        val version = state.availableLabel() ?: return
+        if (version == historicalContent) drawPeek(canvas, version, padding, w, h)
+    }
+
+    private fun drawNoticePeek(canvas: Canvas, padding: Float, w: Float, h: Float) {
+        if (!presenting || !motionAllowed()) return
+        val summary = peekSummary()?.takeIf { it == historicalContent } ?: return
+        drawPeek(canvas, summary, padding, w, h)
+    }
+
+    private fun drawPeek(canvas: Canvas, summary: String, padding: Float, w: Float, h: Float) {
+        if (!presenting || !motionAllowed()) return
+        val top = if (tile.kind == Kind.NOTIFICATIONS) h * .50f else 0f
+        val bottom = h - 22 * density
+        if (bottom <= top) return
+        val offset = historicalFrame.peekOffset(bottom - top)
+        if (offset <= top - bottom) return
+        val saved = canvas.save()
+        canvas.clipRect(0f, top, w, bottom)
+        canvas.translate(0f, offset)
+        ink.color = faceColor
+        canvas.drawRect(0f, top, w, bottom, ink)
+        small(canvas, summary, padding, top + (bottom - top) * .64f)
+        canvas.restoreToCount(saved)
+    }
+
+    private fun drawAppointment(canvas: Canvas, appointment: Appointment, padding: Float, h: Float) {
+        small(canvas, appointment.title, padding, h * .70f)
+        if (tile.size.width > 2) small(canvas, appointment.timeLabel(), padding, h * .82f)
+    }
+
+    private fun drawAppointmentCycle(canvas: Canvas, items: List<Appointment>, padding: Float, h: Float) {
+        val current = items[historicalFrame.current.coerceIn(items.indices)]
+        if (!historicalFrame.isTransitioning) {
+            drawAppointment(canvas, current, padding, h)
+            return
+        }
+        val top = h * .58f
+        val bottom = max(top, h - 15 * density)
+        val saved = canvas.save()
+        canvas.clipRect(0f, top, width.toFloat(), bottom)
+        val (out, incoming) = historicalFrame.cycleOffsets(bottom - top)
+        val outgoing = canvas.save()
+        canvas.translate(0f, out)
+        drawAppointment(canvas, items[historicalFrame.previous.coerceIn(items.indices)], padding, h)
+        canvas.restoreToCount(outgoing)
+        canvas.translate(0f, incoming)
+        drawAppointment(canvas, current, padding, h)
+        canvas.restoreToCount(saved)
     }
 
     private fun clockLabel(): String {
@@ -297,7 +644,10 @@ class TileFace(
         text(canvas, value, x, base, 12 * density)
 
     private fun text(canvas: Canvas, value: String, x: Float, base: Float, size: Float) {
-        ink.color = Color.WHITE
+        // Keep text readable on newly supported light solid colors such as white.
+        val lightSolidSurface = backdrop == null && tile.image == null && Color.luminance(faceColor) > .48f
+        ink.color = if (lightSolidSurface) Color.BLACK else Color.WHITE
+        if (backdrop != null) ink.setShadowLayer(2f * density, 0f, density, Color.BLACK)
         ink.textSize = size
         ink.typeface = tileTypeface
         val available = (width - x - 5 * density).coerceAtLeast(0f)
@@ -306,6 +656,7 @@ class TileFace(
             else value.take((ink.breakText(value, true, (available - ink.measureText("…")).coerceAtLeast(0f), null)))
                 .trimEnd() + "…"
         canvas.drawText(shown, x, base, ink)
+        ink.clearShadowLayer()
     }
 
     private fun drawGallery(canvas: Canvas) {
@@ -314,54 +665,93 @@ class TileFace(
             small(canvas, "Escolher fotos", 8 * density, height * .60f)
             return
         }
-        val index = frame.index % photos.size
+        val currentFrame = if (presenting && motionAllowed()) frame else StillFrame
+        val index = currentFrame.index % photos.size
         val current = data.image(photos[index], max(width, height))
         val previous = photos[(index + photos.size - 1) % photos.size]
-        if (frame.progress < 1f || current == null) {
-            data.image(previous, max(width, height))?.let { photo(canvas, it, bounds, 1f + frame.progress * .10f, 255) }
+        if (currentFrame.progress < 1f || current == null) {
+            data.image(previous, max(width, height))?.let { photo(canvas, it, bounds, 1f + currentFrame.progress * .10f, 255) }
         }
-        if (current != null) photo(canvas, current, bounds, 1.10f - .10f * frame.progress,
-            (frame.progress * 255).roundToInt())
+        if (current != null) photo(canvas, current, bounds, 1.10f - .10f * currentFrame.progress,
+            (currentFrame.progress * 255).roundToInt())
         else if (data.image(previous, max(width, height)) == null)
             small(canvas, "Imagem indisponível", 8 * density, height * .60f)
     }
 
+    private var hasReadyPortraits = false
+    private var portraitSource: List<Uri>? = null
+    private var uniquePortraits = emptyList<Uri>()
+
+    private fun peoplePortraits(): List<Uri> {
+        if (!contactsAllowed()) {
+            portraitSource = null
+            uniquePortraits = emptyList()
+        } else if (portraitSource !== data.portraits) {
+            portraitSource = data.portraits
+            uniquePortraits = data.portraits.distinct()
+        }
+        return uniquePortraits
+    }
+
     private fun drawPeople(canvas: Canvas) {
-        val portraits = data.portraits
-        if (portraits.isEmpty()) {
-            small(canvas, TilePresentation.emptyMessage(Kind.PEOPLE,
-                data.allowed(android.Manifest.permission.READ_CONTACTS)), 8 * density, height * .60f)
-            return
-        }
-        val cols = if (tile.size == Size.SMALL) 2 else tile.size.width + 1
-        val rows = if (tile.size == Size.SMALL) 2 else tile.size.height + 1
-        val cellW = width.toFloat() / cols
-        val cellH = (height - 12 * density).coerceAtLeast(1f) / rows
+        val current = visualState.peopleFrame
+        val phase = if (presenting && motionAllowed()) current else PeopleMotion.settled(current)
+        val available = peoplePortraits()
+        hasReadyPortraits = available.isNotEmpty() && drawPortraitMosaic(canvas, phase, available)
+        if (!hasReadyPortraits) drawPeopleColors(canvas, phase)
+    }
+
+    private fun drawPortraitMosaic(canvas: Canvas, phase: TileFrame, portraits: List<Uri>): Boolean {
+        val grid = peopleGrid(tile.size, true)
+        val board = visualState.peopleBoard(grid.cells)
+        val cellW = width.toFloat() / grid.columns
+        val cellH = peopleMosaicHeight() / grid.rows
         val radius = min(cellW, cellH) * .43f
-        if (previousPortraits != portraits || board == null) {
-            previousPortraits = portraits
-            board = PortraitBoard(cols, rows, portraits.size, frame.index)
-        }
-        val mosaic = board ?: return
-        mosaic.advance(frame.index)
-        for (slot in mosaic.slots(frame.progress)) {
-            val x = (slot.column + .5f) * cellW
-            val y = (slot.row + .5f) * cellH
-            if (x + radius < 0 || x - radius > width || y + radius < 0 || y - radius > height) continue
-            val index = slot.portrait
+        val pixels = (radius * 2).roundToInt()
+        var drewPortrait = false
+
+        for (cell in 0 until grid.cells) {
+            val index = board.portrait(cell, phase.index, portraits.size)
+            val next = data.image(portraits[index], pixels, person = true)
+            val previous = if (portraits.size > 1 && board.changing(cell, phase.index) &&
+                (phase.progress < 1f || next == null)) {
+                data.image(portraits[board.portrait(cell, phase.index - 1, portraits.size)], pixels, person = true)
+            } else null
+            val base = previous ?: next ?: continue
+            val x = (cell % grid.columns + .5f) * cellW
+            val y = (cell / grid.columns + .5f) * cellH
             portraitBounds.set(x - radius, y - radius, x + radius, y + radius)
-            val bitmap = data.image(portraits[index], (radius * 2).roundToInt(), person = true)
-            ink.color = 0xff43827b.toInt()
-            canvas.drawCircle(x, y, radius, ink)
-            if (bitmap != null) {
-                canvas.save()
-                circle.reset()
-                circle.addCircle(x, y, radius, Path.Direction.CW)
-                canvas.clipPath(circle)
-                photo(canvas, bitmap, portraitBounds, 1f, 255)
-                canvas.restore()
+            val saved = canvas.save()
+            circle.reset()
+            circle.addCircle(x, y, radius, Path.Direction.CW)
+            canvas.clipPath(circle)
+            photo(canvas, base, portraitBounds, 1f, 255)
+            if (previous != null && next != null) {
+                photo(canvas, next, portraitBounds, 1f, (phase.progress * 255).roundToInt())
             }
+            canvas.restoreToCount(saved)
+            drewPortrait = true
         }
+        return drewPortrait
+    }
+
+    private fun peopleMosaicHeight() = (height - 25 * density).coerceAtLeast(1f)
+
+    private fun drawPeopleColors(canvas: Canvas, phase: TileFrame) {
+        val grid = peopleGrid(tile.size, false)
+        val board = visualState.peopleBoard(grid.cells)
+        val cellW = width.toFloat() / grid.columns
+        val cellH = peopleMosaicHeight() / grid.rows
+        val inset = min(density * .5f, min(cellW, cellH) / 5)
+        val lightness = 299 * Color.red(faceColor) + 587 * Color.green(faceColor) + 114 * Color.blue(faceColor)
+        ink.color = if (lightness >= 128_000) Color.BLACK else Color.WHITE
+        for (cell in 0 until grid.cells) {
+            ink.alpha = board.shade(cell, phase)
+            val left = (cell % grid.columns) * cellW
+            val top = (cell / grid.columns) * cellH
+            canvas.drawRect(left + inset, top + inset, left + cellW - inset, top + cellH - inset, ink)
+        }
+        ink.alpha = 255
     }
 
     private fun weatherGlyph(canvas: Canvas, code: Int, x: Float, y: Float, radius: Float) {

@@ -9,6 +9,9 @@ import android.os.Process
 import android.os.UserHandle
 import android.os.UserManager
 
+internal const val LIMIAR_UPDATES_KEY = "limiar:updates"
+internal const val LIMIAR_UPDATES_TITLE = "Atualizações"
+
 data class InstalledApp(val key: String, val label: String, val component: ComponentName,
     val user: UserHandle, val icon: Drawable?)
 
@@ -47,7 +50,10 @@ class AppDrawer(private val context: Context, private val changed: () -> Unit) {
             if (known.add(id)) entries.add(InstalledApp(id, info.loadLabel(context.packageManager).toString(),
                 component, user, runCatching { info.loadIcon(context.packageManager) }.getOrNull()))
         }
-        return AppSearch.filter(entries.filterNot { it.component.packageName == context.packageName }, "", InstalledApp::label)
+        val updates = InstalledApp(LIMIAR_UPDATES_KEY, LIMIAR_UPDATES_TITLE,
+            ComponentName(context, LauncherActivity::class.java), user, null)
+        return AppSearch.filter(entries.filterNot { it.component.packageName == context.packageName } + updates,
+            "", InstalledApp::label)
     }
 
     fun open(entry: InstalledApp): Boolean = runCatching {

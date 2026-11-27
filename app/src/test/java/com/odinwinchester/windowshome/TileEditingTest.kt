@@ -1,0 +1,37 @@
+package com.odinwinchester.windowshome
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class TileEditingTest {
+    @Test fun dragAccountsForAnchorAndReachesBothHorizontalCorners() {
+        for (size in Size.entries) {
+            assertEquals(Cell(0, 0), tileDestination(-.1f, -.1f, .9f, .9f, size))
+            assertEquals(Cell(6 - size.width, 0), tileDestination(6f, -.1f, .1f, .9f, size))
+            assertEquals(Cell(0, 10), tileDestination(-.1f, 10.1f, .9f, 0f, size))
+            assertEquals(Cell(6 - size.width, 10), tileDestination(6f, 10.1f, .1f, 0f, size))
+        }
+    }
+
+    @Test fun resizeUsesSupportedSizesAndDoesNotCrossTheGridEdge() {
+        assertEquals(Size.WIDE, nearestTileSize(3.8f, 2.1f, 6))
+        assertEquals(Size.LARGE, nearestTileSize(4f, 4f, 4))
+        assertEquals(Size.SMALL, nearestTileSize(4f, 4f, 1))
+    }
+
+    @Test fun controlsStayInViewportAndKeepSmallTilesGrabbable() {
+        assertEquals(50, floatingControlsTop(0, 50, 600, 48))
+        assertEquals(102, floatingControlsTop(150, 50, 600, 48))
+        assertEquals(552, floatingControlsTop(700, 50, 600, 48))
+    }
+
+    @Test fun onlyAValidDropMutatesTheBoard() {
+        val a = Tile(kind = Kind.APP, cell = Cell(0, 0))
+        val b = Tile(kind = Kind.PEOPLE, cell = Cell(4, 0))
+        val tiles = listOf(a, b)
+        assertEquals(tiles, settleTileEdit(tiles, a, b.cell))
+        val moved = settleTileEdit(tiles, a, Cell(0, 2))
+        assertEquals(listOf(a.copy(cell = Cell(0, 2)), b), moved)
+        assertEquals(moved, TileCodec.decode(TileCodec.encode(moved)))
+    }
+}

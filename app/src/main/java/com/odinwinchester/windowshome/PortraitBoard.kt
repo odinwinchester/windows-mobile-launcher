@@ -1,40 +1,48 @@
 package com.odinwinchester.windowshome
 
-data class PortraitSlot(val portrait: Int, val column: Float, val row: Float)
+import kotlin.random.Random
+import kotlin.math.roundToInt
 
-class PortraitBoard(private val columns: Int, private val rows: Int, private val count: Int, index: Int = 0) {
-    private val board = IntArray(columns * rows) { it % count }
-    private var incoming = board.size % count
-    private var current = index
-    private var lane = -1
-    private var horizontal = false
-    private var outgoing = 0
+internal data class PeopleGrid(val columns: Int, val rows: Int) {
+    val cells get() = columns * rows
+}
 
-    fun advance(target: Int) {
-        if (target <= current) return
-        // Intermediate frames are already elapsed after a suspended clock jump.
-        current = target
-        horizontal = target % 2 == 1
-        lane = (target / 2) % if (horizontal) rows else columns
-        val start = if (horizontal) lane * columns else lane
-        val stride = if (horizontal) 1 else columns
-        val length = if (horizontal) columns else rows
-        outgoing = board[start + (length - 1) * stride]
-        for (i in length - 1 downTo 1) board[start + i * stride] = board[start + (i - 1) * stride]
-        board[start] = incoming
-        incoming = (incoming + 1) % count
+internal fun peopleGrid(size: Size, hasPortraits: Boolean): PeopleGrid = when {
+    size == Size.SMALL -> PeopleGrid(2, 2)
+    hasPortraits -> PeopleGrid(size.width + 1, size.height + 1)
+    else -> PeopleGrid(4, 4)
+}
+
+internal object PeopleMotion {
+    const val duration = 680L
+
+    fun period(offset: Long) = 1_550L + offset / 3
+
+    fun settled(frame: TileFrame) = if (frame.progress < 1f)
+        TileFrame((frame.index - 1).coerceAtLeast(0), 1f) else frame
+}
+
+/** Shuffled cell order is stable across reconstruction. Each step changes one cell. */
+internal class PortraitBoard(cells: Int, seed: Int) {
+    private val ranks = IntArray(cells).apply {
+        (0 until cells).shuffled(Random(seed)).forEachIndexed { rank, cell -> this[cell] = rank }
     }
 
-    fun slots(progress: Float): List<PortraitSlot> = buildList {
-        val shift = if (lane < 0) 0f else 1f - progress
-        for (r in 0 until rows) for (c in 0 until columns) {
-            add(PortraitSlot(board[r * columns + c],
-                c - if (horizontal && r == lane) shift else 0f,
-                r - if (!horizontal && c == lane) shift else 0f))
-        }
-        if (shift > 0) add(
-            if (horizontal) PortraitSlot(outgoing, columns - shift, lane.toFloat())
-            else PortraitSlot(outgoing, lane.toFloat(), rows - shift)
-        )
+    fun changes(cell: Int, step: Int): Int =
+        (step + ranks.size - 1 - ranks[cell]) / ranks.size
+
+    fun changing(cell: Int, step: Int): Boolean =
+        step > 0 && (step - 1) % ranks.size == ranks[cell]
+
+    fun portrait(cell: Int, step: Int, count: Int): Int = (cell + changes(cell, step)) % count
+
+    fun shade(cell: Int, step: Int): Int =
+        14 + cell % 4 * 8 + changes(cell, step) % 2 * 64
+
+    fun shade(cell: Int, frame: TileFrame): Int {
+        val current = shade(cell, frame.index)
+        if (frame.progress >= 1f || !changing(cell, frame.index)) return current
+        val previous = shade(cell, frame.index - 1)
+        return (previous + (current - previous) * frame.progress).roundToInt()
     }
 }
