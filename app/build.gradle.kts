@@ -17,8 +17,8 @@ android {
         applicationId = "com.odinwinchester.windowshome"
         minSdk = 29
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.2.0-beta.3"
+        versionCode = 5
+        versionName = "0.2.0-beta.4"
         testInstrumentationRunner = "com.odinwinchester.windowshome.LauncherStartupTest"
     }
     if (listOf(signingPath, storePasswordValue, keyPasswordValue, keyAliasValue).all { it.isNotBlank() }) {
