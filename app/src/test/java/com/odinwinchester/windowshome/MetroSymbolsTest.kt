@@ -27,18 +27,27 @@ class MetroSymbolsTest {
         assertEquals(MetroSymbol.entries.toSet(), representatives.values.toSet())
         representatives.forEach { (name, symbol) ->
             assertEquals(symbol, MetroSymbols.symbolFor(name, AppIconStyle.METRO, true))
+            assertEquals(symbol, MetroSymbols.symbolFor(name, AppIconStyle.MINIMAL, true))
         }
     }
 
     @Test fun unknownPackagesAndLookalikesKeepAndroidIcons() {
         assertNull(MetroSymbols.symbolFor("example.calendar", AppIconStyle.METRO, true))
-        assertNull(MetroSymbols.symbolFor("com.android.chrome.copy", AppIconStyle.METRO, true))
+        assertNull(MetroSymbols.symbolFor("com.android.chrome.copy", AppIconStyle.MINIMAL, true))
     }
 
-    @Test fun defaultStyleUsesLumiaAndCustomChoiceIsOnlyAppliedInCustomMode() {
+    @Test fun defaultStyleUsesLumiaAndMinimalStyleKeepsMonochromeSymbolMapping() {
         assertEquals(AppIconStyle.METRO, AppIconStyle.default)
+        assertEquals("Minimalista monocromático", AppIconStyle.MINIMAL.label)
         assertEquals(IconChoice(false, MetroSymbol.MAIL),
             iconChoice(AppIconStyle.default, "CLOCK", MetroSymbol.MAIL))
+        assertEquals(IconChoice(false, MetroSymbol.MAIL),
+            iconChoice(AppIconStyle.MINIMAL, null, MetroSymbol.MAIL))
+        assertEquals(IconChoice(true, null),
+            iconChoice(AppIconStyle.MINIMAL, null, null))
+    }
+
+    @Test fun customChoiceAndAndroidOverrideRemainAvailable() {
         assertEquals(IconChoice(false, MetroSymbol.CLOCK),
             iconChoice(AppIconStyle.CUSTOM, "CLOCK", MetroSymbol.MAIL))
         assertEquals(IconChoice(true, null),
@@ -58,6 +67,6 @@ class MetroSymbolsTest {
 
     @Test fun androidStyleAndOtherProfilesKeepAndroidIcons() {
         assertNull(MetroSymbols.symbolFor("com.google.android.gm", AppIconStyle.ANDROID, true))
-        assertNull(MetroSymbols.symbolFor("com.google.android.gm", AppIconStyle.METRO, false))
+        assertNull(MetroSymbols.symbolFor("com.google.android.gm", AppIconStyle.MINIMAL, false))
     }
 }

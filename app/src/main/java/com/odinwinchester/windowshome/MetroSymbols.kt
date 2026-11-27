@@ -8,12 +8,17 @@ import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.Typeface
+import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
+import android.os.Build
 import android.os.Process
 import kotlin.math.roundToInt
 
 enum class AppIconStyle(val label: String) {
-    METRO("Estilo Lumia"), ANDROID("Estilo Android"), CUSTOM("Personalizado");
+    METRO("Estilo Lumia"),
+    MINIMAL("Minimalista monocromático"),
+    ANDROID("Estilo Android"),
+    CUSTOM("Personalizado");
 
     companion object {
         val default = METRO
@@ -68,7 +73,8 @@ object MetroSymbols {
         style: AppIconStyle = AppIconStyle.default,
         isCurrentProfile: Boolean
     ): MetroSymbol? =
-        if (style == AppIconStyle.METRO && isCurrentProfile) packages[packageName] else null
+        if (style in setOf(AppIconStyle.METRO, AppIconStyle.MINIMAL) && isCurrentProfile)
+            packages[packageName] else null
 }
 
 internal data class IconChoice(val original: Boolean, val symbol: MetroSymbol?)
@@ -76,7 +82,7 @@ internal data class IconChoice(val original: Boolean, val symbol: MetroSymbol?)
 internal fun iconChoice(style: AppIconStyle, override: String?, automatic: MetroSymbol?): IconChoice =
     when (style) {
         AppIconStyle.ANDROID -> IconChoice(true, null)
-        AppIconStyle.METRO -> IconChoice(automatic == null, automatic)
+        AppIconStyle.METRO, AppIconStyle.MINIMAL -> IconChoice(automatic == null, automatic)
         AppIconStyle.CUSTOM -> if (override == AppIconStyle.ANDROID.name) IconChoice(true, null)
             else {
                 val selected = MetroSymbol.entries.firstOrNull { it.name == override } ?: automatic
@@ -95,13 +101,33 @@ class AppIconDisplay(private val context: Context) {
         SymbolDrawable(symbol.glyph, it, iconSize).takeIf(SymbolDrawable::hasGlyph)
     }
 
+    private fun profileDrawable(drawable: Drawable, personal: Boolean, user: android.os.UserHandle): Drawable =
+        if (personal) drawable else context.packageManager.getUserBadgedIcon(drawable, user)
+
+    private fun minimalForeground(app: InstalledApp): Drawable? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return null
+        val adaptive = app.icon as? AdaptiveIconDrawable ?: return null
+        val foreground = adaptive.foreground ?: return null
+        return runCatching {
+            val copy = foreground.constantState?.newDrawable()?.mutate() ?: foreground.mutate()
+            copy.setTint(Color.WHITE)
+            copy
+        }.getOrNull()
+    }
+
     fun icon(app: InstalledApp, style: AppIconStyle, custom: String? = null): Drawable? {
         val personal = app.user == Process.myUserHandle()
         val automatic = MetroSymbols.symbolFor(app.component.packageName, AppIconStyle.METRO, personal)
+
+        if (style == AppIconStyle.MINIMAL) {
+            val foreground = minimalForeground(app)
+            if (foreground != null) return profileDrawable(foreground, personal, app.user)
+        }
+
         val choice = iconChoice(style, custom, automatic)
         val mapped = choice.symbol?.let(::symbol)
         if (mapped != null) {
-            return if (personal) mapped else context.packageManager.getUserBadgedIcon(mapped, app.user)
+            return profileDrawable(mapped, personal, app.user)
         }
         app.icon?.let { return IndependentIconBounds(it) }
         val fallback = if (personal) runCatching {
