@@ -16,10 +16,10 @@ class TileEditingTest {
     @Test fun resizeUsesSupportedSizesAndDoesNotCrossTheGridEdge() {
         assertEquals(Size.WIDE, nearestTileSize(3.8f, 2.1f, 6))
         assertEquals(Size.LARGE, nearestTileSize(4f, 4f, 4))
-        assertEquals(Size.SMALL, nearestTileSize(4f, 4f, 1))
+        assertEquals(Size.SMALL, nearestTileSize(4f, 4f, 1))\n        assertEquals(Size.MEDIUM_WIDE, nearestTileSize(3f, 2f, 6))\n        assertEquals(Size.MEDIUM_LARGE, nearestTileSize(3f, 3f, 6))\n        assertEquals(Size.FULL_WIDE, nearestTileSize(6f, 2f, 6))\n        assertEquals(Size.FULL_LARGE, nearestTileSize(6f, 3f, 6))
     }
 
-    @Test fun controlsStayInViewportAndKeepSmallTilesGrabbable() {
+    @Test fun addedLumiaSizesFitTheSixColumnGrid() {\n        val added = listOf(Size.MEDIUM_WIDE, Size.MEDIUM_LARGE, Size.FULL_WIDE, Size.FULL_LARGE)\n        assertEquals(listOf("3×2", "3×3", "6×2", "6×3"), added.map(Size::label))\n        for (size in added) {\n            val tile = Tile(kind = Kind.APP, size = size)\n            val placed = TileGrid.place(emptyList(), tile)\n            assertEquals(1, placed.size)\n            assertTrue(TileGrid.fits(placed, placed.single(), placed.single().cell))\n            assertEquals(placed, TileCodec.decode(TileCodec.encode(placed)))\n        }\n    }\n\n    @Test fun controlsStayInViewportAndKeepSmallTilesGrabbable() {
         assertEquals(50, floatingControlsTop(0, 50, 600, 48))
         assertEquals(102, floatingControlsTop(150, 50, 600, 48))
         assertEquals(552, floatingControlsTop(700, 50, 600, 48))
