@@ -1,24 +1,18 @@
 package com.odinwinchester.windowshome
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.Paint
 import android.graphics.PixelFormat
-import android.graphics.Rect
 import android.graphics.Typeface
-import android.graphics.drawable.AdaptiveIconDrawable
-import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
-import android.os.Build
 import android.os.Process
 import kotlin.math.roundToInt
 
 enum class AppIconStyle(val label: String) {
     METRO("Estilo Lumia"),
-    MINIMAL("Minimalista monocromático"),
     ANDROID("Estilo Android"),
     CUSTOM("Personalizado");
 
@@ -75,7 +69,7 @@ object MetroSymbols {
         style: AppIconStyle = AppIconStyle.default,
         isCurrentProfile: Boolean
     ): MetroSymbol? =
-        if (style in setOf(AppIconStyle.METRO, AppIconStyle.MINIMAL) && isCurrentProfile)
+        if (style == AppIconStyle.METRO && isCurrentProfile)
             packages[packageName] else null
 }
 
@@ -85,7 +79,6 @@ internal fun iconChoice(style: AppIconStyle, override: String?, automatic: Metro
     when (style) {
         AppIconStyle.ANDROID -> IconChoice(true, null)
         AppIconStyle.METRO -> IconChoice(automatic == null, automatic)
-        AppIconStyle.MINIMAL -> IconChoice(false, automatic)
         AppIconStyle.CUSTOM -> if (override == AppIconStyle.ANDROID.name) IconChoice(true, null)
             else {
                 val selected = MetroSymbol.entries.firstOrNull { it.name == override } ?: automatic
@@ -107,46 +100,8 @@ class AppIconDisplay(private val context: Context) {
     private fun profileDrawable(drawable: Drawable, personal: Boolean, user: android.os.UserHandle): Drawable =
         if (personal) drawable else context.packageManager.getUserBadgedIcon(drawable, user)
 
-    /** Returns a separate drawable so tinting never mutates the icon shared by app rows. */
-    private fun tintedCopy(source: Drawable): Drawable? = runCatching {
-        val copy = source.constantState?.newDrawable(context.resources)?.mutate() ?: run {
-            val fallbackSize = (48 * context.resources.displayMetrics.density).roundToInt().coerceAtLeast(1)
-            val width = source.intrinsicWidth.takeIf { it > 0 }?.coerceAtMost(512) ?: fallbackSize
-            val height = source.intrinsicHeight.takeIf { it > 0 }?.coerceAtMost(512) ?: fallbackSize
-            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            val previousBounds = Rect(source.bounds)
-            try {
-                source.setBounds(0, 0, width, height)
-                source.draw(Canvas(bitmap))
-            } finally {
-                source.bounds = previousBounds
-            }
-            BitmapDrawable(context.resources, bitmap)
-        }
-        copy.setTint(Color.WHITE)
-        copy
-    }.getOrNull()
-
-    private fun minimalIcon(app: InstalledApp): Drawable {
-        val adaptive = app.icon as? AdaptiveIconDrawable
-        // Android 13+ lets apps provide a purpose-built monochrome layer.
-        val source = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            adaptive?.monochrome
-        } else null
-        val preferred = source ?: adaptive?.foreground ?: app.icon
-        val fallback = preferred ?: runCatching {
-            context.packageManager.getActivityIcon(app.component)
-        }.getOrNull() ?: context.packageManager.defaultActivityIcon
-        // Even apps without a monochrome layer are tinted; never fall back to their colored icon.
-        return tintedCopy(fallback) ?: SymbolDrawable("□", Typeface.DEFAULT, iconSize)
-    }
-
     fun icon(app: InstalledApp, style: AppIconStyle, custom: String? = null): Drawable? {
         val personal = app.user == Process.myUserHandle()
-        if (style == AppIconStyle.MINIMAL) {
-            return profileDrawable(minimalIcon(app), personal, app.user)
-        }
-
         val automatic = MetroSymbols.symbolFor(app.component.packageName, AppIconStyle.METRO, personal)
         val choice = iconChoice(style, custom, automatic)
         val mapped = choice.symbol?.let(::symbol)
