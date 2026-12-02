@@ -469,7 +469,7 @@ class TileFace internal constructor(
             text(canvas, tile.title, padding, h * .56f, min(20 * density, w * .23f))
             return
         }
-        val size = min(w, h).times(.37f).roundToInt()
+        val size = min(w, h).times(.45f).roundToInt()
         icon?.apply {
             val left = (w - size).roundToInt() / 2
             val top = (h * .45f - size / 2).roundToInt()

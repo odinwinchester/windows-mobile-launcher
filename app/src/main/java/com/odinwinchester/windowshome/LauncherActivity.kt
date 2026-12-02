@@ -857,7 +857,7 @@ class LauncherActivity : Activity() {
                             }
                         }
                         setPadding(dp(10), 0, 0, 0)
-                        addView(ImageView(this@LauncherActivity), LinearLayout.LayoutParams(dp(30), dp(30)))
+                        addView(ImageView(this@LauncherActivity), LinearLayout.LayoutParams(dp(40), dp(40)))
                         addView(label("", 17f).apply { setPadding(dp(12), 0, 0, 0) },
                             LinearLayout.LayoutParams(0, dp(50), 1f))
                     }

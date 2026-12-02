@@ -14,7 +14,10 @@ enum class Kind(val title: String) {
 }
 
 enum class Size(val width: Int, val height: Int, val label: String) {
-    SMALL(1, 1, "1×1"), MEDIUM(2, 2, "2×2"), WIDE(4, 2, "4×2"), LARGE(4, 4, "4×4")
+    SMALL(1, 1, "1×1"), MEDIUM(2, 2, "2×2"),
+    MEDIUM_WIDE(3, 2, "3×2"), MEDIUM_LARGE(3, 3, "3×3"),
+    WIDE(4, 2, "4×2"), LARGE(4, 4, "4×4"),
+    FULL_WIDE(6, 2, "6×2"), FULL_LARGE(6, 3, "6×3")
 }
 
 data class Cell(val column: Int, val row: Int)
