@@ -1131,7 +1131,7 @@ class LauncherActivity : Activity() {
             if (appearance.sharedPhotos.isNotEmpty()) actions += "Limpar sequência de fotos animadas" to {
                 appearance.sharedPhotos = emptyList()
                 releaseUnusedImageAccess()
-                coordinator.redraw()
+                render()
             }
         }
         if (appearance.boardPhoto != null) actions += "Remover fotografia compartilhada" to {
