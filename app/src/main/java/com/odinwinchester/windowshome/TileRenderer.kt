@@ -201,6 +201,12 @@ class TileFace internal constructor(
     // Null keeps the legacy renderer untouched until the shared-photo controller
     // explicitly supplies a frame for this tile.
     private var sharedPhotoFrame: SharedPhotoTileFrame? = null
+    private var sharedPhotoFrameProvider: ((Long) -> SharedPhotoTileFrame?)? = null
+
+    internal fun setSharedPhotoFrameProvider(provider: ((Long) -> SharedPhotoTileFrame?)?) {
+        sharedPhotoFrameProvider = provider
+        if (provider == null) updateSharedPhotoFrame(null)
+    }
 
     internal fun updateSharedPhotoFrame(frame: SharedPhotoTileFrame?) {
         if (sharedPhotoFrame == frame) return
@@ -255,28 +261,55 @@ class TileFace internal constructor(
             ValueAnimator.areAnimatorsEnabled())
 
     fun tick(now: Long, admit: () -> Boolean): Long {
-        if (tile.kind == Kind.PEOPLE) return tickPeople(now, admit)
-        if (tile.kind != Kind.PHOTOS) return tickHistorical(now, admit)
-        val available = photos().size > 1
-        if (!motionAllowed() || !available) {
-            visibility(false, now)
-            if (frame != TileFrame(0, 1f)) {
-                frame = TileFrame(0, 1f)
-                invalidate()
+        var admitted = false
+        val allowTransition = {
+            if (admitted) true else admit().also { admitted = it }
+        }
+        val sharedWait = tickSharedPhoto(now, allowTransition)
+        val contentWait = when {
+            tile.kind == Kind.PEOPLE -> tickPeople(now, allowTransition)
+            tile.kind != Kind.PHOTOS -> tickHistorical(now, allowTransition)
+            else -> {
+                val available = photos().size > 1
+                if (!motionAllowed() || !available) {
+                    visibility(false, now)
+                    if (frame != TileFrame(0, 1f)) {
+                        frame = TileFrame(0, 1f)
+                        invalidate()
+                    }
+                    60_000L
+                } else {
+                    visibility(true, now)
+                    val period = 8500L + visualState.periodOffset
+                    val duration = 2000L
+                    val time = motionClock.elapsed(now)
+                    val next = TileMotion.frame(time, period, duration)
+                    if (next.progress < 1f && !allowTransition()) deferTransition(now)
+                    else {
+                        if (next != frame) {
+                            frame = next
+                            if (next.progress < 1f) postInvalidateOnAnimation() else invalidate()
+                        }
+                        if (next.progress < 1f) 16L else period - time % period
+                    }
+                }
             }
-            return 60_000
         }
-        visibility(true, now)
-        val period = 8500L + visualState.periodOffset
-        val duration = 2000L
-        val time = motionClock.elapsed(now)
-        val next = TileMotion.frame(time, period, duration)
-        if (next.progress < 1f && !admit()) return deferTransition(now)
-        if (next != frame) {
-            frame = next
-            if (next.progress < 1f) postInvalidateOnAnimation() else invalidate()
+        return min(sharedWait, contentWait)
+    }
+
+    private fun tickSharedPhoto(now: Long, admit: () -> Boolean): Long {
+        val provider = sharedPhotoFrameProvider ?: return Long.MAX_VALUE
+        val next = provider(now)
+        if (next == null) {
+            updateSharedPhotoFrame(null)
+            return Long.MAX_VALUE
         }
-        return if (next.progress < 1f) 16 else period - time % period
+        val transitioning = next.phase == SharedPhotoPhase.ENTERING ||
+            next.phase == SharedPhotoPhase.EXITING
+        if (transitioning && !admit()) return 80L
+        updateSharedPhotoFrame(next)
+        return if (transitioning) 16L else 250L
     }
 
     private fun tickPeople(now: Long, admit: () -> Boolean): Long {
