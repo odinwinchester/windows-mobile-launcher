@@ -87,9 +87,9 @@ class SharedPhotoRoundControllerTest {
     @Test
     fun offscreenTileIsExcludedFromCurrentBarrierAndRejoinsNextRound() {
         val config = TileMotionConfig(
-            durationMillis = 100L,
-            intervalMillis = 100L,
-            sharedPhotoHoldMillis = 100L
+            durationMillis = 120L,
+            intervalMillis = 1_000L,
+            sharedPhotoHoldMillis = 500L
         )
         val controller = SharedPhotoRoundController(
             linkedMapOf("visible" to config, "offscreen" to config), 2, 0L
@@ -100,7 +100,7 @@ class SharedPhotoRoundControllerTest {
         // without deleting its schedule or resetting the photo sequence.
         controller.updateParticipants(mapOf("visible" to config), firstDue)
         assertEquals(null, controller.frame("offscreen", firstDue))
-        val firstRoundEnd = firstDue + config.durationMillis * 3
+        val firstRoundEnd = firstDue + config.durationMillis * 2 + config.sharedPhotoHoldMillis
         assertEquals(1L, controller.currentRound(firstRoundEnd))
         assertEquals(1, controller.currentPhotoIndex(firstRoundEnd))
 
@@ -114,7 +114,7 @@ class SharedPhotoRoundControllerTest {
         // It becomes eligible at the next round boundary, with the sequence
         // continuing rather than restarting at photo zero.
         val secondDue = controller.dueAt("visible")!!
-        val secondRoundEnd = secondDue + config.durationMillis * 3
+        val secondRoundEnd = secondDue + config.durationMillis * 2 + config.sharedPhotoHoldMillis
         assertEquals(2L, controller.currentRound(secondRoundEnd))
         assertNotNull(controller.frame("offscreen", secondRoundEnd))
         assertEquals(0, controller.currentPhotoIndex(secondRoundEnd))
