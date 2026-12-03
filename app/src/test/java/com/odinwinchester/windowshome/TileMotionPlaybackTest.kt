@@ -39,8 +39,10 @@ class TileMotionPlaybackTest {
         assertTrue(middle.isTransitioning)
         assertEquals(16L, middle.waitMillis)
 
-        val settled = playback.sample(3_000)
-        assertEquals(1f, settled.progress, 0f)
+        val almostSettled = playback.sample(2_999)
+        assertTrue(almostSettled.progress > .999f)
+        assertTrue(almostSettled.isTransitioning)
+        assertFalse(playback.sample(3_000).isTransitioning)
     }
 
     @Test fun autoDirectionIsStablePerTileAndExplicitDirectionWins() {
