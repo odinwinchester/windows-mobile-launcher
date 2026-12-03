@@ -16,6 +16,32 @@ class CoreTest {
         assertTrue(runCatching { TileCodec.decode(TileCodec.encode(listOf(tile, tile))) }.isFailure)
     }
 
+    @Test fun duplicateWidgetHostIdsAreSanitizedWithoutDuplicatingTheInstance() {
+        val first = Tile(kind = Kind.APP, app = "widget:41", title = "Widget A", cell = Cell(0, 0))
+        val duplicate = Tile(kind = Kind.APP, app = "widget:41", title = "Widget B", cell = Cell(1, 0))
+        val other = Tile(kind = Kind.APP, app = "widget:42", title = "Widget C", cell = Cell(2, 0))
+
+        assertFalse(WidgetIdentity.hasUniqueInstances(listOf(first, duplicate, other)))
+        assertEquals(listOf(first, other), WidgetIdentity.uniqueInstances(listOf(first, duplicate, other)))
+        assertTrue(WidgetIdentity.hasUniqueInstances(WidgetIdentity.uniqueInstances(listOf(first, duplicate, other))))
+
+        val raw = org.json.JSONArray()
+            .put(org.json.JSONObject().put("id", first.id).put("kind", "APP").put("title", first.title)
+                .put("size", "SMALL").put("x", 0).put("y", 0).put("app", "widget:41"))
+            .put(org.json.JSONObject().put("id", duplicate.id).put("kind", "APP").put("title", duplicate.title)
+                .put("size", "SMALL").put("x", 1).put("y", 0).put("app", "widget:41"))
+            .put(org.json.JSONObject().put("id", other.id).put("kind", "APP").put("title", other.title)
+                .put("size", "SMALL").put("x", 2).put("y", 0).put("app", "widget:42"))
+        val decoded = TileCodec.decode(raw.toString())
+        assertEquals(listOf("widget:41", "widget:42"), decoded.map(Tile::app))
+    }
+
+    @Test fun codecRefusesToPersistTwoTilesWithTheSameWidgetHostId() {
+        val first = Tile(kind = Kind.APP, app = "widget:77")
+        val duplicate = Tile(kind = Kind.APP, app = "widget:77")
+        assertTrue(runCatching { TileCodec.encode(listOf(first, duplicate)) }.isFailure)
+    }
+
     @Test fun resizeAndCollisionPreserveNeighborsAndIds() {
         val a = app("a")
         val b = app("b")
