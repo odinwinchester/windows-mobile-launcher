@@ -103,8 +103,8 @@ internal object SharedPhotoReveal {
     }
 
     private fun normalizedDiagonal(vector: Pair<Float, Float>, tileId: String): Pair<Float, Float> {
-        val x = if (vector.first == 0f) if (tileId.hashCode() and 1 == 0) 1f else -1f else vector.first
-        val y = if (vector.second == 0f) if (tileId.hashCode() and 2 == 0) 1f else -1f else vector.second
+        val x = if (vector.first == 0f) if ((tileId.hashCode() and 1) == 0) 1f else -1f else vector.first
+        val y = if (vector.second == 0f) if ((tileId.hashCode() and 2) == 0) 1f else -1f else vector.second
         val length = sqrt(x * x + y * y)
         return x / length to y / length
     }
