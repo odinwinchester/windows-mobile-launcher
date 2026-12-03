@@ -537,7 +537,31 @@ class LauncherActivity : Activity() {
             tileFaces = faces
             val widgetTileIds = widgetViews.mapTo(mutableSetOf()) { it.first.tile.id }
             val photoWindows = SharedPhotoGeometry.windows(tiles, stride, inset, gap, widgetTileIds)
-            photoLayer.configure(appearance.sharedPhotos.firstOrNull(), gridWidth, gridHeight, inset, photoWindows)
+            val sharedPhotoUris = appearance.sharedPhotos.toList()
+            photoLayer.configure(sharedPhotoUris.firstOrNull(), gridWidth, gridHeight, inset, photoWindows)
+            val sharedPhotoConfigs = faces.asSequence()
+                .filterNot { it.tile.id in widgetTileIds }
+                .associate { face -> face.tile.id to (face.tile.motion ?: TileMotionConfig()) }
+            val sharedPhotoController = if (sharedPhotoUris.isNotEmpty() &&
+                photoWindows.isNotEmpty() && sharedPhotoConfigs.isNotEmpty()) {
+                SharedPhotoRoundController(
+                    sharedPhotoConfigs, sharedPhotoUris.size, android.os.SystemClock.uptimeMillis()
+                )
+            } else null
+            var activeSharedPhotoIndex = -1
+            faces.forEach { face ->
+                face.setSharedPhotoFrameProvider { now ->
+                    val frame = sharedPhotoController?.frame(face.tile.id, now)
+                    if (frame != null && frame.photoIndex != activeSharedPhotoIndex) {
+                        activeSharedPhotoIndex = frame.photoIndex
+                        photoLayer.configure(
+                            sharedPhotoUris.getOrNull(frame.photoIndex), gridWidth, gridHeight, inset, photoWindows
+                        )
+                        photoLayer.showPhoto()
+                    }
+                    frame
+                }
+            }
             backdropPresentation = {
                 for (face in faces) {
                     val mode = appearance.mode(face.tile.id)
@@ -576,12 +600,22 @@ class LauncherActivity : Activity() {
                 val viewport = Rect()
                 if (!scroll.getGlobalVisibleRect(viewport)) {
                     coordinator.setVisible(emptySet())
+                    sharedPhotoController?.updateParticipants(
+                        emptyMap(), android.os.SystemClock.uptimeMillis()
+                    )
                     return
                 }
-                coordinator.setVisible(faces.filterTo(linkedSetOf()) {
+                val visibleFaces = faces.filterTo(linkedSetOf()) {
                     val r = Rect()
                     it.getGlobalVisibleRect(r) && Rect.intersects(viewport, r)
-                })
+                }
+                coordinator.setVisible(visibleFaces)
+                val participants = visibleFaces.asSequence()
+                    .filterNot { it.tile.id in widgetTileIds }
+                    .associate { face -> face.tile.id to (face.tile.motion ?: TileMotionConfig()) }
+                sharedPhotoController?.updateParticipants(
+                    participants, android.os.SystemClock.uptimeMillis()
+                )
             }
             scroll.setOnScrollChangeListener { _, _, y, _, _ -> homeScroll = y; visible() }
             val controls = FrameLayout(this)
@@ -655,6 +689,7 @@ class LauncherActivity : Activity() {
                 if (editing && controls.visibility == View.VISIBLE) positionControls()
                 visible()
             }
+            visible()
             var resizeX = 0f
             var resizeY = 0f
             var resizeStarted = false
@@ -1631,7 +1666,7 @@ class LauncherActivity : Activity() {
             } else {
                 appearance.sharedPhotos = verified.map(Uri::toString)
                 releaseUnusedImageAccess()
-                coordinator.redraw()
+                render()
                 toast("${verified.size} foto(s) adicionada(s) à sequência animada")
             }
             return
