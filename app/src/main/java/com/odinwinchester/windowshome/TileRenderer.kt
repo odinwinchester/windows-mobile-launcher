@@ -189,6 +189,7 @@ class TileFace internal constructor(
     private val density = resources.displayMetrics.density
     private var historicalContent: Any? = null
     private var historicalFrame = HistoricalFrame()
+    private var configuredMotionSample: TileMotionSample? = null
     private val flipCamera by lazy { Camera() }
     private val flipMatrix by lazy { Matrix() }
     private var notices: List<Notice>? = null
@@ -302,6 +303,26 @@ class TileFace internal constructor(
 
     private fun tickHistorical(now: Long, admit: () -> Boolean): Long {
         if (tile.kind !in historicalKinds) return Long.MAX_VALUE
+        if (tile.kind == Kind.APP && tile.motion != null) {
+            val active = height > 0 && motionAllowed()
+            visibility(active, now)
+            if (!active) {
+                if (configuredMotionSample != null) {
+                    configuredMotionSample = null
+                    invalidate()
+                }
+                return Long.MAX_VALUE
+            }
+            val sample = TileMotionPlayback(tile.id, tile.motion).sample(motionClock.elapsed(now))
+            if (sample.isTransitioning && !admit()) return deferTransition(now)
+            if (sample != configuredMotionSample) {
+                configuredMotionSample = sample
+                if (sample.isTransitioning) postInvalidateOnAnimation() else invalidate()
+            }
+            historicalContent = null
+            return sample.waitMillis
+        }
+        configuredMotionSample = null
         val canAnimate = height > 0 && motionAllowed()
         val roomForData = height >= 56f * density
         val realContent = if (!canAnimate) null else when (tile.kind) {
@@ -377,6 +398,34 @@ class TileFace internal constructor(
             canvas.translate(-w / 2f, -h / 2f)
         }
         val locked = keyguard?.isDeviceLocked == true
+        val configured = configuredMotionSample?.takeIf {
+            tile.kind == Kind.APP && it.isTransitioning &&
+                (sharedTransform == null || sharedFrame?.phase == SharedPhotoPhase.WAITING ||
+                    sharedFrame?.phase == SharedPhotoPhase.COMPLETE)
+        }
+        val fixedConfiguredBackdrop = configured != null
+        if (fixedConfiguredBackdrop) drawSurface(canvas, locked)
+        val configuredSave = canvas.save()
+        configured?.let { sample ->
+            val transform = TileMotionTransform.calculate(sample, w, h)
+            if (sample.effect == TileMotionEffect.FADE) {
+                canvas.saveLayerAlpha(bounds, (transform.alpha * 255f).roundToInt().coerceIn(0, 255))
+            }
+            if (sample.effect == TileMotionEffect.FLIP) {
+                flipCamera.save()
+                flipCamera.setLocation(0f, 0f, -max(8f, w / 36f))
+                flipCamera.rotateY(transform.rotationY)
+                flipCamera.getMatrix(flipMatrix)
+                flipCamera.restore()
+                flipMatrix.preTranslate(-w / 2f, -h / 2f)
+                flipMatrix.postTranslate(w / 2f, h / 2f)
+                canvas.concat(flipMatrix)
+            } else {
+                canvas.translate(w / 2f + transform.translationX, h / 2f + transform.translationY)
+                canvas.scale(transform.scaleX, transform.scaleY)
+                canvas.translate(-w / 2f, -h / 2f)
+            }
+        }
         val appEffect = (historicalContent as? HistoricalEffect)?.takeIf {
             presenting && !locked && motionAllowed() && (height < 56f * density || peekSummary() == null)
         }
@@ -385,8 +434,8 @@ class TileFace internal constructor(
                 historicalContent != null && historicalContent == weather.value
         }
         val turning = flip ?: historicalFrame.takeIf { appEffect == HistoricalEffect.FLIP }
-        val fixedBackdrop = appEffect == HistoricalEffect.FLIP && backdrop != null
-        if (fixedBackdrop) drawSurface(canvas, locked)
+        val fixedBackdrop = fixedConfiguredBackdrop || appEffect == HistoricalEffect.FLIP && backdrop != null
+        if (fixedBackdrop && !fixedConfiguredBackdrop) drawSurface(canvas, locked)
         if (turning != null && turning.isTransitioning) {
             val angle = turning.flipAngle
             if (kotlin.math.abs(angle) >= 89.9f) {
@@ -485,6 +534,7 @@ class TileFace internal constructor(
             canvas.drawRect(1f, 1f, w - 1, h - 1, ink)
             ink.style = Paint.Style.FILL
         }
+        canvas.restoreToCount(configuredSave)
         canvas.restoreToCount(outerSave)
     }
 
