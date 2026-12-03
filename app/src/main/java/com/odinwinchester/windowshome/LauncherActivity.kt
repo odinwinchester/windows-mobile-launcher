@@ -494,24 +494,31 @@ class LauncherActivity : Activity() {
                 container.addView(face, params)
                 faces.add(face)
                 val id = widgetId(t.app)
-                val info = id?.let(widgetManager::getAppWidgetInfo)
-                if (id != null && info != null) {
-                    runCatching {
-                        val hosted = widgetHost.createView(this, id, info)
-                        val frame = WidgetTouchFrame(this) { face.performLongClick() }
-                        frame.addView(hosted, FrameLayout.LayoutParams(-1, -1))
-                        val widgetWidth = (params.width / resources.displayMetrics.density).toInt()
-                        val widgetHeight = (params.height / resources.displayMetrics.density).toInt()
-                        if (Build.VERSION.SDK_INT >= 31) {
-                            hosted.updateAppWidgetSize(Bundle(), listOf(android.util.SizeF(widgetWidth.toFloat(), widgetHeight.toFloat())))
-                        } else {
-                            @Suppress("DEPRECATION")
-                            hosted.updateAppWidgetSize(null, widgetWidth, widgetHeight, widgetWidth, widgetHeight)
+                if (id != null) {
+                    val info = runCatching { widgetManager.getAppWidgetInfo(id) }
+                        .onFailure { android.util.Log.w("LimiarWidgets", "Widget provider lookup failed", it) }
+                        .getOrNull()
+                    if (info == null) {
+                        showWidgetFallback(container, params, face, "Widget indisponível")
+                    } else {
+                        runCatching {
+                            val hosted = widgetHost.createView(this, id, info)
+                            val frame = WidgetTouchFrame(this) { face.performLongClick() }
+                            frame.addView(hosted, FrameLayout.LayoutParams(-1, -1))
+                            val widgetWidth = (params.width / resources.displayMetrics.density).toInt()
+                            val widgetHeight = (params.height / resources.displayMetrics.density).toInt()
+                            if (Build.VERSION.SDK_INT >= 31) {
+                                hosted.updateAppWidgetSize(Bundle(), listOf(android.util.SizeF(widgetWidth.toFloat(), widgetHeight.toFloat())))
+                            } else {
+                                @Suppress("DEPRECATION")
+                                hosted.updateAppWidgetSize(null, widgetWidth, widgetHeight, widgetWidth, widgetHeight)
+                            }
+                            container.addView(frame, FrameLayout.LayoutParams(params))
+                            widgetViews.add(face to frame)
+                        }.onFailure {
+                            android.util.Log.w("LimiarWidgets", "Widget view could not be attached", it)
+                            showWidgetFallback(container, params, face, "Falha ao carregar widget")
                         }
-                        container.addView(frame, FrameLayout.LayoutParams(params))
-                        widgetViews.add(face to frame)
-                    }.onFailure {
-                        android.util.Log.w("LimiarWidgets", "Widget view could not be attached", it)
                     }
                 }
             }
@@ -740,6 +747,34 @@ class LauncherActivity : Activity() {
             }
             scroll.post { if (container.isAttachedToWindow) { scroll.scrollTo(0, homeScroll); visible() } }
         }
+    }
+
+    private fun showWidgetFallback(
+        container: FrameLayout,
+        params: FrameLayout.LayoutParams,
+        face: TileFace,
+        message: String
+    ) {
+        val fallback = FrameLayout(this).apply {
+            setBackgroundColor(0xe61b1724.toInt())
+            isClickable = true
+            isFocusable = true
+            contentDescription = "$message. Toque para tentar novamente; pressione e segure para editar."
+        }
+        val label = TextView(this).apply {
+            text = "$message\nToque para tentar novamente"
+            gravity = Gravity.CENTER
+            textAlignment = View.TEXT_ALIGNMENT_CENTER
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+        }
+        fallback.addView(label, FrameLayout.LayoutParams(-1, -1))
+        fallback.setOnClickListener {
+            if (page == Page.HOME) render()
+        }
+        fallback.setOnLongClickListener { face.performLongClick() }
+        container.addView(fallback, FrameLayout.LayoutParams(params))
     }
 
     private fun renderApps() {
