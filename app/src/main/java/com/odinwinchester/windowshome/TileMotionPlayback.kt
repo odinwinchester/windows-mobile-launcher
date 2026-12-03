@@ -12,10 +12,9 @@ internal data class TileMotionSample(
     val direction: TileMotionDirection,
     val step: Long,
     val progress: Float,
-    val waitMillis: Long
-) {
-    val isTransitioning get() = progress in 0f..<1f
-}
+    val waitMillis: Long,
+    val isTransitioning: Boolean
+)
 
 internal class TileMotionPlayback(
     private val tileId: String,
@@ -32,13 +31,13 @@ internal class TileMotionPlayback(
         } else config.direction
 
         if (position < config.intervalMillis) {
-            return TileMotionSample(effect, direction, step, 0f, config.intervalMillis - position)
+            return TileMotionSample(effect, direction, step, 0f, config.intervalMillis - position, false)
         }
 
         val linear = ((position - config.intervalMillis).toFloat() / config.durationMillis)
             .coerceIn(0f, 1f)
         val eased = linear * linear * (3f - 2f * linear)
-        return TileMotionSample(effect, direction, step, eased, 16L)
+        return TileMotionSample(effect, direction, step, eased, 16L, true)
     }
 
     private companion object {
