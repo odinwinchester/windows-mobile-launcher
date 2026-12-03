@@ -55,7 +55,7 @@ class SharedPhotoRoundControllerTest {
         assertEquals(SharedPhotoPhase.ENTERING, entering.phase)
         assertTrue(entering.progress in 0.49f..0.51f)
         assertEquals(config.effects, entering.effects)
-        assertEquals(config.exitEffects, entering.exitEffects)
+        assertEquals(config.photoExitEffects, entering.exitEffects)
         assertEquals(config.direction, entering.direction)
 
         val exiting = controller.frame("tile", dueAt + config.durationMillis + config.sharedPhotoHoldMillis + 150L)!!
