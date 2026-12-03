@@ -45,6 +45,7 @@ internal object LimiarBackup {
     private fun validAppearance(key: String, value: Any?): Boolean = when {
         key == "tile_color" || key == "home_background_color" -> value is Int
         key == "show_system_wallpaper" -> value is Boolean
+        key == "shared_photo_sequence" -> value is String && SharedPhotoSequenceCodec.isValid(value)
         key == "home_opacity" || key.startsWith("opacity:") -> value is Int && value in 0..100
         key == "home_backdrop" || key.startsWith("backdrop:") -> value is String && BackdropMode.entries.any { it.name == value }
         key == "icon_style" -> value is String && AppIconStyle.entries.any { it.name == value }
