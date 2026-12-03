@@ -22,7 +22,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   distribute:
-    if: ${{ github.ref == 'refs/heads/development/limiar-reconstrucao-metro' && github.event.repository.private }}
+    if: ${{ github.ref == 'refs/heads/development/android-widgets-live-tiles' && github.event.repository.private }}
     runs-on: ubuntu-24.04
     environment: github-distribution
     timeout-minutes: 10
@@ -40,7 +40,7 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN" |
             jq -e --argjson workflow "$workflow" --arg repo "$GITHUB_REPOSITORY" '
               .workflow_id == $workflow and .event == "workflow_dispatch" and .conclusion == "success"
-              and .head_branch == "development/limiar-reconstrucao-metro" and .head_repository.full_name == $repo
+              and .head_branch == "development/android-widgets-live-tiles" and .head_repository.full_name == $repo
             ' > /dev/null
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN" --jq .head_sha > "$RUNNER_TEMP/limiar-build-sha"
           gh run download "$BUILD_RUN" -R "$GITHUB_REPOSITORY" -n Limiar-Release-Privada -D "$RUNNER_TEMP/limiar-release"
