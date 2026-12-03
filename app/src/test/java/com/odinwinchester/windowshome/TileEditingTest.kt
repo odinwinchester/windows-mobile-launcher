@@ -42,6 +42,42 @@ class TileEditingTest {
         assertEquals(552, floatingControlsTop(700, 50, 600, 48))
     }
 
+    @Test fun widgetPickerConsidersAllEightLiveTileFormats() {
+        val sizes = availableWidgetSizes(1, 1, 0, 0,
+            WIDGET_RESIZE_HORIZONTAL or WIDGET_RESIZE_VERTICAL, 100, 5)
+        assertEquals(Size.entries.toSet(), sizes.toSet())
+        assertEquals(Size.SMALL, sizes.first())
+    }
+
+    @Test fun widgetInitialSizeHonorsProviderMinimumsAndChoosesSmallestFit() {
+        val sizes = availableWidgetSizes(205, 205, 0, 0,
+            WIDGET_RESIZE_HORIZONTAL or WIDGET_RESIZE_VERTICAL, 100, 5)
+        assertEquals(Size.MEDIUM_LARGE, sizes.first())
+        assertTrue(sizes.all { it.width * 100 - 5 >= 205 && it.height * 100 - 5 >= 205 })
+    }
+
+    @Test fun widgetResizeHonorsProviderSupportedAxesAndMinimumResizeBounds() {
+        val horizontalOnly = availableWidgetSizes(1, 1, 205, 150,
+            WIDGET_RESIZE_HORIZONTAL, 100, 5, Size.MEDIUM_LARGE)
+        assertTrue(horizontalOnly.isNotEmpty())
+        assertTrue(horizontalOnly.all { it.height == Size.MEDIUM_LARGE.height })
+        assertTrue(horizontalOnly.all { it.width * 100 - 5 >= 205 })
+
+        val verticalOnly = availableWidgetSizes(1, 1, 150, 205,
+            WIDGET_RESIZE_VERTICAL, 100, 5, Size.MEDIUM_WIDE)
+        assertTrue(verticalOnly.isNotEmpty())
+        assertTrue(verticalOnly.all { it.width == Size.MEDIUM_WIDE.width })
+        assertTrue(verticalOnly.all { it.height * 100 - 5 >= 205 })
+
+        val fixed = availableWidgetSizes(1, 1, 0, 0, 0, 100, 5, Size.MEDIUM)
+        assertEquals(listOf(Size.MEDIUM), fixed)
+    }
+
+    @Test fun nearestWidgetResizeChoosesOnlyAProviderSupportedSize() {
+        val supported = listOf(Size.MEDIUM_LARGE, Size.FULL_LARGE)
+        assertEquals(Size.FULL_LARGE, nearestWidgetSize(5.8f, 3f, supported))
+    }
+
     @Test fun onlyAValidDropMutatesTheBoard() {
         val a = Tile(kind = Kind.APP, cell = Cell(0, 0))
         val b = Tile(kind = Kind.PEOPLE, cell = Cell(4, 0))

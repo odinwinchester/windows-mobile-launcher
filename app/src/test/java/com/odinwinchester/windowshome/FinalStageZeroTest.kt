@@ -38,8 +38,13 @@ class FinalStageZeroTest {
     }
 
     @Test fun widgetPlacementUsesSupportedDimensionsWithoutSilentlyClipping() {
-        assertEquals(Size.WIDE, availableWidgetSize(120, 80, 50, 5))
-        assertEquals(Size.LARGE, availableWidgetSize(120, 180, 50, 5))
-        assertNull(availableWidgetSize(200, 180, 50, 5))
+        fun supported(minWidth: Int, minHeight: Int) = availableWidgetSizes(
+            minWidth, minHeight, 0, 0,
+            WIDGET_RESIZE_HORIZONTAL or WIDGET_RESIZE_VERTICAL, 50, 5
+        )
+
+        assertEquals(Size.MEDIUM_WIDE, supported(120, 80).firstOrNull())
+        assertEquals(Size.LARGE, supported(120, 180).firstOrNull())
+        assertNull(supported(200, 180).firstOrNull())
     }
 }

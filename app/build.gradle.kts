@@ -17,7 +17,7 @@ android {
         applicationId = "com.odinwinchester.windowshome"
         minSdk = 29
         targetSdk = 36
-        versionCode = 8
+        versionCode = 9
         versionName = "4.0"
         testInstrumentationRunner = "com.odinwinchester.windowshome.LauncherStartupTest"
     }

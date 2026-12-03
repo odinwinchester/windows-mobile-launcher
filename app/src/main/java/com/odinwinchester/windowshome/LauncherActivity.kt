@@ -494,24 +494,31 @@ class LauncherActivity : Activity() {
                 container.addView(face, params)
                 faces.add(face)
                 val id = widgetId(t.app)
-                val info = id?.let(widgetManager::getAppWidgetInfo)
-                if (id != null && info != null) {
-                    runCatching {
-                        val hosted = widgetHost.createView(this, id, info)
-                        val frame = WidgetTouchFrame(this) { face.performLongClick() }
-                        frame.addView(hosted, FrameLayout.LayoutParams(-1, -1))
-                        val widgetWidth = (params.width / resources.displayMetrics.density).toInt()
-                        val widgetHeight = (params.height / resources.displayMetrics.density).toInt()
-                        if (Build.VERSION.SDK_INT >= 31) {
-                            hosted.updateAppWidgetSize(Bundle(), listOf(android.util.SizeF(widgetWidth.toFloat(), widgetHeight.toFloat())))
-                        } else {
-                            @Suppress("DEPRECATION")
-                            hosted.updateAppWidgetSize(null, widgetWidth, widgetHeight, widgetWidth, widgetHeight)
+                if (id != null) {
+                    val info = runCatching { widgetManager.getAppWidgetInfo(id) }
+                        .onFailure { android.util.Log.w("LimiarWidgets", "Widget provider lookup failed", it) }
+                        .getOrNull()
+                    if (info == null) {
+                        showWidgetFallback(container, params, face, "Widget indisponível")
+                    } else {
+                        runCatching {
+                            val hosted = widgetHost.createView(this, id, info)
+                            val frame = WidgetTouchFrame(this) { face.performLongClick() }
+                            frame.addView(hosted, FrameLayout.LayoutParams(-1, -1))
+                            val widgetWidth = (params.width / resources.displayMetrics.density).toInt()
+                            val widgetHeight = (params.height / resources.displayMetrics.density).toInt()
+                            if (Build.VERSION.SDK_INT >= 31) {
+                                hosted.updateAppWidgetSize(Bundle(), listOf(android.util.SizeF(widgetWidth.toFloat(), widgetHeight.toFloat())))
+                            } else {
+                                @Suppress("DEPRECATION")
+                                hosted.updateAppWidgetSize(null, widgetWidth, widgetHeight, widgetWidth, widgetHeight)
+                            }
+                            container.addView(frame, FrameLayout.LayoutParams(params))
+                            widgetViews.add(face to frame)
+                        }.onFailure {
+                            android.util.Log.w("LimiarWidgets", "Widget view could not be attached", it)
+                            showWidgetFallback(container, params, face, "Falha ao carregar widget")
                         }
-                        container.addView(frame, FrameLayout.LayoutParams(params))
-                        widgetViews.add(face to frame)
-                    }.onFailure {
-                        android.util.Log.w("LimiarWidgets", "Widget view could not be attached", it)
                     }
                 }
             }
@@ -528,10 +535,29 @@ class LauncherActivity : Activity() {
                 }
             }
             backdropPresentation?.invoke()
-            val add = button("Adicionar blocos") { if (editing) showHomeEditMenu() else addOptions() }
-            container.addView(add, FrameLayout.LayoutParams(-2, -2).apply {
+            val homeActions = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val add = button("Adicionar blocos") { if (editing) showHomeEditMenu() else addOptions() }.apply {
+                textSize = 13f
+                setPadding(dp(4), 0, dp(4), 0)
+            }
+            val addWidget = button("Adicionar widgets", ::chooseWidget).apply {
+                textSize = 13f
+                setPadding(dp(4), 0, dp(4), 0)
+                contentDescription = "Adicionar widgets Android"
+            }
+            homeActions.addView(add, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                marginEnd = dp(4)
+            })
+            homeActions.addView(addWidget, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                marginStart = dp(4)
+            })
+            container.addView(homeActions, FrameLayout.LayoutParams(-1, -2).apply {
                 topMargin = bottom * stride + dp(8)
                 leftMargin = inset
+                rightMargin = inset
             })
             fun visible() {
                 val viewport = Rect()
@@ -643,10 +669,25 @@ class LauncherActivity : Activity() {
             var shown: Pair<Cell, Size>? = null
             var pendingDrop: List<Tile>? = null
             fun proposal(event: DragEvent, drag: TileDrag, tile: Tile): Pair<Cell, Size> =
-                if (drag.resizing) tile.cell to nearestTileSize(
-                    (event.x - inset) / stride - tile.cell.column, event.y / stride - tile.cell.row,
-                    TileGrid.columns - tile.cell.column)
-                else tileDestination((event.x - inset) / stride, event.y / stride,
+                if (drag.resizing) {
+                    val info = widgetId(tile.app)?.let(widgetManager::getAppWidgetInfo)
+                    val size = if (info == null) {
+                        nearestTileSize(
+                            (event.x - inset) / stride - tile.cell.column,
+                            event.y / stride - tile.cell.row,
+                            TileGrid.columns - tile.cell.column
+                        )
+                    } else {
+                        nearestWidgetSize(
+                            (event.x - inset) / stride - tile.cell.column,
+                            event.y / stride - tile.cell.row,
+                            widgetSizes(info, tile.size).filter {
+                                it.width <= TileGrid.columns - tile.cell.column
+                            }
+                        ) ?: tile.size
+                    }
+                    tile.cell to size
+                } else tileDestination((event.x - inset) / stride, event.y / stride,
                     drag.anchorX, drag.anchorY, tile.size) to tile.size
             fun clearDrag() {
                 hint.visibility = View.GONE
@@ -706,6 +747,34 @@ class LauncherActivity : Activity() {
             }
             scroll.post { if (container.isAttachedToWindow) { scroll.scrollTo(0, homeScroll); visible() } }
         }
+    }
+
+    private fun showWidgetFallback(
+        container: FrameLayout,
+        params: FrameLayout.LayoutParams,
+        face: TileFace,
+        message: String
+    ) {
+        val fallback = FrameLayout(this).apply {
+            setBackgroundColor(0xe61b1724.toInt())
+            isClickable = true
+            isFocusable = true
+            contentDescription = "$message. Toque para tentar novamente; pressione e segure para editar."
+        }
+        val label = TextView(this).apply {
+            text = "$message\nToque para tentar novamente"
+            gravity = Gravity.CENTER
+            textAlignment = View.TEXT_ALIGNMENT_CENTER
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+        }
+        fallback.addView(label, FrameLayout.LayoutParams(-1, -1))
+        fallback.setOnClickListener {
+            if (page == Page.HOME) render()
+        }
+        fallback.setOnLongClickListener { face.performLongClick() }
+        container.addView(fallback, FrameLayout.LayoutParams(params))
     }
 
     private fun renderApps() {
@@ -971,7 +1040,6 @@ class LauncherActivity : Activity() {
             add("Opções avançadas do bloco" to { editTile(selected) })
         }
         add("Papel de parede e blocos" to { showBackdropOptions(null) })
-        add("Adicionar widget" to ::chooseWidget)
         add("Preferências do Limiar" to ::options)
         add("Concluir edição" to ::goBack)
     })
@@ -1130,11 +1198,19 @@ class LauncherActivity : Activity() {
             }
     }
 
+    private fun widgetSizes(info: AppWidgetProviderInfo, currentSize: Size? = null): List<Size> {
+        val cellPixels = (root.width - root.paddingLeft - root.paddingRight - dp(24))
+            .coerceAtLeast(TileGrid.columns) / TileGrid.columns
+        return availableWidgetSizes(
+            dp(info.minWidth), dp(info.minHeight),
+            dp(info.minResizeWidth), dp(info.minResizeHeight),
+            info.resizeMode, cellPixels, dp(5), currentSize
+        )
+    }
+
     private fun finishWidget(info: AppWidgetProviderInfo) {
         val id = pendingWidget
-        val width = (root.width - root.paddingLeft - root.paddingRight - dp(24))
-            .coerceAtLeast(TileGrid.columns) / TileGrid.columns
-        val size = availableWidgetSize(info.minWidth, info.minHeight, width, dp(5))
+        val size = widgetSizes(info).firstOrNull()
         if (size == null) {
             cancelWidget()
             toast("Este widget exige um tamanho maior que os blocos disponíveis")
@@ -1302,8 +1378,20 @@ class LauncherActivity : Activity() {
         }
     }
 
-    private fun chooseTileSize(tile: Tile) = choose("Tamanho", Size.entries.map(Size::label)) {
-        update(TileGrid.place(tiles, tile.copy(size = Size.entries[it]), tile.cell))
+    private fun chooseTileSize(tile: Tile) {
+        val info = widgetId(tile.app)?.let(widgetManager::getAppWidgetInfo)
+        val choices = info?.let {
+            widgetSizes(it, tile.size).filter { size ->
+                size.width <= TileGrid.columns - tile.cell.column
+            }
+        } ?: Size.entries
+        if (choices.isEmpty()) {
+            toast("Este widget não permite outro tamanho")
+            return
+        }
+        choose("Tamanho", choices.map(Size::label)) { index ->
+            update(TileGrid.place(tiles, tile.copy(size = choices[index]), tile.cell))
+        }
     }
 
     private fun showColorGrid(title: String, choices: List<Pair<String, Int?>>, selected: Int?, pick: (Int?) -> Unit) {
