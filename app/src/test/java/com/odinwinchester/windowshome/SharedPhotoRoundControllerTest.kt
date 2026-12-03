@@ -113,7 +113,10 @@ class SharedPhotoRoundControllerTest {
 
         // It becomes eligible at the next round boundary, with the sequence
         // continuing rather than restarting at photo zero.
-        val secondDue = controller.dueAt("visible")!!
+        val secondDue = maxOf(
+            controller.dueAt("visible")!!,
+            controller.dueAt("offscreen")!!
+        )
         val secondRoundEnd = secondDue + config.durationMillis * 2 + config.sharedPhotoHoldMillis
         assertEquals(2L, controller.currentRound(secondRoundEnd))
         assertNotNull(controller.frame("offscreen", secondRoundEnd))
