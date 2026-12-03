@@ -32,7 +32,11 @@ internal class SharedPhotoRoundController(
         var dueAt: Long
     )
 
+    // Keep schedules for temporarily off-screen tiles, but only visible tiles
+    // participate in the current composition barrier.
     private val tiles = linkedMapOf<String, TileSchedule>()
+    private val visibleTiles = linkedSetOf<String>()
+    private val roundParticipants = linkedSetOf<String>()
     private var round = 0L
     private var photoIndex = 0
     private var lastNow = startAt
@@ -41,18 +45,37 @@ internal class SharedPhotoRoundController(
         require(photoCount >= 0)
         configs.forEach { (id, config) ->
             tiles[id] = TileSchedule(config, startAt + config.intervalMillis + staggerFor(id))
+            visibleTiles += id
+            roundParticipants += id
         }
     }
 
+    /**
+     * Updates the currently visible participants. A tile leaving the viewport
+     * is suspended and removed from this round's barrier, but its schedule is
+     * retained. A tile returning while another round is active rejoins the
+     * next round, so it cannot unexpectedly extend or reopen the composition
+     * that the visible tiles are already watching.
+     */
     fun updateParticipants(configs: Map<String, TileMotionConfig>, now: Long) {
         advance(now)
-        tiles.keys.retainAll(configs.keys)
+        val nextVisible = configs.keys
+        val wasEmpty = roundParticipants.isEmpty()
+        roundParticipants.retainAll(nextVisible)
+        visibleTiles.clear()
+        visibleTiles.addAll(nextVisible)
+
         configs.forEach { (id, config) ->
             val existing = tiles[id]
             if (existing == null) {
                 tiles[id] = TileSchedule(config, lastNow + config.intervalMillis + staggerFor(id))
+                if (wasEmpty) roundParticipants += id
             } else {
                 existing.config = config
+                if (id !in roundParticipants && wasEmpty) {
+                    existing.dueAt = lastNow + config.intervalMillis + staggerFor(id)
+                    roundParticipants += id
+                }
             }
         }
     }
@@ -72,15 +95,16 @@ internal class SharedPhotoRoundController(
 
     fun frame(tileId: String, now: Long): SharedPhotoTileFrame? {
         advance(now)
-        if (photoCount == 0) return null
+        if (photoCount == 0 || tileId !in roundParticipants) return null
         val schedule = tiles[tileId] ?: return null
         val time = lastNow
         val config = schedule.config
         val entranceCompleteAt = schedule.dueAt + config.durationMillis
-        val compositionCompleteAt = tiles.values.maxOfOrNull {
+        val participants = roundParticipants.mapNotNull(tiles::get)
+        val compositionCompleteAt = participants.maxOfOrNull {
             it.dueAt + it.config.durationMillis
         } ?: return null
-        val holdDuration = tiles.values.maxOfOrNull { it.config.sharedPhotoHoldMillis } ?: 0L
+        val holdDuration = participants.maxOfOrNull { it.config.sharedPhotoHoldMillis } ?: 0L
         val exitStartAt = compositionCompleteAt + holdDuration
         val exitEndAt = exitStartAt + config.durationMillis
         val (phase, progress) = when {
@@ -117,19 +141,25 @@ internal class SharedPhotoRoundController(
 
     private fun advance(now: Long) {
         lastNow = maxOf(lastNow, now)
-        if (photoCount == 0 || tiles.isEmpty()) return
+        if (photoCount == 0 || roundParticipants.isEmpty()) return
         var catchUpRounds = 0
         while (true) {
-            val compositionCompleteAt = tiles.values.maxOf { it.dueAt + it.config.durationMillis }
-            val holdDuration = tiles.values.maxOf { it.config.sharedPhotoHoldMillis }
+            val participants = roundParticipants.mapNotNull(tiles::get)
+            if (participants.isEmpty()) return
+            val compositionCompleteAt = participants.maxOf { it.dueAt + it.config.durationMillis }
+            val holdDuration = participants.maxOf { it.config.sharedPhotoHoldMillis }
             val exitCompleteAt = compositionCompleteAt + holdDuration +
-                (tiles.values.maxOf { it.config.durationMillis })
+                participants.maxOf { it.config.durationMillis }
             if (lastNow < exitCompleteAt) return
             round++
             photoIndex = (photoIndex + 1) % photoCount
+            // The next round snapshots whoever is visible at this boundary.
+            roundParticipants.clear()
+            roundParticipants.addAll(visibleTiles)
             tiles.forEach { (id, schedule) ->
                 schedule.dueAt = exitCompleteAt + schedule.config.intervalMillis + staggerFor(id)
             }
+            if (roundParticipants.isEmpty()) return
             catchUpRounds++
             if (catchUpRounds >= MAX_CATCH_UP_ROUNDS && lastNow >= exitCompleteAt) {
                 tiles.forEach { (id, schedule) ->
