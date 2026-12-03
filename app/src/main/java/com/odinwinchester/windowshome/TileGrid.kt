@@ -98,7 +98,9 @@ object TileGrid {
 }
 
 object TileCodec {
-    fun encode(tiles: List<Tile>): String = JSONArray().apply {
+    fun encode(tiles: List<Tile>): String {
+        require(WidgetIdentity.hasUniqueInstances(tiles)) { "A widget host ID can belong to only one tile" }
+        return JSONArray().apply {
         tiles.forEach { tile ->
             put(JSONObject().apply {
                 put("id", tile.id); put("kind", tile.kind.name); put("title", tile.title)
@@ -111,11 +113,13 @@ object TileCodec {
                 tile.colorFace?.let { put("color_face", it.toJson()) }
             })
         }
-    }.toString()
+        }.toString()
+    }
 
     fun decode(raw: String): List<Tile> {
         val array = JSONArray(raw)
         val tiles = mutableListOf<Tile>()
+        val widgetIds = mutableSetOf<Int>()
         for (i in 0 until array.length()) {
             val t = array.getJSONObject(i)
             val members = t.optJSONArray("children") ?: JSONArray()
@@ -135,6 +139,10 @@ object TileCodec {
                 motion,
                 colorFace
             )
+            // Older/corrupt layouts may contain the same Android host ID more than once.
+            // Keep the first tile and discard later aliases without releasing the shared host ID.
+            val hostId = widgetId(tile.app)
+            if (hostId != null && !widgetIds.add(hostId)) continue
             require(tiles.none { it.id == tile.id } && TileGrid.fits(tiles, tile, tile.cell))
             tiles.add(tile)
         }
