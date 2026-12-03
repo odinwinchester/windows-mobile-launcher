@@ -83,4 +83,40 @@ class SharedPhotoRoundControllerTest {
         assertTrue(dueAt >= 51_000L)
         assertEquals(SharedPhotoPhase.WAITING, controller.frame("tile", 50_000L)!!.phase)
     }
+
+    @Test
+    fun offscreenTileIsExcludedFromCurrentBarrierAndRejoinsNextRound() {
+        val config = TileMotionConfig(
+            durationMillis = 100L,
+            intervalMillis = 100L,
+            sharedPhotoHoldMillis = 100L
+        )
+        val controller = SharedPhotoRoundController(
+            linkedMapOf("visible" to config, "offscreen" to config), 2, 0L
+        )
+        val firstDue = controller.dueAt("visible")!!
+
+        // Scrolling the second tile away removes it from this round's barrier,
+        // without deleting its schedule or resetting the photo sequence.
+        controller.updateParticipants(mapOf("visible" to config), firstDue)
+        assertEquals(null, controller.frame("offscreen", firstDue))
+        val firstRoundEnd = firstDue + config.durationMillis * 3
+        assertEquals(1L, controller.currentRound(firstRoundEnd))
+        assertEquals(1, controller.currentPhotoIndex(firstRoundEnd))
+
+        // Returning mid-round does not reopen the composition or extend it.
+        controller.updateParticipants(
+            linkedMapOf("visible" to config, "offscreen" to config),
+            firstRoundEnd
+        )
+        assertEquals(null, controller.frame("offscreen", firstRoundEnd))
+
+        // It becomes eligible at the next round boundary, with the sequence
+        // continuing rather than restarting at photo zero.
+        val secondDue = controller.dueAt("visible")!!
+        val secondRoundEnd = secondDue + config.durationMillis * 3
+        assertEquals(2L, controller.currentRound(secondRoundEnd))
+        assertNotNull(controller.frame("offscreen", secondRoundEnd))
+        assertEquals(0, controller.currentPhotoIndex(secondRoundEnd))
+    }
 }
