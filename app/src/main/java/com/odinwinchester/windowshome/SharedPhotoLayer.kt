@@ -54,10 +54,10 @@ internal class SharedPhotoLayer(
 ) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val windowsPath = Path()
-    private val boardDestination = RectF()
     private var photoUri: Uri? = null
     private var boardWidth = 0
     private var boardHeight = 0
+    private var boardInset = 0
     private var active = false
 
     init {
@@ -71,11 +71,13 @@ internal class SharedPhotoLayer(
         uri: String?,
         width: Int,
         height: Int,
+        inset: Int,
         windows: List<SharedPhotoWindow>
     ) {
         photoUri = uri?.let(Uri::parse)
         boardWidth = width.coerceAtLeast(0)
         boardHeight = height.coerceAtLeast(0)
+        boardInset = inset.coerceAtLeast(0)
         windowsPath.reset()
         windows.forEach { window ->
             windowsPath.addRect(
@@ -83,7 +85,6 @@ internal class SharedPhotoLayer(
                 Path.Direction.CW
             )
         }
-        boardDestination.set(0f, 0f, boardWidth.toFloat(), boardHeight.toFloat())
         invalidate()
     }
 
@@ -109,7 +110,9 @@ internal class SharedPhotoLayer(
         if (bitmap.width <= 0 || bitmap.height <= 0) return
 
         val crop = photoFrame(bitmap.width, bitmap.height, boardWidth, boardHeight)
-        val destination = RectF(crop.left, crop.top, crop.right, crop.bottom)
+        val destination = RectF(
+            crop.left + boardInset, crop.top, crop.right + boardInset, crop.bottom
+        )
         val save = canvas.save()
         canvas.clipPath(windowsPath)
         canvas.drawBitmap(bitmap, null, destination, paint)
