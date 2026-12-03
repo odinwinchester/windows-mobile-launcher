@@ -25,13 +25,26 @@ class TileMotionConfigTest {
     }
 
     @Test
-    fun legacyLayoutsDecodeWithoutChangingTheirMotionBehavior() {
+    fun geometricColorFaceRoundTripsWithTwoOrMoreColors() {
+        val face = TileColorFace(colors = listOf(0xff6a1b9a.toInt(), 0xff3949ab.toInt(), 0xff00897b.toInt()))
+        val original = Tile(kind = Kind.APP, title = "Teste", colorFace = face)
+
+        val restored = TileCodec.decode(TileCodec.encode(listOf(original))).single()
+
+        assertEquals(face, restored.colorFace)
+    }
+
+    @Test
+    fun legacyLayoutsDecodeWithoutChangingTheirMotionOrColorFaceBehavior() {
         val legacy = """[{"id":"tile-1","kind":"APP","title":"App","size":"MEDIUM","x":0,"y":0,"children":[]}]"""
 
         val restored = TileCodec.decode(legacy).single()
 
         assertNull(restored.motion)
-        assertNull(TileCodec.decode(TileCodec.encode(listOf(restored))).single().motion)
+        assertNull(restored.colorFace)
+        val roundTrip = TileCodec.decode(TileCodec.encode(listOf(restored))).single()
+        assertNull(roundTrip.motion)
+        assertNull(roundTrip.colorFace)
     }
 
     @Test
