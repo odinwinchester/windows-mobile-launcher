@@ -40,6 +40,23 @@ internal class SharedPhotoRoundController(
     private var round = 0L
     private var photoIndex = 0
     private var lastNow = startAt
+    private var pausedAt: Long? = null
+
+    /** Freeze the round clock while the launcher suspends motion. */
+    fun setPaused(paused: Boolean, now: Long) {
+        if (paused) {
+            if (pausedAt == null) {
+                advance(now)
+                pausedAt = lastNow
+            }
+            return
+        }
+        val started = pausedAt ?: return
+        val pauseDuration = (now - started).coerceAtLeast(0L)
+        tiles.values.forEach { it.dueAt += pauseDuration }
+        lastNow += pauseDuration
+        pausedAt = null
+    }
 
     init {
         require(photoCount >= 0)
@@ -140,6 +157,7 @@ internal class SharedPhotoRoundController(
     internal fun dueAt(tileId: String): Long? = tiles[tileId]?.dueAt
 
     private fun advance(now: Long) {
+        if (pausedAt != null) return
         lastNow = maxOf(lastNow, now)
         if (photoCount == 0 || roundParticipants.isEmpty()) return
         var catchUpRounds = 0
