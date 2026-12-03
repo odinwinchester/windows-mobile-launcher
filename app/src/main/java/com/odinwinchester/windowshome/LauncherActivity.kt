@@ -385,20 +385,22 @@ class LauncherActivity : Activity() {
     }
 
     private fun update(next: List<Tile>, restoredAppearance: JSONObject? = null) {
-        if (next == tiles && restoredAppearance == null) return
+        val safeNext = WidgetIdentity.uniqueInstances(next)
+        if (safeNext.size != next.size) toast("Uma instância de widget repetida foi removida do layout")
+        if (safeNext == tiles && restoredAppearance == null) return
         val editor = prefs.edit().putString("tiles_previous", TileCodec.encode(tiles))
-            .putString("tiles", TileCodec.encode(next))
+            .putString("tiles", TileCodec.encode(safeNext))
         if (restoredAppearance != null) editor.putString(PENDING_APPEARANCE_RESTORE, restoredAppearance.toString())
             .remove("photos")
         if (!editor.commit()) {
             toast("Falha ao salvar os blocos")
             return
         }
-        val retainedWidgets = next.mapNotNull { widgetId(it.app) }.toSet()
+        val retainedWidgets = safeNext.mapNotNull { widgetId(it.app) }.toSet()
         for (id in tiles.mapNotNull { widgetId(it.app) }) if (id !in retainedWidgets)
             runCatching { widgetHost.deleteAppWidgetId(id) }
-        val changedKinds = tiles.map(Tile::kind).toSet() != next.map(Tile::kind).toSet()
-        tiles = next
+        val changedKinds = tiles.map(Tile::kind).toSet() != safeNext.map(Tile::kind).toSet()
+        tiles = safeNext
         if (restoredAppearance != null) {
             recreate()
             return
@@ -449,6 +451,7 @@ class LauncherActivity : Activity() {
             val widgetViews = mutableListOf<Pair<TileFace, View>>()
             val installed = apps.associateBy(InstalledApp::key)
             val bottom = tiles.maxOfOrNull { it.cell.row + it.size.height } ?: 1
+            val renderedWidgetIds = mutableSetOf<Int>()
             val gridWidth = stride * TileGrid.columns
             val gridHeight = maxOf(bottom * stride, scroll.height)
             container.minimumHeight = maxOf(scroll.height, bottom * stride + dp(85))
@@ -517,29 +520,34 @@ class LauncherActivity : Activity() {
                 faces.add(face)
                 val id = widgetId(t.app)
                 if (id != null) {
-                    val info = runCatching { widgetManager.getAppWidgetInfo(id) }
-                        .onFailure { android.util.Log.w("LimiarWidgets", "Widget provider lookup failed", it) }
-                        .getOrNull()
-                    if (info == null) {
-                        showWidgetFallback(container, params, face, "Widget indisponível")
+                    if (!renderedWidgetIds.add(id)) {
+                        android.util.Log.e("LimiarWidgets", "Duplicate AppWidgetHost ID $id; refusing a second host view")
+                        showWidgetFallback(container, params, face, "Widget duplicado")
                     } else {
-                        runCatching {
-                            val hosted = widgetHost.createView(this, id, info)
-                            val frame = WidgetTouchFrame(this) { face.performLongClick() }
-                            frame.addView(hosted, FrameLayout.LayoutParams(-1, -1))
-                            val widgetWidth = (params.width / resources.displayMetrics.density).toInt()
-                            val widgetHeight = (params.height / resources.displayMetrics.density).toInt()
-                            if (Build.VERSION.SDK_INT >= 31) {
-                                hosted.updateAppWidgetSize(Bundle(), listOf(android.util.SizeF(widgetWidth.toFloat(), widgetHeight.toFloat())))
-                            } else {
-                                @Suppress("DEPRECATION")
-                                hosted.updateAppWidgetSize(null, widgetWidth, widgetHeight, widgetWidth, widgetHeight)
+                        val info = runCatching { widgetManager.getAppWidgetInfo(id) }
+                            .onFailure { android.util.Log.w("LimiarWidgets", "Widget provider lookup failed", it) }
+                            .getOrNull()
+                        if (info == null) {
+                            showWidgetFallback(container, params, face, "Widget indisponível")
+                        } else {
+                            runCatching {
+                                val hosted = widgetHost.createView(this, id, info)
+                                val frame = WidgetTouchFrame(this) { face.performLongClick() }
+                                frame.addView(hosted, FrameLayout.LayoutParams(-1, -1))
+                                val widgetWidth = (params.width / resources.displayMetrics.density).toInt()
+                                val widgetHeight = (params.height / resources.displayMetrics.density).toInt()
+                                if (Build.VERSION.SDK_INT >= 31) {
+                                    hosted.updateAppWidgetSize(Bundle(), listOf(android.util.SizeF(widgetWidth.toFloat(), widgetHeight.toFloat())))
+                                } else {
+                                    @Suppress("DEPRECATION")
+                                    hosted.updateAppWidgetSize(null, widgetWidth, widgetHeight, widgetWidth, widgetHeight)
+                                }
+                                container.addView(frame, FrameLayout.LayoutParams(params))
+                                widgetViews.add(face to frame)
+                            }.onFailure {
+                                android.util.Log.w("LimiarWidgets", "Widget view could not be attached", it)
+                                showWidgetFallback(container, params, face, "Falha ao carregar widget")
                             }
-                            container.addView(frame, FrameLayout.LayoutParams(params))
-                            widgetViews.add(face to frame)
-                        }.onFailure {
-                            android.util.Log.w("LimiarWidgets", "Widget view could not be attached", it)
-                            showWidgetFallback(container, params, face, "Falha ao carregar widget")
                         }
                     }
                 }
