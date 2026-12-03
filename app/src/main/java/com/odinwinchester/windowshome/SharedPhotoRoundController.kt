@@ -60,8 +60,8 @@ internal class SharedPhotoRoundController(
     fun updateParticipants(configs: Map<String, TileMotionConfig>, now: Long) {
         advance(now)
         val nextVisible = configs.keys
-        val wasEmpty = roundParticipants.isEmpty()
         roundParticipants.retainAll(nextVisible)
+        val wasEmpty = roundParticipants.isEmpty()
         visibleTiles.clear()
         visibleTiles.addAll(nextVisible)
 
