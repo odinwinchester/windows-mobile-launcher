@@ -60,9 +60,16 @@ internal class SharedPhotoRoundController(
 
     fun setPhotoCount(count: Int, now: Long) {
         require(count >= 0)
+        val wasDisabled = photoCount == 0
         advance(now)
         photoCount = count
         photoIndex = if (count == 0) 0 else photoIndex % count
+        if (wasDisabled && count > 0) {
+            roundStartAt = lastNow
+            tiles.forEach { (id, schedule) ->
+                schedule.dueAt = lastNow + schedule.config.intervalMillis + staggerFor(id)
+            }
+        }
     }
 
     fun frame(tileId: String, now: Long): SharedPhotoTileFrame? {
