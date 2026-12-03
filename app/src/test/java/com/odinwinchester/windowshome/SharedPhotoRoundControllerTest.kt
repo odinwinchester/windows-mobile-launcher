@@ -7,7 +7,7 @@ import org.junit.Test
 
 class SharedPhotoRoundControllerTest {
     @Test
-    fun tilesKeepIndependentTimingButShareOnePhotoIndexUntilAllFinish() {
+    fun everyTileKeepsItsWindowOpenUntilTheLastTileEntersAndGlobalHoldEnds() {
         val fast = TileMotionConfig(
             effects = listOf(TileMotionEffect.FADE, TileMotionEffect.SLIDE),
             direction = TileMotionDirection.RIGHT,
@@ -22,20 +22,27 @@ class SharedPhotoRoundControllerTest {
             intervalMillis = 1_000L,
             sharedPhotoHoldMillis = 1_200L
         )
-        val configs = linkedMapOf("fast" to fast, "slow" to slow)
-        val controller = SharedPhotoRoundController(configs, photoCount = 3, startAt = 0L)
-        val fastComplete = controller.dueAt("fast")!! + fast.durationMillis * 2 + fast.sharedPhotoHoldMillis
-        val slowComplete = controller.dueAt("slow")!! + slow.durationMillis * 2 + slow.sharedPhotoHoldMillis
-        val firstComplete = minOf(fastComplete, slowComplete)
-        val lastComplete = maxOf(fastComplete, slowComplete)
+        val controller = SharedPhotoRoundController(linkedMapOf("fast" to fast, "slow" to slow), 3, 0L)
+        val fastDue = controller.dueAt("fast")!!
+        val slowDue = controller.dueAt("slow")!!
+        val lastEntrance = maxOf(fastDue + fast.durationMillis, slowDue + slow.durationMillis)
+        val globalHoldEnd = lastEntrance + 1_200L
 
-        val early = controller.frame(if (fastComplete < slowComplete) "fast" else "slow", firstComplete)
-        assertNotNull(early)
-        assertEquals(SharedPhotoPhase.COMPLETE, early!!.phase)
-        assertEquals(0, controller.currentPhotoIndex(firstComplete))
+        val fastAfterEntering = controller.frame("fast", fastDue + fast.durationMillis + 10L)!!
+        assertEquals(SharedPhotoPhase.HOLDING, fastAfterEntering.phase)
+        assertEquals(0, fastAfterEntering.photoIndex)
 
-        assertEquals(1, controller.currentPhotoIndex(lastComplete))
-        assertEquals(1L, controller.currentRound(lastComplete))
+        val fastDuringGlobalHold = controller.frame("fast", globalHoldEnd - 1L)!!
+        assertEquals(SharedPhotoPhase.HOLDING, fastDuringGlobalHold.phase)
+
+        val fastExit = controller.frame("fast", globalHoldEnd + 100L)!!
+        val slowExit = controller.frame("slow", globalHoldEnd + 100L)!!
+        assertEquals(SharedPhotoPhase.EXITING, fastExit.phase)
+        assertEquals(SharedPhotoPhase.EXITING, slowExit.phase)
+
+        val lastExit = globalHoldEnd + maxOf(fast.durationMillis, slow.durationMillis)
+        assertEquals(1, controller.currentPhotoIndex(lastExit))
+        assertEquals(1L, controller.currentRound(lastExit))
     }
 
     @Test
@@ -58,7 +65,8 @@ class SharedPhotoRoundControllerTest {
         assertEquals(config.photoExitEffects, entering.exitEffects)
         assertEquals(config.direction, entering.direction)
 
-        val exiting = controller.frame("tile", dueAt + config.durationMillis + config.sharedPhotoHoldMillis + 150L)!!
+        val exitStart = dueAt + config.durationMillis + config.sharedPhotoHoldMillis
+        val exiting = controller.frame("tile", exitStart + 150L)!!
         assertEquals(SharedPhotoPhase.EXITING, exiting.phase)
         assertTrue(exiting.progress in 0.49f..0.51f)
     }
