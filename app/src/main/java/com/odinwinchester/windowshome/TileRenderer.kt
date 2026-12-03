@@ -197,6 +197,17 @@ class TileFace internal constructor(
     private var appointments: List<Appointment>? = null
     private var cachedCycle = emptyList<Appointment>()
 
+    // Null keeps the legacy renderer untouched until the shared-photo controller
+    // explicitly supplies a frame for this tile.
+    private var sharedPhotoFrame: SharedPhotoTileFrame? = null
+
+    internal fun updateSharedPhotoFrame(frame: SharedPhotoTileFrame?) {
+        if (sharedPhotoFrame == frame) return
+        sharedPhotoFrame = frame
+        invalidate()
+    }
+
+
     private fun visibleSummary(): String? {
         if (!NoticeFeed.connected || tile.kind == Kind.APP && appPackage == null) return null
         val current = NoticeFeed.items
@@ -342,8 +353,29 @@ class TileFace internal constructor(
         val w = width.toFloat()
         val h = height.toFloat()
         bounds.set(0f, 0f, w, h)
-        canvas.save()
+        val outerSave = canvas.save()
         canvas.clipRect(bounds)
+        val sharedFrame = sharedPhotoFrame
+        val sharedTransform = sharedFrame?.let {
+            SharedPhotoReveal.transform(it, tile.id, w, h)
+        }
+        if (sharedTransform != null && sharedFrame?.phase != SharedPhotoPhase.WAITING &&
+            sharedFrame?.phase != SharedPhotoPhase.COMPLETE) {
+            canvas.saveLayerAlpha(bounds, (sharedTransform.alpha * 255f).roundToInt().coerceIn(0, 255))
+            canvas.translate(w / 2f + sharedTransform.translationX, h / 2f + sharedTransform.translationY)
+            if (sharedTransform.rotationY != 0f) {
+                flipCamera.save()
+                flipCamera.setLocation(0f, 0f, -max(8f, w / 36f))
+                flipCamera.rotateY(sharedTransform.rotationY)
+                flipCamera.getMatrix(flipMatrix)
+                flipCamera.restore()
+                flipMatrix.preTranslate(-w / 2f, -h / 2f)
+                flipMatrix.postTranslate(w / 2f, h / 2f)
+                canvas.concat(flipMatrix)
+            }
+            canvas.scale(sharedTransform.scaleX, sharedTransform.scaleY)
+            canvas.translate(-w / 2f, -h / 2f)
+        }
         val locked = keyguard?.isDeviceLocked == true
         val appEffect = (historicalContent as? HistoricalEffect)?.takeIf {
             presenting && !locked && motionAllowed() && (height < 56f * density || peekSummary() == null)
@@ -358,7 +390,7 @@ class TileFace internal constructor(
         if (turning != null && turning.isTransitioning) {
             val angle = turning.flipAngle
             if (kotlin.math.abs(angle) >= 89.9f) {
-                canvas.restore()
+                canvas.restoreToCount(outerSave)
                 return
             }
             flipCamera.save()
@@ -453,7 +485,7 @@ class TileFace internal constructor(
             canvas.drawRect(1f, 1f, w - 1, h - 1, ink)
             ink.style = Paint.Style.FILL
         }
-        canvas.restore()
+        canvas.restoreToCount(outerSave)
     }
 
     private fun drawSurface(canvas: Canvas, locked: Boolean) {
