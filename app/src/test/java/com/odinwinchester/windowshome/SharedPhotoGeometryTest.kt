@@ -38,8 +38,8 @@ class SharedPhotoGeometryTest {
 
     @Test
     fun excludesAndroidWidgetTilesFromPhotoApertures() {
-        val normal = Tile(id = "normal", kind = Kind.APP, cell = Cell(0, 0))
-        val widget = Tile(id = "widget", kind = Kind.CLOCK, cell = Cell(1, 0))
+        val normal = Tile(id = "normal", kind = Kind.APP, size = Size.SMALL, cell = Cell(0, 0))
+        val widget = Tile(id = "widget", kind = Kind.CLOCK, size = Size.SMALL, cell = Cell(1, 0))
 
         val windows = SharedPhotoGeometry.windows(
             tiles = listOf(normal, widget),
