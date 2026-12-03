@@ -69,17 +69,18 @@ internal class SharedPhotoRoundController(
         advance(now)
         if (photoCount == 0) return null
         val schedule = tiles[tileId] ?: return null
+        val time = lastNow
         val config = schedule.config
         val enterEnd = schedule.dueAt + config.durationMillis
         val holdEnd = enterEnd + config.sharedPhotoHoldMillis
         val exitEnd = holdEnd + config.durationMillis
         val (phase, progress) = when {
-            now < schedule.dueAt -> SharedPhotoPhase.WAITING to 0f
-            now < enterEnd -> SharedPhotoPhase.ENTERING to
-                ((now - schedule.dueAt).toFloat() / config.durationMillis).coerceIn(0f, 1f)
-            now < holdEnd -> SharedPhotoPhase.HOLDING to 1f
-            now < exitEnd -> SharedPhotoPhase.EXITING to
-                ((now - holdEnd).toFloat() / config.durationMillis).coerceIn(0f, 1f)
+            time < schedule.dueAt -> SharedPhotoPhase.WAITING to 0f
+            time < enterEnd -> SharedPhotoPhase.ENTERING to
+                ((time - schedule.dueAt).toFloat() / config.durationMillis).coerceIn(0f, 1f)
+            time < holdEnd -> SharedPhotoPhase.HOLDING to 1f
+            time < exitEnd -> SharedPhotoPhase.EXITING to
+                ((time - holdEnd).toFloat() / config.durationMillis).coerceIn(0f, 1f)
             else -> SharedPhotoPhase.COMPLETE to 1f
         }
         return SharedPhotoTileFrame(
@@ -108,6 +109,7 @@ internal class SharedPhotoRoundController(
     private fun advance(now: Long) {
         lastNow = maxOf(lastNow, now)
         if (photoCount == 0 || tiles.isEmpty()) return
+        var catchUpRounds = 0
         while (true) {
             val roundCompleteAt = tiles.values.maxOf { schedule ->
                 schedule.dueAt + schedule.config.durationMillis * 2 +
@@ -125,10 +127,23 @@ internal class SharedPhotoRoundController(
                     completedAt + schedule.config.intervalMillis + staggerFor(id)
                 )
             }
+            catchUpRounds++
+            if (catchUpRounds >= MAX_CATCH_UP_ROUNDS && lastNow >= roundStartAt) {
+                // Avoid replaying an unbounded number of invisible rounds after a long pause.
+                roundStartAt = lastNow
+                round++
+                photoIndex = (photoIndex + 1) % photoCount
+                tiles.forEach { (id, schedule) ->
+                    schedule.dueAt = lastNow + schedule.config.intervalMillis + staggerFor(id)
+                }
+                return
+            }
         }
     }
 
     companion object {
+        private const val MAX_CATCH_UP_ROUNDS = 256
+
         internal fun staggerFor(tileId: String): Long =
             Math.floorMod(tileId.hashCode(), 1_501).toLong()
     }
