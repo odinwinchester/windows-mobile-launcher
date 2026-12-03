@@ -674,7 +674,9 @@ class LauncherActivity : Activity() {
                         nearestWidgetSize(
                             (event.x - inset) / stride - tile.cell.column,
                             event.y / stride - tile.cell.row,
-                            widgetSizes(info, tile.size)
+                            widgetSizes(info, tile.size).filter {
+                                it.width <= TileGrid.columns - tile.cell.column
+                            }
                         ) ?: tile.size
                     }
                     tile.cell to size
@@ -1343,7 +1345,11 @@ class LauncherActivity : Activity() {
 
     private fun chooseTileSize(tile: Tile) {
         val info = widgetId(tile.app)?.let(widgetManager::getAppWidgetInfo)
-        val choices = info?.let { widgetSizes(it, tile.size) } ?: Size.entries
+        val choices = info?.let {
+            widgetSizes(it, tile.size).filter { size ->
+                size.width <= TileGrid.columns - tile.cell.column
+            }
+        } ?: Size.entries
         if (choices.isEmpty()) {
             toast("Este widget não permite outro tamanho")
             return
