@@ -104,6 +104,7 @@ class LauncherActivity : Activity() {
     private lateinit var appearance: AppearancePreferences
     private var tileFaces = emptyList<TileFace>()
     private var sharedPhotoLayer: SharedPhotoLayer? = null
+    private var sharedPhotoController: SharedPhotoRoundController? = null
     private val homeAccentButtons = mutableListOf<Button>()
     private var appSearchField: EditText? = null
     private var appMoreButton: Button? = null
@@ -119,11 +120,17 @@ class LauncherActivity : Activity() {
         override fun onChange(selfChange: Boolean) = syncTileMotion()
     }
 
-    private fun syncTileMotion() {
+    private fun motionShouldBePaused(): Boolean {
         val interactive = getSystemService(android.os.PowerManager::class.java)?.isInteractive != false
         val locked = getSystemService(android.app.KeyguardManager::class.java)?.isDeviceLocked == true
         val scale = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
-        coordinator.setMotionSuspended(editing || !interactive || locked || scale == 0f)
+        return !running || editing || !interactive || locked || scale == 0f
+    }
+
+    private fun syncTileMotion() {
+        val paused = motionShouldBePaused()
+        coordinator.setMotionSuspended(paused)
+        sharedPhotoController?.setPaused(paused, android.os.SystemClock.uptimeMillis())
     }
 
     private val timeEvents = object : BroadcastReceiver() {
@@ -131,6 +138,7 @@ class LauncherActivity : Activity() {
             when (intent.action) {
                 Intent.ACTION_SCREEN_OFF -> {
                     coordinator.setMotionSuspended(true)
+                    sharedPhotoController?.setPaused(true, android.os.SystemClock.uptimeMillis())
                     return
                 }
                 Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
@@ -257,6 +265,7 @@ class LauncherActivity : Activity() {
         locationRequest?.cancel()
         locationRequest = null
         NoticeFeed.changed = null
+        sharedPhotoController?.setPaused(true, android.os.SystemClock.uptimeMillis())
         coordinator.setActive(false)
         data.stop()
         super.onPause()
@@ -413,6 +422,7 @@ class LauncherActivity : Activity() {
         editPresentation = null
         backdropPresentation = null
         sharedPhotoLayer = null
+        sharedPhotoController = null
         refreshWindowWallpaper()
         tileFaces = emptyList()
         homeAccentButtons.clear()
@@ -542,12 +552,15 @@ class LauncherActivity : Activity() {
             val sharedPhotoConfigs = faces.asSequence()
                 .filterNot { it.tile.id in widgetTileIds }
                 .associate { face -> face.tile.id to (face.tile.motion ?: TileMotionConfig()) }
-            val sharedPhotoController = if (sharedPhotoUris.isNotEmpty() &&
+            sharedPhotoController = if (sharedPhotoUris.isNotEmpty() &&
                 photoWindows.isNotEmpty() && sharedPhotoConfigs.isNotEmpty()) {
                 SharedPhotoRoundController(
                     sharedPhotoConfigs, sharedPhotoUris.size, android.os.SystemClock.uptimeMillis()
                 )
             } else null
+            sharedPhotoController?.setPaused(
+                motionShouldBePaused(), android.os.SystemClock.uptimeMillis()
+            )
             var activeSharedPhotoIndex = -1
             faces.forEach { face ->
                 face.setSharedPhotoFrameProvider { now ->
