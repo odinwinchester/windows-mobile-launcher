@@ -19,13 +19,13 @@ data class TileColorFace(
 
     internal fun toJson(): JSONObject = JSONObject()
         .put("layout", layout.name)
-        .put("colors", JSONArray().apply { colors.forEach(::put) })
+        .put("colors", JSONArray().apply { colors.forEach { color -> put(color) } })
 
     companion object {
         internal fun fromJson(json: JSONObject): TileColorFace {
             val colors = json.getJSONArray("colors")
             return TileColorFace(
-                colors = (0 until colors.length()).map(colors::getInt),
+                colors = (0 until colors.length()).map { index -> colors.getInt(index) },
                 layout = TileColorLayout.valueOf(
                     json.optString("layout", TileColorLayout.GEOMETRIC.name)
                 )
