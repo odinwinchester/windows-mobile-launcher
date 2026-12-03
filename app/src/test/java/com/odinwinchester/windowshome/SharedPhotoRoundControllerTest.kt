@@ -85,6 +85,37 @@ class SharedPhotoRoundControllerTest {
     }
 
     @Test
+    fun pauseFreezesRoundAndShiftsSchedulesOnResume() {
+        val config = TileMotionConfig(
+            durationMillis = 200L,
+            intervalMillis = 1_000L,
+            sharedPhotoHoldMillis = 500L
+        )
+        val controller = SharedPhotoRoundController(mapOf("tile" to config), 3, 0L)
+        val dueAt = controller.dueAt("tile")!!
+        val pauseAt = dueAt + 100L
+
+        val beforePause = controller.frame("tile", pauseAt)!!
+        assertEquals(SharedPhotoPhase.ENTERING, beforePause.phase)
+        assertTrue(beforePause.progress in 0.49f..0.51f)
+
+        controller.setPaused(true, pauseAt)
+        val longAfterPause = pauseAt + 60_000L
+        val stillPaused = controller.frame("tile", longAfterPause)!!
+        assertEquals(SharedPhotoPhase.ENTERING, stillPaused.phase)
+        assertTrue(stillPaused.progress in 0.49f..0.51f)
+        assertEquals(0L, controller.currentRound(longAfterPause))
+
+        controller.setPaused(false, longAfterPause)
+        val resumed = controller.frame("tile", longAfterPause)!!
+        assertEquals(SharedPhotoPhase.ENTERING, resumed.phase)
+        assertTrue(resumed.progress in 0.49f..0.51f)
+
+        val entranceEnd = controller.frame("tile", longAfterPause + 100L)!!
+        assertEquals(SharedPhotoPhase.HOLDING, entranceEnd.phase)
+    }
+
+    @Test
     fun offscreenTileIsExcludedFromCurrentBarrierAndRejoinsNextRound() {
         val config = TileMotionConfig(
             durationMillis = 120L,
