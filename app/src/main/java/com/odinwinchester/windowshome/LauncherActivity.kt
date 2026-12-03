@@ -103,6 +103,7 @@ class LauncherActivity : Activity() {
     private var lastCalendarMinute = -1L
     private lateinit var appearance: AppearancePreferences
     private var tileFaces = emptyList<TileFace>()
+    private var sharedPhotoLayer: SharedPhotoLayer? = null
     private val homeAccentButtons = mutableListOf<Button>()
     private var appSearchField: EditText? = null
     private var appMoreButton: Button? = null
@@ -198,7 +199,12 @@ class LauncherActivity : Activity() {
         }
         setContentView(root)
         root.requestApplyInsets()
-        data = TileData(applicationContext) { if (running) coordinator.redraw() }
+        data = TileData(applicationContext) {
+            if (running) {
+                coordinator.redraw()
+                sharedPhotoLayer?.invalidate()
+            }
+        }
         weather = Weather(prefs) { if (running) coordinator.redraw() }
         coordinator = TileCoordinator(::minute)
         drawer = AppDrawer(this) { if (running) refreshApps() }
@@ -406,6 +412,7 @@ class LauncherActivity : Activity() {
         coordinator.setVisible(emptySet())
         editPresentation = null
         backdropPresentation = null
+        sharedPhotoLayer = null
         refreshWindowWallpaper()
         tileFaces = emptyList()
         homeAccentButtons.clear()
@@ -432,7 +439,12 @@ class LauncherActivity : Activity() {
             val widgetViews = mutableListOf<Pair<TileFace, View>>()
             val installed = apps.associateBy(InstalledApp::key)
             val bottom = tiles.maxOfOrNull { it.cell.row + it.size.height } ?: 1
+            val gridWidth = stride * TileGrid.columns
+            val gridHeight = maxOf(bottom * stride, scroll.height)
             container.minimumHeight = maxOf(scroll.height, bottom * stride + dp(85))
+            val photoLayer = SharedPhotoLayer(this) { uri, pixels -> data.image(uri, pixels) }
+            sharedPhotoLayer = photoLayer
+            container.addView(photoLayer, 0, FrameLayout.LayoutParams(-1, gridHeight))
             for (t in tiles) {
                 val app = installed[t.app]
                 val face = TileFace(this, t, data, weather, { readablePhotos },
@@ -523,9 +535,10 @@ class LauncherActivity : Activity() {
                 }
             }
             tileFaces = faces
+            val widgetTileIds = widgetViews.mapTo(mutableSetOf()) { it.first.tile.id }
+            val photoWindows = SharedPhotoGeometry.windows(tiles, stride, inset, gap, widgetTileIds)
+            photoLayer.configure(appearance.sharedPhotos.firstOrNull(), gridWidth, gridHeight, inset, photoWindows)
             backdropPresentation = {
-                val gridWidth = stride * TileGrid.columns
-                val gridHeight = maxOf(bottom * stride, scroll.height)
                 for (face in faces) {
                     val mode = appearance.mode(face.tile.id)
                     face.updateBackdrop(if (mode == BackdropMode.SOLID) null else TileBackdrop(
