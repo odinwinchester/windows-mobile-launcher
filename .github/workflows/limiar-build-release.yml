@@ -1,4 +1,5 @@
 # This branch runs the same unit-test and lint gate as main; release signing stays restricted.
+# Validate per-tile settings, color faces, shared-photo rounds, and photo sequence persistence.
 name: Limiar — Compilar Release privada
 on:
   push:
