@@ -1,3 +1,4 @@
+# This branch runs the same unit-test and lint gate as main; release signing stays restricted.
 name: Limiar — Compilar Release privada
 on:
   push:
