@@ -58,6 +58,21 @@ class TileMotionPlaybackTest {
         assertEquals(TileMotionDirection.DOWN_RIGHT, explicit.sample(1_000).direction)
     }
 
+    @Test fun configuredEffectsProduceDistinctVisibleTransforms() {
+        val slide = TileMotionSample(TileMotionEffect.SLIDE, TileMotionDirection.LEFT, 0, .5f, 16, true)
+        val slideTransform = TileMotionTransform.calculate(slide, 100f, 80f)
+        assertEquals(-50f, slideTransform.translationX, .001f)
+
+        val fade = TileMotionSample(TileMotionEffect.FADE, TileMotionDirection.DOWN, 0, .4f, 16, true)
+        assertEquals(.4f, TileMotionTransform.calculate(fade, 100f, 80f).alpha, .001f)
+
+        val zoom = TileMotionSample(TileMotionEffect.ZOOM, TileMotionDirection.AUTO, 0, .5f, 16, true)
+        assertEquals(.86f, TileMotionTransform.calculate(zoom, 100f, 80f).scaleX, .001f)
+
+        val flip = TileMotionSample(TileMotionEffect.FLIP, TileMotionDirection.AUTO, 0, .5f, 16, true)
+        assertEquals(90f, TileMotionTransform.calculate(flip, 100f, 80f).rotationY, .001f)
+    }
+
     @Test fun invalidNegativeElapsedTimeStartsAtTheBeginning() {
         val config = TileMotionConfig(
             effects = listOf(TileMotionEffect.FLIP, TileMotionEffect.PEEK),
