@@ -31,7 +31,8 @@ data class Tile(
     val color: Int? = null,
     val image: String? = null,
     val app: String? = null,
-    val children: List<FolderApp> = emptyList()
+    val children: List<FolderApp> = emptyList(),
+    val motion: TileMotionConfig? = null
 )
 
 data class FolderApp(val key: String, val label: String)
@@ -105,6 +106,7 @@ object TileCodec {
                 put("children", JSONArray().apply {
                     tile.children.forEach { put(JSONObject().put("key", it.key).put("label", it.label)) }
                 })
+                tile.motion?.let { put("motion", it.toJson()) }
             })
         }
     }.toString()
@@ -115,13 +117,18 @@ object TileCodec {
         for (i in 0 until array.length()) {
             val t = array.getJSONObject(i)
             val members = t.optJSONArray("children") ?: JSONArray()
+            val motion = t.optJSONObject("motion")?.let { json ->
+                runCatching { TileMotionConfig.fromJson(json) }.getOrNull()
+            }
             val tile = Tile(t.getString("id"), Kind.valueOf(t.getString("kind")), t.getString("title"),
                 Size.valueOf(t.getString("size")), Cell(t.getInt("x"), t.getInt("y")),
                 t.optInt("color").takeUnless { t.isNull("color") },
                 t.optString("image").takeUnless { t.isNull("image") },
                 t.optString("app").takeUnless { t.isNull("app") },
                 (0 until members.length()).map { members.getJSONObject(it) }
-                    .map { FolderApp(it.getString("key"), it.getString("label")) })
+                    .map { FolderApp(it.getString("key"), it.getString("label")) },
+                motion
+            )
             require(tiles.none { it.id == tile.id } && TileGrid.fits(tiles, tile, tile.cell))
             tiles.add(tile)
         }
