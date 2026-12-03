@@ -16,7 +16,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   tests:
-    if: ${{ github.event.repository.private && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/development/limiar-reconstrucao-metro' && (inputs.confirm == 'LIMIAR_RELEASE_PRIVADA' || inputs.confirm == 'LIMIAR_TESTES'))) }}
+    if: ${{ github.event.repository.private && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && ((github.ref == 'refs/heads/development/limiar-reconstrucao-metro' && (inputs.confirm == 'LIMIAR_RELEASE_PRIVADA' || inputs.confirm == 'LIMIAR_TESTES')) || (github.ref == 'refs/heads/development/android-widgets-live-tiles' && inputs.confirm == 'LIMIAR_TESTES')))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
