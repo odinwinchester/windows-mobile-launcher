@@ -49,3 +49,47 @@ internal class TileMotionPlayback(
         )
     }
 }
+
+
+/** Canvas-space transform for a configured app-tile transition. */
+internal data class TileMotionTransform(
+    val translationX: Float = 0f,
+    val translationY: Float = 0f,
+    val alpha: Float = 1f,
+    val scaleX: Float = 1f,
+    val scaleY: Float = 1f,
+    val rotationY: Float = 0f
+) {
+    companion object {
+        fun calculate(sample: TileMotionSample, width: Float, height: Float): TileMotionTransform {
+            val p = sample.progress.coerceIn(0f, 1f)
+            val remaining = 1f - p
+            val (dx, dy) = when (sample.direction) {
+                TileMotionDirection.LEFT -> -width to 0f
+                TileMotionDirection.RIGHT -> width to 0f
+                TileMotionDirection.UP -> 0f to -height
+                TileMotionDirection.DOWN -> 0f to height
+                TileMotionDirection.UP_LEFT -> -width to -height
+                TileMotionDirection.UP_RIGHT -> width to -height
+                TileMotionDirection.DOWN_LEFT -> -width to height
+                TileMotionDirection.DOWN_RIGHT -> width to height
+                TileMotionDirection.AUTO -> 0f to height
+            }
+            return when (sample.effect) {
+                TileMotionEffect.FLIP -> TileMotionTransform(rotationY = 180f * remaining)
+                TileMotionEffect.PEEK -> TileMotionTransform(translationY = height * remaining)
+                TileMotionEffect.CYCLE -> TileMotionTransform(translationY = -height * remaining)
+                TileMotionEffect.SLIDE -> TileMotionTransform(dx * remaining, dy * remaining)
+                TileMotionEffect.DIAGONAL -> TileMotionTransform(
+                    (if (dx == 0f) width else dx) * remaining,
+                    (if (dy == 0f) height else dy) * remaining
+                )
+                TileMotionEffect.FADE -> TileMotionTransform(alpha = p)
+                TileMotionEffect.ZOOM -> TileMotionTransform(
+                    scaleX = .72f + .28f * p,
+                    scaleY = .72f + .28f * p
+                )
+            }
+        }
+    }
+}
