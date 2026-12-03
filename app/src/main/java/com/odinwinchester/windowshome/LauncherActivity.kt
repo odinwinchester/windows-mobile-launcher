@@ -528,10 +528,29 @@ class LauncherActivity : Activity() {
                 }
             }
             backdropPresentation?.invoke()
-            val add = button("Adicionar blocos") { if (editing) showHomeEditMenu() else addOptions() }
-            container.addView(add, FrameLayout.LayoutParams(-2, -2).apply {
+            val homeActions = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val add = button("Adicionar blocos") { if (editing) showHomeEditMenu() else addOptions() }.apply {
+                textSize = 13f
+                setPadding(dp(4), 0, dp(4), 0)
+            }
+            val addWidget = button("Adicionar widgets", ::chooseWidget).apply {
+                textSize = 13f
+                setPadding(dp(4), 0, dp(4), 0)
+                contentDescription = "Adicionar widgets Android"
+            }
+            homeActions.addView(add, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                marginEnd = dp(4)
+            })
+            homeActions.addView(addWidget, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                marginStart = dp(4)
+            })
+            container.addView(homeActions, FrameLayout.LayoutParams(-1, -2).apply {
                 topMargin = bottom * stride + dp(8)
                 leftMargin = inset
+                rightMargin = inset
             })
             fun visible() {
                 val viewport = Rect()
@@ -643,10 +662,23 @@ class LauncherActivity : Activity() {
             var shown: Pair<Cell, Size>? = null
             var pendingDrop: List<Tile>? = null
             fun proposal(event: DragEvent, drag: TileDrag, tile: Tile): Pair<Cell, Size> =
-                if (drag.resizing) tile.cell to nearestTileSize(
-                    (event.x - inset) / stride - tile.cell.column, event.y / stride - tile.cell.row,
-                    TileGrid.columns - tile.cell.column)
-                else tileDestination((event.x - inset) / stride, event.y / stride,
+                if (drag.resizing) {
+                    val info = widgetId(tile.app)?.let(widgetManager::getAppWidgetInfo)
+                    val size = if (info == null) {
+                        nearestTileSize(
+                            (event.x - inset) / stride - tile.cell.column,
+                            event.y / stride - tile.cell.row,
+                            TileGrid.columns - tile.cell.column
+                        )
+                    } else {
+                        nearestWidgetSize(
+                            (event.x - inset) / stride - tile.cell.column,
+                            event.y / stride - tile.cell.row,
+                            widgetSizes(info, tile.size)
+                        ) ?: tile.size
+                    }
+                    tile.cell to size
+                } else tileDestination((event.x - inset) / stride, event.y / stride,
                     drag.anchorX, drag.anchorY, tile.size) to tile.size
             fun clearDrag() {
                 hint.visibility = View.GONE
@@ -971,7 +1003,6 @@ class LauncherActivity : Activity() {
             add("Opções avançadas do bloco" to { editTile(selected) })
         }
         add("Papel de parede e blocos" to { showBackdropOptions(null) })
-        add("Adicionar widget" to ::chooseWidget)
         add("Preferências do Limiar" to ::options)
         add("Concluir edição" to ::goBack)
     })
@@ -1130,11 +1161,19 @@ class LauncherActivity : Activity() {
             }
     }
 
+    private fun widgetSizes(info: AppWidgetProviderInfo, currentSize: Size? = null): List<Size> {
+        val cellPixels = (root.width - root.paddingLeft - root.paddingRight - dp(24))
+            .coerceAtLeast(TileGrid.columns) / TileGrid.columns
+        return availableWidgetSizes(
+            dp(info.minWidth), dp(info.minHeight),
+            dp(info.minResizeWidth), dp(info.minResizeHeight),
+            info.resizeMode, cellPixels, dp(5), currentSize
+        )
+    }
+
     private fun finishWidget(info: AppWidgetProviderInfo) {
         val id = pendingWidget
-        val width = (root.width - root.paddingLeft - root.paddingRight - dp(24))
-            .coerceAtLeast(TileGrid.columns) / TileGrid.columns
-        val size = availableWidgetSize(info.minWidth, info.minHeight, width, dp(5))
+        val size = widgetSizes(info).firstOrNull()
         if (size == null) {
             cancelWidget()
             toast("Este widget exige um tamanho maior que os blocos disponíveis")
@@ -1302,8 +1341,16 @@ class LauncherActivity : Activity() {
         }
     }
 
-    private fun chooseTileSize(tile: Tile) = choose("Tamanho", Size.entries.map(Size::label)) {
-        update(TileGrid.place(tiles, tile.copy(size = Size.entries[it]), tile.cell))
+    private fun chooseTileSize(tile: Tile) {
+        val info = widgetId(tile.app)?.let(widgetManager::getAppWidgetInfo)
+        val choices = info?.let { widgetSizes(it, tile.size) } ?: Size.entries
+        if (choices.isEmpty()) {
+            toast("Este widget não permite outro tamanho")
+            return
+        }
+        choose("Tamanho", choices.map(Size::label)) { index ->
+            update(TileGrid.place(tiles, tile.copy(size = choices[index]), tile.cell))
+        }
     }
 
     private fun showColorGrid(title: String, choices: List<Pair<String, Int?>>, selected: Int?, pick: (Int?) -> Unit) {
