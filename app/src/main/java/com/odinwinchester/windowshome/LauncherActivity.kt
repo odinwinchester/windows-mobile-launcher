@@ -1078,6 +1078,14 @@ class LauncherActivity : Activity() {
         }
         actions += "Opacidade dos blocos" to { chooseOpacity(tileId) }
         actions += "Escolher fotografia compartilhada" to { pickBoardPhoto(tileId, true) }
+        if (tileId == null) {
+            actions += "Fotografias animadas compartilhadas" to ::pickSharedPhotos
+            if (appearance.sharedPhotos.isNotEmpty()) actions += "Limpar sequência de fotos animadas" to {
+                appearance.sharedPhotos = emptyList()
+                releaseUnusedImageAccess()
+                coordinator.redraw()
+            }
+        }
         if (appearance.boardPhoto != null) actions += "Remover fotografia compartilhada" to {
             appearance.boardPhoto = null
             refreshBackdrops()
@@ -1134,6 +1142,16 @@ class LauncherActivity : Activity() {
             refreshBackdrops()
         }
         dialog.show()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun pickSharedPhotos() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*")
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        runCatching { startActivityForResult(intent, 45) }
+            .onFailure { toast("Seletor de imagens indisponível") }
     }
 
     @Suppress("DEPRECATION")
@@ -1585,6 +1603,26 @@ class LauncherActivity : Activity() {
             }
             return
         }
+        if (requestCode == 45) {
+            if (resultCode != RESULT_OK || result == null) return
+            val picked = result.clipData?.let { clips ->
+                (0 until minOf(clips.itemCount, 9)).map { clips.getItemAt(it).uri }
+            } ?: listOfNotNull(result.data)
+            val verified = picked.distinct().filter {
+                runCatching {
+                    contentResolver.takePersistableUriPermission(it, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }.isSuccess
+            }
+            if (verified.isEmpty()) {
+                toast("As imagens selecionadas não estão disponíveis")
+            } else {
+                appearance.sharedPhotos = verified.map(Uri::toString)
+                releaseUnusedImageAccess()
+                coordinator.redraw()
+                toast("${verified.size} foto(s) adicionada(s) à sequência animada")
+            }
+            return
+        }
         if (requestCode == 44) {
             val uri = if (resultCode == RESULT_OK) result?.data else null
             if (uri != null) {
@@ -1632,6 +1670,7 @@ class LauncherActivity : Activity() {
         val used = photoSelection.mapTo(mutableSetOf(), Uri::toString)
         tiles.mapNotNullTo(used, Tile::image)
         appearance.boardPhoto?.let(used::add)
+        appearance.sharedPhotos.forEach(used::add)
         val permissions = contentResolver.persistedUriPermissions
         val readable = permissions.asSequence().filter { it.isReadPermission }.map { it.uri }.toSet()
         readablePhotos = photoSelection.filter { it in readable }
