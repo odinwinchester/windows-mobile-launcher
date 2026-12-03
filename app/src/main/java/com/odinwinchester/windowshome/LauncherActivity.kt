@@ -163,6 +163,14 @@ class LauncherActivity : Activity() {
         tiles = if (persisted == null) initialTiles() else runCatching { TileCodec.decode(persisted) }.getOrElse {
             runCatching { TileCodec.decode(prefs.getString("tiles_previous", "[]") ?: "[]") }.getOrDefault(emptyList())
         }
+        // Persist the canonical layout after legacy duplicate widget IDs have been sanitized.
+        if (persisted != null) {
+            val canonical = TileCodec.encode(tiles)
+            if (canonical != persisted && !prefs.edit()
+                    .putString("tiles_previous", canonical).putString("tiles", canonical).commit()) {
+                android.util.Log.w("LimiarWidgets", "Could not persist the sanitized widget layout")
+            }
+        }
         val clockTiles = tiles.map(::associateClockTile)
         if (clockTiles != tiles && prefs.edit()
                 .putString("tiles_previous", TileCodec.encode(tiles))
