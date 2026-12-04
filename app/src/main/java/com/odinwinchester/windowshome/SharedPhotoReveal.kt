@@ -1,7 +1,5 @@
 package com.odinwinchester.windowshome
 
-import kotlin.math.sqrt
-
 /**
  * View-property representation of a tile face moving away from the shared-photo
  * aperture. This stays independent of Android Views so the transition math can
@@ -69,7 +67,7 @@ internal object SharedPhotoReveal {
             }
             TileMotionEffect.FADE -> alpha = 1f - eased
             TileMotionEffect.ZOOM -> {
-                val scale = 1f - .18f * eased
+                val scale = 1f - .95f * eased
                 scaleX = scale
                 scaleY = scale
             }
@@ -81,8 +79,8 @@ internal object SharedPhotoReveal {
             translationX = x,
             translationY = y,
             alpha = alpha.coerceIn(0f, 1f),
-            scaleX = scaleX.coerceIn(.5f, 1f),
-            scaleY = scaleY.coerceIn(.5f, 1f),
+            scaleX = scaleX.coerceIn(.05f, 1f),
+            scaleY = scaleY.coerceIn(.05f, 1f),
             rotationY = rotationY.coerceIn(0f, 90f)
         )
     }
@@ -108,7 +106,9 @@ internal object SharedPhotoReveal {
     private fun normalizedDiagonal(vector: Pair<Float, Float>, tileId: String): Pair<Float, Float> {
         val x = if (vector.first == 0f) if ((tileId.hashCode() and 1) == 0) 1f else -1f else vector.first
         val y = if (vector.second == 0f) if ((tileId.hashCode() and 2) == 0) 1f else -1f else vector.second
-        val length = sqrt(x * x + y * y)
-        return x / length to y / length
+        // A normalized vector only moved 70.7% of each axis, leaving a
+        // diagonal strip of the tile face over the shared photo. Keep the
+        // direction unit-valued per axis so the face clears the full aperture.
+        return x to y
     }
 }
