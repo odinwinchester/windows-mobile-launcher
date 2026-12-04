@@ -56,4 +56,33 @@ class TileMotionConfigTest {
         assertNotNull(restored)
         assertNull(restored.motion)
     }
+
+    @Test
+    fun legacyAppTilesGetAutomaticMotionOnlyWhenTheyHaveNoLiveContent() {
+        val legacyApp = Tile(kind = Kind.APP, title = "Mail", app = "mail")
+
+        val automatic = TileMotionPolicy.resolve(legacyApp, canDecorate = true, hasLiveContent = false)
+        assertNotNull(automatic)
+        assertEquals(TileMotionEffect.entries.toSet(), automatic!!.effects.toSet())
+        assertEquals(TileMotionDirection.AUTO, automatic.direction)
+        assertNull(TileMotionPolicy.resolve(legacyApp, canDecorate = true, hasLiveContent = true))
+        assertNull(TileMotionPolicy.resolve(legacyApp, canDecorate = false, hasLiveContent = false))
+
+        val calendar = Tile(kind = Kind.CALENDAR)
+        assertNull(TileMotionPolicy.resolve(calendar, canDecorate = true, hasLiveContent = false))
+    }
+
+    @Test
+    fun automaticMotionOrderIsStableForEachTile() {
+        val first = TileMotionConfig.automaticFor("mail")
+        val repeated = TileMotionConfig.automaticFor("mail")
+        assertEquals(first, repeated)
+        assertEquals(TileMotionEffect.entries.toSet(), first.effects.toSet())
+
+        val playback = TileMotionPlayback("mail", first)
+        first.effects.forEachIndexed { index, effect ->
+            assertEquals(effect, playback.sample(index * (first.intervalMillis + first.durationMillis)).effect)
+        }
+    }
+
 }
