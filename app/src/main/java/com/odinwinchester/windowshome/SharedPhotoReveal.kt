@@ -42,7 +42,12 @@ internal object SharedPhotoReveal {
             SharedPhotoPhase.EXITING -> 1f - frame.progress
         }.coerceIn(0f, 1f)
         val eased = openProgress * openProgress * (3f - 2f * openProgress)
-        val effects = if (frame.phase == SharedPhotoPhase.EXITING) frame.exitEffects else frame.effects
+        // The configured list is a pool of alternatives, not a stack of
+        // simultaneous transforms. Rotate one effect per tile and round so a
+        // shared-photo reveal never compounds several full-tile translations.
+        val effectPool = if (frame.phase == SharedPhotoPhase.EXITING) frame.exitEffects else frame.effects
+        val effectIndex = Math.floorMod(tileId.hashCode().toLong() + frame.round, effectPool.size.toLong()).toInt()
+        val effect = effectPool[effectIndex]
         val direction = resolveDirection(frame.direction, tileId)
         val vector = vector(direction, tileId)
         var x = 0f
@@ -52,27 +57,25 @@ internal object SharedPhotoReveal {
         var scaleY = 1f
         var rotationY = 0f
 
-        effects.forEach { effect ->
-            when (effect) {
-                TileMotionEffect.SLIDE -> {
-                    x += -vector.first * width.coerceAtLeast(1f) * eased
-                    y += -vector.second * height.coerceAtLeast(1f) * eased
-                }
-                TileMotionEffect.DIAGONAL -> {
-                    val diagonal = normalizedDiagonal(vector, tileId)
-                    x += -diagonal.first * width.coerceAtLeast(1f) * eased
-                    y += -diagonal.second * height.coerceAtLeast(1f) * eased
-                }
-                TileMotionEffect.FADE -> alpha *= 1f - eased
-                TileMotionEffect.ZOOM -> {
-                    val scale = 1f - .18f * eased
-                    scaleX *= scale
-                    scaleY *= scale
-                }
-                TileMotionEffect.FLIP -> rotationY += 90f * eased
-                TileMotionEffect.PEEK, TileMotionEffect.CYCLE ->
-                    y += -height.coerceAtLeast(1f) * eased
+        when (effect) {
+            TileMotionEffect.SLIDE -> {
+                x = -vector.first * width.coerceAtLeast(1f) * eased
+                y = -vector.second * height.coerceAtLeast(1f) * eased
             }
+            TileMotionEffect.DIAGONAL -> {
+                val diagonal = normalizedDiagonal(vector, tileId)
+                x = -diagonal.first * width.coerceAtLeast(1f) * eased
+                y = -diagonal.second * height.coerceAtLeast(1f) * eased
+            }
+            TileMotionEffect.FADE -> alpha = 1f - eased
+            TileMotionEffect.ZOOM -> {
+                val scale = 1f - .18f * eased
+                scaleX = scale
+                scaleY = scale
+            }
+            TileMotionEffect.FLIP -> rotationY = 90f * eased
+            TileMotionEffect.PEEK, TileMotionEffect.CYCLE ->
+                y = -height.coerceAtLeast(1f) * eased
         }
         return SharedPhotoRevealTransform(
             translationX = x,
