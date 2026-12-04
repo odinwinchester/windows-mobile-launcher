@@ -37,7 +37,7 @@ class SharedPhotoRevealTest {
     }
 
     @Test
-    fun diagonalSlideMovesOnBothAxesAndNormalizesTheVector() {
+    fun diagonalSlideClearsTheFullApertureOnBothAxes() {
         val transform = SharedPhotoReveal.transform(
             frame(SharedPhotoPhase.ENTERING, 1f, effects = listOf(TileMotionEffect.DIAGONAL),
                 direction = TileMotionDirection.DOWN_LEFT),
@@ -46,8 +46,8 @@ class SharedPhotoRevealTest {
 
         assertTrue(transform.translationX > 0f)
         assertTrue(transform.translationY < 0f)
-        assertEquals(120f / kotlin.math.sqrt(2f), transform.translationX, .001f)
-        assertEquals(-80f / kotlin.math.sqrt(2f), transform.translationY, .001f)
+        assertEquals(120f, transform.translationX, .001f)
+        assertEquals(-80f, transform.translationY, .001f)
     }
 
     @Test
@@ -62,7 +62,7 @@ class SharedPhotoRevealTest {
 
         val zoom = exiting(0L)
         assertEquals(1f, zoom.alpha, .0001f)
-        assertTrue(zoom.scaleX < 1f)
+        assertEquals(.525f, zoom.scaleX, .0001f)
         assertEquals(0f, zoom.translationX, .0001f)
 
         val slide = exiting(1L)
@@ -83,7 +83,7 @@ class SharedPhotoRevealTest {
 
         transforms.forEach { transform ->
             assertTrue(transform.alpha in 0f..1f)
-            assertTrue(transform.scaleX in .5f..1f)
+            assertTrue(transform.scaleX in .05f..1f)
             assertTrue(transform.rotationY in 0f..90f)
             val activeEffects = listOf(
                 transform.alpha < 1f,
