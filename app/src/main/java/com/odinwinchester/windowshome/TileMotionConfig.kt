@@ -40,6 +40,15 @@ data class TileMotionConfig(
         .put("photo_exit_effects", JSONArray().apply { photoExitEffects.forEach { put(it.name) } })
 
     companion object {
+        private val AUTOMATIC_EFFECTS = TileMotionEffect.entries
+
+        /** Stable per-tile ordering gives the Home screen varied automatic motion. */
+        fun automaticFor(tileId: String): TileMotionConfig {
+            val offset = Math.floorMod(tileId.hashCode(), AUTOMATIC_EFFECTS.size)
+            val order = AUTOMATIC_EFFECTS.drop(offset) + AUTOMATIC_EFFECTS.take(offset)
+            return TileMotionConfig(effects = order, direction = TileMotionDirection.AUTO)
+        }
+
         const val MIN_DURATION = 120L
         const val MAX_DURATION = 6_000L
         const val MIN_INTERVAL = 1_000L
@@ -65,4 +74,19 @@ data class TileMotionConfig(
             )
         }
     }
+
+/**
+ * Resolves the automatic fallback without changing persisted legacy layouts.
+ * Explicit motion always wins; ordinary app tiles animate only when they have
+ * no live notification content to show.
+ */
+internal object TileMotionPolicy {
+    fun resolve(tile: Tile, canDecorate: Boolean, hasLiveContent: Boolean): TileMotionConfig? {
+        if (tile.kind != Kind.APP) return null
+        return tile.motion ?: if (canDecorate && !hasLiveContent) {
+            TileMotionConfig.automaticFor(tile.id)
+        } else null
+    }
+}
+
 }
