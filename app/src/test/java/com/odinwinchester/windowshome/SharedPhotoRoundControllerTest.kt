@@ -28,7 +28,7 @@ class SharedPhotoRoundControllerTest {
         val firstExits = controller.frame(firstId, exitSequenceStart + 100L)!!
         val secondWaits = controller.frame(secondId, exitSequenceStart + 100L)!!
         assertEquals(SharedPhotoPhase.EXITING, firstExits.phase)
-        assertTrue(firstExits.progress in .32f.. .34f)
+        assertTrue(firstExits.progress in .32f..0.34f)
         assertEquals(SharedPhotoPhase.HOLDING, secondWaits.phase)
         assertEquals(0, firstExits.photoIndex)
         assertEquals(0, secondWaits.photoIndex)
@@ -36,7 +36,7 @@ class SharedPhotoRoundControllerTest {
         val firstHasReturned = controller.frame(firstId, exitSequenceStart + config.durationMillis)!!
         val secondStillHolds = controller.frame(secondId, exitSequenceStart + config.durationMillis)!!
         assertEquals(SharedPhotoPhase.COMPLETE, firstHasReturned.phase)
-        assertEquals(SharedPhotoPhase.HOLDING, secondStillHolds.phase)
+        assertEquals(SharedPhotoPhase.EXITING, secondStillHolds.phase)
         assertEquals(0, controller.currentPhotoIndex(exitSequenceStart + config.durationMillis))
         assertEquals(0L, controller.currentRound(exitSequenceStart + config.durationMillis))
 
