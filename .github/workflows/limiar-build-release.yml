@@ -114,13 +114,18 @@ jobs:
                           size=apk.stat().st_size, sha256=digest,
                           certificateSha256=os.environ["EXPECTED_SHA256"], commit=os.environ["GITHUB_SHA"])
           (out / "verification.json").write_text(json.dumps(evidence, indent=2) + "\n")
+          manifest = dict(applicationId=pkg, versionCode=int(code), versionName=name,
+                          size=apk.stat().st_size, sha256=digest,
+                          notes="Correção do canal de atualização automática do Limiar.")
+          (out / "update.json").write_text(json.dumps(manifest, indent=2) + "\n")
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: Limiar-Release-Privada
+          name: Limiar-Release-Publica
           path: |
             ${{ runner.temp }}/limiar-private-apk/Limiar.apk
             ${{ runner.temp }}/limiar-private-apk/verification.json
+            ${{ runner.temp }}/limiar-private-apk/update.json
           if-no-files-found: error
           retention-days: 14
 
@@ -131,10 +136,12 @@ jobs:
           set -euo pipefail
           meta="$RUNNER_TEMP/limiar-private-apk/verification.json"
           version=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["versionName"])' "$meta")
-          tag="v${version}-build.${GITHUB_RUN_NUMBER}"
+          code=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["versionCode"])' "$meta")
+          tag="v${code}"
           gh release create "$tag" \
             "$RUNNER_TEMP/limiar-private-apk/Limiar.apk" \
             "$meta" \
+            "$RUNNER_TEMP/limiar-private-apk/update.json" \
             --title "Limiar ${version}" \
             --notes "Release pública do Limiar. APK assinado e verificado automaticamente. Build: ${GITHUB_RUN_NUMBER}. Commit: ${GITHUB_SHA}." \
             --latest
