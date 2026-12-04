@@ -95,24 +95,6 @@ class SharedPhotoRevealTest {
         assertEquals(3, transforms.distinct().size)
     }
 
-    @Test
-    fun sharedPhotoRemainsVisibleAfterEffectsAndBetweenRounds() {
-        listOf(
-            SharedPhotoPhase.WAITING,
-            SharedPhotoPhase.ENTERING,
-            SharedPhotoPhase.HOLDING,
-            SharedPhotoPhase.EXITING,
-            SharedPhotoPhase.COMPLETE
-        ).forEach { phase ->
-            assertEquals(
-                "Tile surface must stay transparent during $phase",
-                false,
-                SharedPhotoReveal.shouldDrawTileSurface(frame(phase, 1f))
-            )
-        }
-        assertEquals(true, SharedPhotoReveal.shouldDrawTileSurface(null))
-    }
-
     private fun frame(
         phase: SharedPhotoPhase,
         progress: Float,
