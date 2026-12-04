@@ -474,7 +474,7 @@ class LauncherActivity : Activity() {
                     else app?.let(::displayIcon), app?.component?.packageName,
                     app?.key?.substringBefore("|")?.toLongOrNull(), false, tileVisualStates.getOrPut(t.id) { TileVisualState(t.id) },
                     if (t.app == LIMIAR_UPDATES_KEY) ({ updates.state }) else null,
-                    { appearance.multicolorTheme }) { editing }
+                    { appearance.multicolorTheme }, { appearance.iconStyle }) { editing }
                 face.updateGlobalColor(appearance.tileColor)
                 val params = FrameLayout.LayoutParams(t.size.width * stride - gap, t.size.height * stride - gap)
                 params.leftMargin = inset + t.cell.column * stride
@@ -1036,6 +1036,8 @@ class LauncherActivity : Activity() {
                             LinearLayout.LayoutParams(0, dp(50), 1f))
                     }
                     (line.getChildAt(0) as ImageView).apply {
+                        val iconSize = dp(if (appearance.iconStyle == AppIconStyle.MINIMAL) 46 else 40)
+                        layoutParams = LinearLayout.LayoutParams(iconSize, iconSize)
                         setBackgroundColor(appearance.tileColor ?: 0xff313c48.toInt())
                         setImageDrawable(displayIcon(app))
                     }
