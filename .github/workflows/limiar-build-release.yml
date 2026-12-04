@@ -38,7 +38,7 @@ jobs:
           fi
           ./gradlew --no-daemon :app:testDebugUnitTest :app:lintRelease
   release:
-    if: github.event.repository.private && github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event.repository.private && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm == 'LIMIAR_RELEASE_PRIVADA'
+    if: github.event.repository.private && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm == 'LIMIAR_RELEASE_PRIVADA'
     needs: tests
     runs-on: ubuntu-24.04
     environment: android-signing
