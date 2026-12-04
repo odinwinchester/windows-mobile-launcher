@@ -71,8 +71,8 @@ class SharedPhotoRoundControllerTest {
         assertEquals(config.photoExitEffects, entering.exitEffects)
         assertEquals(config.direction, entering.direction)
 
-        val afterHold = dueAt + config.durationMillis + config.sharedPhotoHoldMillis + 150L
-        val revealed = controller.frame("tile", afterHold)!!
+        val endOfHold = dueAt + config.durationMillis + config.sharedPhotoHoldMillis - 1L
+        val revealed = controller.frame("tile", endOfHold)!!
         assertEquals(SharedPhotoPhase.HOLDING, revealed.phase)
         assertEquals(1f, revealed.progress)
     }
