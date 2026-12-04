@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       confirm:
-        description: LIMIAR_TESTES para testar ou LIMIAR_RELEASE_PRIVADA para assinar
+        description: LIMIAR_TESTES para testar ou LIMIAR_RELEASE_PUBLICA para publicar
         required: true
         type: string
 permissions:
@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   tests:
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.confirm == 'LIMIAR_RELEASE_PRIVADA' || inputs.confirm == 'LIMIAR_TESTES')
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.confirm == 'LIMIAR_RELEASE_PUBLICA' || inputs.confirm == 'LIMIAR_TESTES')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -38,7 +38,7 @@ jobs:
           fi
           ./gradlew --no-daemon :app:testDebugUnitTest :app:lintRelease
   release:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm == 'LIMIAR_RELEASE_PRIVADA'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm == 'LIMIAR_RELEASE_PUBLICA'
     needs: tests
     runs-on: ubuntu-24.04
     environment: android-signing
