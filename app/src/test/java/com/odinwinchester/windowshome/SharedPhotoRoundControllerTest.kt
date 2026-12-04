@@ -172,7 +172,7 @@ class SharedPhotoRoundControllerTest {
         val long = TileMotionConfig(
             durationMillis = 360L,
             intervalMillis = 1_000L,
-            sharedPhotoHoldMillis = 400L
+            sharedPhotoHoldMillis = 500L
         )
         val controller = SharedPhotoRoundController(
             linkedMapOf("short" to short, "long" to long), 2, 0L
