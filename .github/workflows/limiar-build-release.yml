@@ -1,6 +1,7 @@
 # Main runs tests; a manual confirmed release builds once, verifies the official signature, and publishes that same APK.
 # Validate per-tile settings, color faces, shared-photo rounds, and photo sequence persistence.
 name: Limiar — Compilar e publicar Release
+run-name: ${{ inputs.confirm == 'LIMIAR_RELEASE_PUBLICA' && 'Limiar — Release pública' || 'Limiar — Testes' }}
 on:
   push:
     branches:
@@ -13,9 +14,12 @@ on:
   workflow_dispatch:
     inputs:
       confirm:
-        description: LIMIAR_TESTES para testar ou LIMIAR_RELEASE_PUBLICA para publicar
+        description: Selecione o objetivo desta execução
         required: true
-        type: string
+        type: choice
+        options:
+          - LIMIAR_TESTES
+          - LIMIAR_RELEASE_PUBLICA
 permissions:
   contents: read
 concurrency:
@@ -143,6 +147,10 @@ jobs:
           version=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["versionName"])' "$meta")
           code=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["versionCode"])' "$meta")
           tag="v${code}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "::error::A tag $tag já existe. Atualize versionCode antes de publicar."
+            exit 1
+          fi
           gh release create "$tag" --target "$GITHUB_SHA" \
             "$RUNNER_TEMP/limiar-private-apk/Limiar.apk" \
             "$meta" \
