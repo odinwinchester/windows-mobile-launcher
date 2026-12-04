@@ -40,13 +40,34 @@ data class TileMotionConfig(
         .put("photo_exit_effects", JSONArray().apply { photoExitEffects.forEach { put(it.name) } })
 
     companion object {
-        private val AUTOMATIC_EFFECTS = TileMotionEffect.entries
-
-        /** Stable per-tile ordering gives the Home screen varied automatic motion. */
-        fun automaticFor(tileId: String): TileMotionConfig {
-            val offset = Math.floorMod(tileId.hashCode(), AUTOMATIC_EFFECTS.size)
-            val order = AUTOMATIC_EFFECTS.drop(offset) + AUTOMATIC_EFFECTS.take(offset)
-            return TileMotionConfig(effects = order, direction = TileMotionDirection.AUTO)
+        /** Stable, size-aware automatic motion profile; no user configuration is required. */
+        fun automaticFor(tile: Tile): TileMotionConfig {
+            val sizeEffects = when (tile.size) {
+                Size.SMALL -> listOf(
+                    TileMotionEffect.SLIDE, TileMotionEffect.FADE, TileMotionEffect.ZOOM
+                )
+                Size.MEDIUM -> listOf(
+                    TileMotionEffect.FLIP, TileMotionEffect.PEEK, TileMotionEffect.CYCLE
+                )
+                else -> listOf(
+                    TileMotionEffect.FLIP, TileMotionEffect.DIAGONAL,
+                    TileMotionEffect.FADE, TileMotionEffect.ZOOM
+                )
+            }
+            val offset = Math.floorMod(tile.id.hashCode(), sizeEffects.size)
+            val order = sizeEffects.drop(offset) + sizeEffects.take(offset)
+            val duration = when (tile.size) {
+                Size.SMALL -> 420L
+                Size.MEDIUM -> 560L
+                else -> 680L
+            }
+            val interval = 6_500L + Math.floorMod(tile.id.hashCode(), 1_501).toLong()
+            return TileMotionConfig(
+                effects = order,
+                direction = TileMotionDirection.AUTO,
+                durationMillis = duration,
+                intervalMillis = interval
+            )
         }
 
         const val MIN_DURATION = 120L
@@ -84,10 +105,8 @@ data class TileMotionConfig(
  */
 internal object TileMotionPolicy {
     fun resolve(tile: Tile, canDecorate: Boolean, hasLiveContent: Boolean): TileMotionConfig? {
-        if (tile.kind != Kind.APP) return null
-        return tile.motion ?: if (canDecorate && !hasLiveContent) {
-            TileMotionConfig.automaticFor(tile.id)
-        } else null
+        if (tile.kind != Kind.APP || !canDecorate || hasLiveContent) return null
+        return tile.motion ?: TileMotionConfig.automaticFor(tile)
     }
 }
 
