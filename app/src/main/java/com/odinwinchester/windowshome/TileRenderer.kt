@@ -441,7 +441,10 @@ class TileFace internal constructor(
                     sharedFrame?.phase == SharedPhotoPhase.COMPLETE)
         }
         val fixedConfiguredBackdrop = configured != null
-        if (fixedConfiguredBackdrop) drawSurface(canvas, locked)
+        if (fixedConfiguredBackdrop) {
+            if (configured != null && multicolorTheme()) drawMulticolorEffectSurface(canvas, configured.effect, w, h)
+            else drawSurface(canvas, locked)
+        }
         val configuredSave = canvas.save()
         configured?.let { sample ->
             val transform = TileMotionTransform.calculate(sample, w, h)
@@ -617,13 +620,7 @@ class TileFace internal constructor(
         canvas: Canvas, padding: Float, w: Float, h: Float, effect: TileMotionEffect
     ) {
         if (multicolorTheme()) {
-            ink.style = Paint.Style.FILL
-            ink.color = multicolorEffectFaceColor(effect)
-            canvas.drawRect(0f, 0f, w, h, ink)
-            ink.color = 0x55000000
-            canvas.drawRect(w - max(2f * density, w * .045f), 0f, w, h, ink)
-            ink.color = 0x22ffffff
-            canvas.drawRect(0f, 0f, w, max(1f, density), ink)
+            drawMulticolorEffectSurface(canvas, effect, w, h)
             small(canvas, tile.title, padding, h - 8f * density)
             return
         }
@@ -658,6 +655,16 @@ class TileFace internal constructor(
         canvas.drawLine(0f, h, centerX, centerY, ink)
         ink.style = Paint.Style.FILL
         small(canvas, tile.title, padding, h - 8f * density)
+    }
+
+    private fun drawMulticolorEffectSurface(canvas: Canvas, effect: TileMotionEffect, w: Float, h: Float) {
+        ink.style = Paint.Style.FILL
+        ink.color = multicolorEffectFaceColor(effect)
+        canvas.drawRect(0f, 0f, w, h, ink)
+        ink.color = 0x55000000
+        canvas.drawRect(w - max(2f * density, w * .045f), 0f, w, h, ink)
+        ink.color = 0x22ffffff
+        canvas.drawRect(0f, 0f, w, max(1f, density), ink)
     }
 
     private fun automaticColorFacePalette(): List<Int> {

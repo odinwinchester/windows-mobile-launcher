@@ -733,21 +733,18 @@ class LauncherActivity : Activity() {
             var resizeX = 0f
             var resizeY = 0f
             var resizeStarted = false
-            var resizeMoved = false
             resize.setOnTouchListener { view, event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         resizeX = event.rawX
                         resizeY = event.rawY
                         resizeStarted = false
-                        resizeMoved = false
                         view.parent.requestDisallowInterceptTouchEvent(true)
                         true
                     }
                     MotionEvent.ACTION_MOVE -> {
                         val slop = android.view.ViewConfiguration.get(this).scaledTouchSlop
                         if (kotlin.math.hypot(event.rawX - resizeX, event.rawY - resizeY) > slop) {
-                            resizeMoved = true
                             if (!resizeStarted) {
                                 val id = selectedTile
                                 if (id != null) {
@@ -1570,13 +1567,14 @@ class LauncherActivity : Activity() {
         appearance.showSystemWallpaper = systemWallpaper
         applyAppearance(color)
         refreshBackdrops()
+        coordinator.redraw()
     }
 
     private fun editTile(tile: Tile) {
         val actions = mutableListOf<Pair<String, () -> Unit>>(
             "Redimensionar" to { chooseTileSize(tile) },
             "Mover por coordenadas" to { moveTile(tile) },
-            "Alterar cor" to { chooseIndividualColor(tile) },
+            "Cor do bloco" to { chooseIndividualColor(tile) },
             "Opacidade do bloco" to { chooseOpacity(tile.id) },
             "Aparência do bloco" to { showBackdropOptions(tile.id) },
             "Escolher imagem" to { pickPhotos(tile.id) },
