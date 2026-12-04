@@ -6,6 +6,10 @@ on:
     branches:
       - main
       - development/live-tile-motion
+      - fix/**
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       confirm:
@@ -19,7 +23,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   tests:
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.confirm == 'LIMIAR_RELEASE_PUBLICA' || inputs.confirm == 'LIMIAR_TESTES')
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.confirm == 'LIMIAR_RELEASE_PUBLICA' || inputs.confirm == 'LIMIAR_TESTES')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
