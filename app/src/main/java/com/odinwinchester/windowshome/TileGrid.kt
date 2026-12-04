@@ -31,7 +31,9 @@ data class Tile(
     val color: Int? = null,
     val image: String? = null,
     val app: String? = null,
-    val children: List<FolderApp> = emptyList()
+    val children: List<FolderApp> = emptyList(),
+    val motion: TileMotionConfig? = null,
+    val colorFace: TileColorFace? = null
 )
 
 data class FolderApp(val key: String, val label: String)
@@ -96,7 +98,9 @@ object TileGrid {
 }
 
 object TileCodec {
-    fun encode(tiles: List<Tile>): String = JSONArray().apply {
+    fun encode(tiles: List<Tile>): String {
+        require(WidgetIdentity.hasUniqueInstances(tiles)) { "A widget host ID can belong to only one tile" }
+        return JSONArray().apply {
         tiles.forEach { tile ->
             put(JSONObject().apply {
                 put("id", tile.id); put("kind", tile.kind.name); put("title", tile.title)
@@ -105,23 +109,40 @@ object TileCodec {
                 put("children", JSONArray().apply {
                     tile.children.forEach { put(JSONObject().put("key", it.key).put("label", it.label)) }
                 })
+                tile.motion?.let { put("motion", it.toJson()) }
+                tile.colorFace?.let { put("color_face", it.toJson()) }
             })
         }
-    }.toString()
+        }.toString()
+    }
 
     fun decode(raw: String): List<Tile> {
         val array = JSONArray(raw)
         val tiles = mutableListOf<Tile>()
+        val widgetIds = mutableSetOf<Int>()
         for (i in 0 until array.length()) {
             val t = array.getJSONObject(i)
             val members = t.optJSONArray("children") ?: JSONArray()
+            val motion = t.optJSONObject("motion")?.let { json ->
+                runCatching { TileMotionConfig.fromJson(json) }.getOrNull()
+            }
+            val colorFace = t.optJSONObject("color_face")?.let { json ->
+                runCatching { TileColorFace.fromJson(json) }.getOrNull()
+            }
             val tile = Tile(t.getString("id"), Kind.valueOf(t.getString("kind")), t.getString("title"),
                 Size.valueOf(t.getString("size")), Cell(t.getInt("x"), t.getInt("y")),
                 t.optInt("color").takeUnless { t.isNull("color") },
                 t.optString("image").takeUnless { t.isNull("image") },
                 t.optString("app").takeUnless { t.isNull("app") },
                 (0 until members.length()).map { members.getJSONObject(it) }
-                    .map { FolderApp(it.getString("key"), it.getString("label")) })
+                    .map { FolderApp(it.getString("key"), it.getString("label")) },
+                motion,
+                colorFace
+            )
+            // Older/corrupt layouts may contain the same Android host ID more than once.
+            // Keep the first tile and discard later aliases without releasing the shared host ID.
+            val hostId = widgetId(tile.app)
+            if (hostId != null && !widgetIds.add(hostId)) continue
             require(tiles.none { it.id == tile.id } && TileGrid.fits(tiles, tile, tile.cell))
             tiles.add(tile)
         }

@@ -103,6 +103,8 @@ class LauncherActivity : Activity() {
     private var lastCalendarMinute = -1L
     private lateinit var appearance: AppearancePreferences
     private var tileFaces = emptyList<TileFace>()
+    private var sharedPhotoLayer: SharedPhotoLayer? = null
+    private var sharedPhotoController: SharedPhotoRoundController? = null
     private val homeAccentButtons = mutableListOf<Button>()
     private var appSearchField: EditText? = null
     private var appMoreButton: Button? = null
@@ -118,11 +120,17 @@ class LauncherActivity : Activity() {
         override fun onChange(selfChange: Boolean) = syncTileMotion()
     }
 
-    private fun syncTileMotion() {
+    private fun motionShouldBePaused(): Boolean {
         val interactive = getSystemService(android.os.PowerManager::class.java)?.isInteractive != false
         val locked = getSystemService(android.app.KeyguardManager::class.java)?.isDeviceLocked == true
         val scale = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
-        coordinator.setMotionSuspended(editing || !interactive || locked || scale == 0f)
+        return !running || editing || !interactive || locked || scale == 0f
+    }
+
+    private fun syncTileMotion() {
+        val paused = motionShouldBePaused()
+        coordinator.setMotionSuspended(paused)
+        sharedPhotoController?.setPaused(paused, android.os.SystemClock.uptimeMillis())
     }
 
     private val timeEvents = object : BroadcastReceiver() {
@@ -130,6 +138,7 @@ class LauncherActivity : Activity() {
             when (intent.action) {
                 Intent.ACTION_SCREEN_OFF -> {
                     coordinator.setMotionSuspended(true)
+                    sharedPhotoController?.setPaused(true, android.os.SystemClock.uptimeMillis())
                     return
                 }
                 Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
@@ -153,6 +162,14 @@ class LauncherActivity : Activity() {
         val persisted = prefs.getString("tiles", null)
         tiles = if (persisted == null) initialTiles() else runCatching { TileCodec.decode(persisted) }.getOrElse {
             runCatching { TileCodec.decode(prefs.getString("tiles_previous", "[]") ?: "[]") }.getOrDefault(emptyList())
+        }
+        // Persist the canonical layout after legacy duplicate widget IDs have been sanitized.
+        if (persisted != null) {
+            val canonical = TileCodec.encode(tiles)
+            if (canonical != persisted && !prefs.edit()
+                    .putString("tiles_previous", canonical).putString("tiles", canonical).commit()) {
+                android.util.Log.w("LimiarWidgets", "Could not persist the sanitized widget layout")
+            }
         }
         val clockTiles = tiles.map(::associateClockTile)
         if (clockTiles != tiles && prefs.edit()
@@ -198,7 +215,12 @@ class LauncherActivity : Activity() {
         }
         setContentView(root)
         root.requestApplyInsets()
-        data = TileData(applicationContext) { if (running) coordinator.redraw() }
+        data = TileData(applicationContext) {
+            if (running) {
+                coordinator.redraw()
+                sharedPhotoLayer?.invalidate()
+            }
+        }
         weather = Weather(prefs) { if (running) coordinator.redraw() }
         coordinator = TileCoordinator(::minute)
         drawer = AppDrawer(this) { if (running) refreshApps() }
@@ -251,6 +273,7 @@ class LauncherActivity : Activity() {
         locationRequest?.cancel()
         locationRequest = null
         NoticeFeed.changed = null
+        sharedPhotoController?.setPaused(true, android.os.SystemClock.uptimeMillis())
         coordinator.setActive(false)
         data.stop()
         super.onPause()
@@ -370,20 +393,22 @@ class LauncherActivity : Activity() {
     }
 
     private fun update(next: List<Tile>, restoredAppearance: JSONObject? = null) {
-        if (next == tiles && restoredAppearance == null) return
+        val safeNext = WidgetIdentity.uniqueInstances(next)
+        if (safeNext.size != next.size) toast("Uma instância de widget repetida foi removida do layout")
+        if (safeNext == tiles && restoredAppearance == null) return
         val editor = prefs.edit().putString("tiles_previous", TileCodec.encode(tiles))
-            .putString("tiles", TileCodec.encode(next))
+            .putString("tiles", TileCodec.encode(safeNext))
         if (restoredAppearance != null) editor.putString(PENDING_APPEARANCE_RESTORE, restoredAppearance.toString())
             .remove("photos")
         if (!editor.commit()) {
             toast("Falha ao salvar os blocos")
             return
         }
-        val retainedWidgets = next.mapNotNull { widgetId(it.app) }.toSet()
+        val retainedWidgets = safeNext.mapNotNull { widgetId(it.app) }.toSet()
         for (id in tiles.mapNotNull { widgetId(it.app) }) if (id !in retainedWidgets)
             runCatching { widgetHost.deleteAppWidgetId(id) }
-        val changedKinds = tiles.map(Tile::kind).toSet() != next.map(Tile::kind).toSet()
-        tiles = next
+        val changedKinds = tiles.map(Tile::kind).toSet() != safeNext.map(Tile::kind).toSet()
+        tiles = safeNext
         if (restoredAppearance != null) {
             recreate()
             return
@@ -406,6 +431,8 @@ class LauncherActivity : Activity() {
         coordinator.setVisible(emptySet())
         editPresentation = null
         backdropPresentation = null
+        sharedPhotoLayer = null
+        sharedPhotoController = null
         refreshWindowWallpaper()
         tileFaces = emptyList()
         homeAccentButtons.clear()
@@ -432,7 +459,13 @@ class LauncherActivity : Activity() {
             val widgetViews = mutableListOf<Pair<TileFace, View>>()
             val installed = apps.associateBy(InstalledApp::key)
             val bottom = tiles.maxOfOrNull { it.cell.row + it.size.height } ?: 1
+            val renderedWidgetIds = mutableSetOf<Int>()
+            val gridWidth = stride * TileGrid.columns
+            val gridHeight = maxOf(bottom * stride, scroll.height)
             container.minimumHeight = maxOf(scroll.height, bottom * stride + dp(85))
+            val photoLayer = SharedPhotoLayer(this) { uri, pixels -> data.image(uri, pixels) }
+            sharedPhotoLayer = photoLayer
+            container.addView(photoLayer, 0, FrameLayout.LayoutParams(-1, gridHeight))
             for (t in tiles) {
                 val app = installed[t.app]
                 val face = TileFace(this, t, data, weather, { readablePhotos },
@@ -495,37 +528,70 @@ class LauncherActivity : Activity() {
                 faces.add(face)
                 val id = widgetId(t.app)
                 if (id != null) {
-                    val info = runCatching { widgetManager.getAppWidgetInfo(id) }
-                        .onFailure { android.util.Log.w("LimiarWidgets", "Widget provider lookup failed", it) }
-                        .getOrNull()
-                    if (info == null) {
-                        showWidgetFallback(container, params, face, "Widget indisponível")
+                    if (!renderedWidgetIds.add(id)) {
+                        android.util.Log.e("LimiarWidgets", "Duplicate AppWidgetHost ID $id; refusing a second host view")
+                        showWidgetFallback(container, params, face, "Widget duplicado")
                     } else {
-                        runCatching {
-                            val hosted = widgetHost.createView(this, id, info)
-                            val frame = WidgetTouchFrame(this) { face.performLongClick() }
-                            frame.addView(hosted, FrameLayout.LayoutParams(-1, -1))
-                            val widgetWidth = (params.width / resources.displayMetrics.density).toInt()
-                            val widgetHeight = (params.height / resources.displayMetrics.density).toInt()
-                            if (Build.VERSION.SDK_INT >= 31) {
-                                hosted.updateAppWidgetSize(Bundle(), listOf(android.util.SizeF(widgetWidth.toFloat(), widgetHeight.toFloat())))
-                            } else {
-                                @Suppress("DEPRECATION")
-                                hosted.updateAppWidgetSize(null, widgetWidth, widgetHeight, widgetWidth, widgetHeight)
+                        val info = runCatching { widgetManager.getAppWidgetInfo(id) }
+                            .onFailure { android.util.Log.w("LimiarWidgets", "Widget provider lookup failed", it) }
+                            .getOrNull()
+                        if (info == null) {
+                            showWidgetFallback(container, params, face, "Widget indisponível")
+                        } else {
+                            runCatching {
+                                val hosted = widgetHost.createView(this, id, info)
+                                val frame = WidgetTouchFrame(this) { face.performLongClick() }
+                                frame.addView(hosted, FrameLayout.LayoutParams(-1, -1))
+                                val widgetWidth = (params.width / resources.displayMetrics.density).toInt()
+                                val widgetHeight = (params.height / resources.displayMetrics.density).toInt()
+                                if (Build.VERSION.SDK_INT >= 31) {
+                                    hosted.updateAppWidgetSize(Bundle(), listOf(android.util.SizeF(widgetWidth.toFloat(), widgetHeight.toFloat())))
+                                } else {
+                                    @Suppress("DEPRECATION")
+                                    hosted.updateAppWidgetSize(null, widgetWidth, widgetHeight, widgetWidth, widgetHeight)
+                                }
+                                container.addView(frame, FrameLayout.LayoutParams(params))
+                                widgetViews.add(face to frame)
+                            }.onFailure {
+                                android.util.Log.w("LimiarWidgets", "Widget view could not be attached", it)
+                                showWidgetFallback(container, params, face, "Falha ao carregar widget")
                             }
-                            container.addView(frame, FrameLayout.LayoutParams(params))
-                            widgetViews.add(face to frame)
-                        }.onFailure {
-                            android.util.Log.w("LimiarWidgets", "Widget view could not be attached", it)
-                            showWidgetFallback(container, params, face, "Falha ao carregar widget")
                         }
                     }
                 }
             }
             tileFaces = faces
+            val widgetTileIds = tiles.filter { widgetId(it.app) != null }.mapTo(mutableSetOf(), Tile::id)
+            val photoWindows = SharedPhotoGeometry.windows(tiles, stride, inset, gap, widgetTileIds)
+            val sharedPhotoUris = appearance.sharedPhotos.toList()
+            photoLayer.configure(sharedPhotoUris.firstOrNull(), gridWidth, gridHeight, inset, photoWindows)
+            val sharedPhotoConfigs = faces.asSequence()
+                .filterNot { it.tile.id in widgetTileIds }
+                .associate { face -> face.tile.id to (face.tile.motion ?: TileMotionConfig()) }
+            sharedPhotoController = if (sharedPhotoUris.isNotEmpty() &&
+                photoWindows.isNotEmpty() && sharedPhotoConfigs.isNotEmpty()) {
+                SharedPhotoRoundController(
+                    sharedPhotoConfigs, sharedPhotoUris.size, android.os.SystemClock.uptimeMillis()
+                )
+            } else null
+            sharedPhotoController?.setPaused(
+                motionShouldBePaused(), android.os.SystemClock.uptimeMillis()
+            )
+            var activeSharedPhotoIndex = -1
+            faces.forEach { face ->
+                face.setSharedPhotoFrameProvider { now ->
+                    val frame = sharedPhotoController?.frame(face.tile.id, now)
+                    if (frame != null && frame.photoIndex != activeSharedPhotoIndex) {
+                        activeSharedPhotoIndex = frame.photoIndex
+                        photoLayer.configure(
+                            sharedPhotoUris.getOrNull(frame.photoIndex), gridWidth, gridHeight, inset, photoWindows
+                        )
+                        photoLayer.showPhoto()
+                    }
+                    frame
+                }
+            }
             backdropPresentation = {
-                val gridWidth = stride * TileGrid.columns
-                val gridHeight = maxOf(bottom * stride, scroll.height)
                 for (face in faces) {
                     val mode = appearance.mode(face.tile.id)
                     face.updateBackdrop(if (mode == BackdropMode.SOLID) null else TileBackdrop(
@@ -563,12 +629,22 @@ class LauncherActivity : Activity() {
                 val viewport = Rect()
                 if (!scroll.getGlobalVisibleRect(viewport)) {
                     coordinator.setVisible(emptySet())
+                    sharedPhotoController?.updateParticipants(
+                        emptyMap(), android.os.SystemClock.uptimeMillis()
+                    )
                     return
                 }
-                coordinator.setVisible(faces.filterTo(linkedSetOf()) {
+                val visibleFaces = faces.filterTo(linkedSetOf()) {
                     val r = Rect()
                     it.getGlobalVisibleRect(r) && Rect.intersects(viewport, r)
-                })
+                }
+                coordinator.setVisible(visibleFaces)
+                val participants = visibleFaces.asSequence()
+                    .filterNot { it.tile.id in widgetTileIds }
+                    .associate { face -> face.tile.id to (face.tile.motion ?: TileMotionConfig()) }
+                sharedPhotoController?.updateParticipants(
+                    participants, android.os.SystemClock.uptimeMillis()
+                )
             }
             scroll.setOnScrollChangeListener { _, _, y, _, _ -> homeScroll = y; visible() }
             val controls = FrameLayout(this)
@@ -642,6 +718,7 @@ class LauncherActivity : Activity() {
                 if (editing && controls.visibility == View.VISIBLE) positionControls()
                 visible()
             }
+            visible()
             var resizeX = 0f
             var resizeY = 0f
             var resizeStarted = false
@@ -1078,6 +1155,14 @@ class LauncherActivity : Activity() {
         }
         actions += "Opacidade dos blocos" to { chooseOpacity(tileId) }
         actions += "Escolher fotografia compartilhada" to { pickBoardPhoto(tileId, true) }
+        if (tileId == null) {
+            actions += "Fotografias animadas compartilhadas" to ::pickSharedPhotos
+            if (appearance.sharedPhotos.isNotEmpty()) actions += "Limpar sequência de fotos animadas" to {
+                appearance.sharedPhotos = emptyList()
+                releaseUnusedImageAccess()
+                render()
+            }
+        }
         if (appearance.boardPhoto != null) actions += "Remover fotografia compartilhada" to {
             appearance.boardPhoto = null
             refreshBackdrops()
@@ -1134,6 +1219,16 @@ class LauncherActivity : Activity() {
             refreshBackdrops()
         }
         dialog.show()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun pickSharedPhotos() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*")
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        runCatching { startActivityForResult(intent, 45) }
+            .onFailure { toast("Seletor de imagens indisponível") }
     }
 
     @Suppress("DEPRECATION")
@@ -1585,6 +1680,26 @@ class LauncherActivity : Activity() {
             }
             return
         }
+        if (requestCode == 45) {
+            if (resultCode != RESULT_OK || result == null) return
+            val picked = result.clipData?.let { clips ->
+                (0 until minOf(clips.itemCount, 9)).map { clips.getItemAt(it).uri }
+            } ?: listOfNotNull(result.data)
+            val verified = picked.distinct().filter {
+                runCatching {
+                    contentResolver.takePersistableUriPermission(it, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }.isSuccess
+            }
+            if (verified.isEmpty()) {
+                toast("As imagens selecionadas não estão disponíveis")
+            } else {
+                appearance.sharedPhotos = verified.map(Uri::toString)
+                releaseUnusedImageAccess()
+                render()
+                toast("${verified.size} foto(s) adicionada(s) à sequência animada")
+            }
+            return
+        }
         if (requestCode == 44) {
             val uri = if (resultCode == RESULT_OK) result?.data else null
             if (uri != null) {
@@ -1632,6 +1747,7 @@ class LauncherActivity : Activity() {
         val used = photoSelection.mapTo(mutableSetOf(), Uri::toString)
         tiles.mapNotNullTo(used, Tile::image)
         appearance.boardPhoto?.let(used::add)
+        appearance.sharedPhotos.forEach(used::add)
         val permissions = contentResolver.persistedUriPermissions
         val readable = permissions.asSequence().filter { it.isReadPermission }.map { it.uri }.toSet()
         readablePhotos = photoSelection.filter { it in readable }

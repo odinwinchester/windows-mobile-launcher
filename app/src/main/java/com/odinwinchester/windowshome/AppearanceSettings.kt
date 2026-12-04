@@ -129,6 +129,13 @@ internal class AppearancePreferences(private val store: SharedPreferences) {
         get() = store.getString("board_photo", null)
         set(value) { store.edit().putString("board_photo", value).apply() }
 
+    /** Temporary animated photos are kept separate from the persistent backdrop photo. */
+    var sharedPhotos: List<String>
+        get() = SharedPhotoSequenceCodec.decode(store.getString("shared_photo_sequence", null))
+        set(value) {
+            store.edit().putString("shared_photo_sequence", SharedPhotoSequenceCodec.encode(value)).apply()
+        }
+
     fun removeWallpaper() {
         store.edit().remove("board_photo").putBoolean("show_system_wallpaper", false).apply()
     }

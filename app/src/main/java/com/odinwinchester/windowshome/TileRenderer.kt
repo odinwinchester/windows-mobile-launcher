@@ -189,6 +189,7 @@ class TileFace internal constructor(
     private val density = resources.displayMetrics.density
     private var historicalContent: Any? = null
     private var historicalFrame = HistoricalFrame()
+    private var configuredMotionSample: TileMotionSample? = null
     private val flipCamera by lazy { Camera() }
     private val flipMatrix by lazy { Matrix() }
     private var notices: List<Notice>? = null
@@ -196,6 +197,23 @@ class TileFace internal constructor(
     private var cachedPeekSummary: String? = null
     private var appointments: List<Appointment>? = null
     private var cachedCycle = emptyList<Appointment>()
+
+    // Null keeps the legacy renderer untouched until the shared-photo controller
+    // explicitly supplies a frame for this tile.
+    private var sharedPhotoFrame: SharedPhotoTileFrame? = null
+    private var sharedPhotoFrameProvider: ((Long) -> SharedPhotoTileFrame?)? = null
+
+    internal fun setSharedPhotoFrameProvider(provider: ((Long) -> SharedPhotoTileFrame?)?) {
+        sharedPhotoFrameProvider = provider
+        if (provider == null) updateSharedPhotoFrame(null)
+    }
+
+    internal fun updateSharedPhotoFrame(frame: SharedPhotoTileFrame?) {
+        if (sharedPhotoFrame == frame) return
+        sharedPhotoFrame = frame
+        invalidate()
+    }
+
 
     private fun visibleSummary(): String? {
         if (!NoticeFeed.connected || tile.kind == Kind.APP && appPackage == null) return null
@@ -243,28 +261,55 @@ class TileFace internal constructor(
             ValueAnimator.areAnimatorsEnabled())
 
     fun tick(now: Long, admit: () -> Boolean): Long {
-        if (tile.kind == Kind.PEOPLE) return tickPeople(now, admit)
-        if (tile.kind != Kind.PHOTOS) return tickHistorical(now, admit)
-        val available = photos().size > 1
-        if (!motionAllowed() || !available) {
-            visibility(false, now)
-            if (frame != TileFrame(0, 1f)) {
-                frame = TileFrame(0, 1f)
-                invalidate()
+        var admitted = false
+        val allowTransition = {
+            if (admitted) true else admit().also { admitted = it }
+        }
+        val sharedWait = tickSharedPhoto(now, allowTransition)
+        val contentWait = when {
+            tile.kind == Kind.PEOPLE -> tickPeople(now, allowTransition)
+            tile.kind != Kind.PHOTOS -> tickHistorical(now, allowTransition)
+            else -> {
+                val available = photos().size > 1
+                if (!motionAllowed() || !available) {
+                    visibility(false, now)
+                    if (frame != TileFrame(0, 1f)) {
+                        frame = TileFrame(0, 1f)
+                        invalidate()
+                    }
+                    60_000L
+                } else {
+                    visibility(true, now)
+                    val period = 8500L + visualState.periodOffset
+                    val duration = 2000L
+                    val time = motionClock.elapsed(now)
+                    val next = TileMotion.frame(time, period, duration)
+                    if (next.progress < 1f && !allowTransition()) deferTransition(now)
+                    else {
+                        if (next != frame) {
+                            frame = next
+                            if (next.progress < 1f) postInvalidateOnAnimation() else invalidate()
+                        }
+                        if (next.progress < 1f) 16L else period - time % period
+                    }
+                }
             }
-            return 60_000
         }
-        visibility(true, now)
-        val period = 8500L + visualState.periodOffset
-        val duration = 2000L
-        val time = motionClock.elapsed(now)
-        val next = TileMotion.frame(time, period, duration)
-        if (next.progress < 1f && !admit()) return deferTransition(now)
-        if (next != frame) {
-            frame = next
-            if (next.progress < 1f) postInvalidateOnAnimation() else invalidate()
+        return min(sharedWait, contentWait)
+    }
+
+    private fun tickSharedPhoto(now: Long, admit: () -> Boolean): Long {
+        val provider = sharedPhotoFrameProvider ?: return Long.MAX_VALUE
+        val next = provider(now)
+        if (next == null) {
+            updateSharedPhotoFrame(null)
+            return Long.MAX_VALUE
         }
-        return if (next.progress < 1f) 16 else period - time % period
+        val transitioning = next.phase == SharedPhotoPhase.ENTERING ||
+            next.phase == SharedPhotoPhase.EXITING
+        if (transitioning && !admit()) return 80L
+        updateSharedPhotoFrame(next)
+        return if (transitioning) 16L else 250L
     }
 
     private fun tickPeople(now: Long, admit: () -> Boolean): Long {
@@ -291,6 +336,26 @@ class TileFace internal constructor(
 
     private fun tickHistorical(now: Long, admit: () -> Boolean): Long {
         if (tile.kind !in historicalKinds) return Long.MAX_VALUE
+        if (tile.kind == Kind.APP && tile.motion != null) {
+            val active = height > 0 && motionAllowed()
+            visibility(active, now)
+            if (!active) {
+                if (configuredMotionSample != null) {
+                    configuredMotionSample = null
+                    invalidate()
+                }
+                return Long.MAX_VALUE
+            }
+            val sample = TileMotionPlayback(tile.id, tile.motion).sample(motionClock.elapsed(now))
+            if (sample.isTransitioning && !admit()) return deferTransition(now)
+            if (sample != configuredMotionSample) {
+                configuredMotionSample = sample
+                if (sample.isTransitioning) postInvalidateOnAnimation() else invalidate()
+            }
+            historicalContent = null
+            return sample.waitMillis
+        }
+        configuredMotionSample = null
         val canAnimate = height > 0 && motionAllowed()
         val roomForData = height >= 56f * density
         val realContent = if (!canAnimate) null else when (tile.kind) {
@@ -342,9 +407,58 @@ class TileFace internal constructor(
         val w = width.toFloat()
         val h = height.toFloat()
         bounds.set(0f, 0f, w, h)
-        canvas.save()
+        val outerSave = canvas.save()
         canvas.clipRect(bounds)
+        val sharedFrame = sharedPhotoFrame
+        val sharedTransform = sharedFrame?.let {
+            SharedPhotoReveal.transform(it, tile.id, w, h)
+        }
+        if (sharedTransform != null && sharedFrame?.phase != SharedPhotoPhase.WAITING &&
+            sharedFrame?.phase != SharedPhotoPhase.COMPLETE) {
+            canvas.saveLayerAlpha(bounds, (sharedTransform.alpha * 255f).roundToInt().coerceIn(0, 255))
+            canvas.translate(w / 2f + sharedTransform.translationX, h / 2f + sharedTransform.translationY)
+            if (sharedTransform.rotationY != 0f) {
+                flipCamera.save()
+                flipCamera.setLocation(0f, 0f, -max(8f, w / 36f))
+                flipCamera.rotateY(sharedTransform.rotationY)
+                flipCamera.getMatrix(flipMatrix)
+                flipCamera.restore()
+                flipMatrix.preTranslate(-w / 2f, -h / 2f)
+                flipMatrix.postTranslate(w / 2f, h / 2f)
+                canvas.concat(flipMatrix)
+            }
+            canvas.scale(sharedTransform.scaleX, sharedTransform.scaleY)
+            canvas.translate(-w / 2f, -h / 2f)
+        }
         val locked = keyguard?.isDeviceLocked == true
+        val configured = configuredMotionSample?.takeIf {
+            tile.kind == Kind.APP && it.isTransitioning &&
+                (sharedTransform == null || sharedFrame?.phase == SharedPhotoPhase.WAITING ||
+                    sharedFrame?.phase == SharedPhotoPhase.COMPLETE)
+        }
+        val fixedConfiguredBackdrop = configured != null
+        if (fixedConfiguredBackdrop) drawSurface(canvas, locked)
+        val configuredSave = canvas.save()
+        configured?.let { sample ->
+            val transform = TileMotionTransform.calculate(sample, w, h)
+            if (sample.effect == TileMotionEffect.FADE) {
+                canvas.saveLayerAlpha(bounds, (transform.alpha * 255f).roundToInt().coerceIn(0, 255))
+            }
+            if (sample.effect == TileMotionEffect.FLIP) {
+                flipCamera.save()
+                flipCamera.setLocation(0f, 0f, -max(8f, w / 36f))
+                flipCamera.rotateY(transform.rotationY)
+                flipCamera.getMatrix(flipMatrix)
+                flipCamera.restore()
+                flipMatrix.preTranslate(-w / 2f, -h / 2f)
+                flipMatrix.postTranslate(w / 2f, h / 2f)
+                canvas.concat(flipMatrix)
+            } else {
+                canvas.translate(w / 2f + transform.translationX, h / 2f + transform.translationY)
+                canvas.scale(transform.scaleX, transform.scaleY)
+                canvas.translate(-w / 2f, -h / 2f)
+            }
+        }
         val appEffect = (historicalContent as? HistoricalEffect)?.takeIf {
             presenting && !locked && motionAllowed() && (height < 56f * density || peekSummary() == null)
         }
@@ -353,12 +467,12 @@ class TileFace internal constructor(
                 historicalContent != null && historicalContent == weather.value
         }
         val turning = flip ?: historicalFrame.takeIf { appEffect == HistoricalEffect.FLIP }
-        val fixedBackdrop = appEffect == HistoricalEffect.FLIP && backdrop != null
-        if (fixedBackdrop) drawSurface(canvas, locked)
+        val fixedBackdrop = fixedConfiguredBackdrop || appEffect == HistoricalEffect.FLIP && backdrop != null
+        if (fixedBackdrop && !fixedConfiguredBackdrop) drawSurface(canvas, locked)
         if (turning != null && turning.isTransitioning) {
             val angle = turning.flipAngle
             if (kotlin.math.abs(angle) >= 89.9f) {
-                canvas.restore()
+                canvas.restoreToCount(outerSave)
                 return
             }
             flipCamera.save()
@@ -453,7 +567,8 @@ class TileFace internal constructor(
             canvas.drawRect(1f, 1f, w - 1, h - 1, ink)
             ink.style = Paint.Style.FILL
         }
-        canvas.restore()
+        canvas.restoreToCount(configuredSave)
+        canvas.restoreToCount(outerSave)
     }
 
     private fun drawSurface(canvas: Canvas, locked: Boolean) {

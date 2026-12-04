@@ -1,0 +1,88 @@
+package com.odinwinchester.windowshome
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SharedPhotoRevealTest {
+    @Test
+    fun waitingAndCompleteKeepTheTileFaceClosed() {
+        val waiting = frame(SharedPhotoPhase.WAITING, 0f)
+        val complete = frame(SharedPhotoPhase.COMPLETE, 1f)
+
+        assertEquals(SharedPhotoRevealTransform(), SharedPhotoReveal.transform(waiting, "tile", 120f, 80f))
+        assertEquals(SharedPhotoRevealTransform(), SharedPhotoReveal.transform(complete, "tile", 120f, 80f))
+    }
+
+    @Test
+    fun holdingFullyRevealsTheSharedPhoto() {
+        val transform = SharedPhotoReveal.transform(
+            frame(SharedPhotoPhase.HOLDING, 1f, effects = listOf(TileMotionEffect.FADE)),
+            "tile", 120f, 80f
+        )
+
+        assertEquals(0f, transform.alpha, .0001f)
+    }
+
+    @Test
+    fun slideUsesTheConfiguredDirectionAndTileDimensions() {
+        val transform = SharedPhotoReveal.transform(
+            frame(SharedPhotoPhase.ENTERING, 1f, effects = listOf(TileMotionEffect.SLIDE),
+                direction = TileMotionDirection.RIGHT),
+            "tile", 120f, 80f
+        )
+
+        assertEquals(-120f, transform.translationX, .0001f)
+        assertEquals(0f, transform.translationY, .0001f)
+    }
+
+    @Test
+    fun diagonalSlideMovesOnBothAxesAndNormalizesTheVector() {
+        val transform = SharedPhotoReveal.transform(
+            frame(SharedPhotoPhase.ENTERING, 1f, effects = listOf(TileMotionEffect.DIAGONAL),
+                direction = TileMotionDirection.DOWN_LEFT),
+            "tile", 120f, 80f
+        )
+
+        assertTrue(transform.translationX > 0f)
+        assertTrue(transform.translationY < 0f)
+        assertEquals(120f / kotlin.math.sqrt(2f), transform.translationX, .001f)
+        assertEquals(-80f / kotlin.math.sqrt(2f), transform.translationY, .001f)
+    }
+
+    @Test
+    fun exitUsesItsOwnEffectCombinationAndReversesTheReveal() {
+        val transform = SharedPhotoReveal.transform(
+            frame(SharedPhotoPhase.EXITING, .5f,
+                effects = listOf(TileMotionEffect.FADE),
+                exitEffects = listOf(TileMotionEffect.ZOOM, TileMotionEffect.SLIDE),
+                direction = TileMotionDirection.LEFT),
+            "tile", 100f, 100f
+        )
+
+        assertEquals(1f, transform.alpha, .0001f)
+        assertTrue(transform.scaleX < 1f)
+        assertTrue(transform.translationX > 0f)
+    }
+
+    @Test
+    fun fadeZoomAndFlipComposeWithoutExceedingSafeBounds() {
+        val transform = SharedPhotoReveal.transform(
+            frame(SharedPhotoPhase.ENTERING, .5f,
+                effects = listOf(TileMotionEffect.FADE, TileMotionEffect.ZOOM, TileMotionEffect.FLIP)),
+            "tile", 100f, 100f
+        )
+
+        assertTrue(transform.alpha in 0f..1f)
+        assertTrue(transform.scaleX in .5f..1f)
+        assertTrue(transform.rotationY in 0f..90f)
+    }
+
+    private fun frame(
+        phase: SharedPhotoPhase,
+        progress: Float,
+        effects: List<TileMotionEffect> = listOf(TileMotionEffect.FLIP),
+        exitEffects: List<TileMotionEffect> = listOf(TileMotionEffect.FLIP),
+        direction: TileMotionDirection = TileMotionDirection.AUTO
+    ) = SharedPhotoTileFrame(0, 0L, phase, progress, effects, exitEffects, direction)
+}

@@ -8,6 +8,23 @@ import android.widget.FrameLayout
 internal fun widgetId(key: String?): Int? =
     key?.takeIf { it.startsWith("widget:") }?.substringAfter(':')?.toIntOrNull()?.takeIf { it > 0 }
 
+/** Enforces the one-to-one relationship between a tile and an Android AppWidgetHost ID. */
+internal object WidgetIdentity {
+    fun hasUniqueInstances(tiles: List<Tile>): Boolean {
+        val ids = tiles.mapNotNull { widgetId(it.app) }
+        return ids.size == ids.toSet().size
+    }
+
+    /** Keep the first occurrence; never release an ID still referenced by its surviving tile. */
+    fun uniqueInstances(tiles: List<Tile>): List<Tile> {
+        val seen = mutableSetOf<Int>()
+        return tiles.filter { tile ->
+            val id = widgetId(tile.app)
+            id == null || seen.add(id)
+        }
+    }
+}
+
 internal const val WIDGET_RESIZE_HORIZONTAL = 1
 internal const val WIDGET_RESIZE_VERTICAL = 2
 
