@@ -169,6 +169,8 @@ class TileFace internal constructor(
     private val editing: Boolean,
     private val visualState: TileVisualState,
     private val updatesState: (() -> UpdateState)? = null,
+    private val multicolorTheme: () -> Boolean,
+    private val iconStyle: () -> AppIconStyle,
     private val editingNow: () -> Boolean
 ) : View(context) {
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -440,7 +442,10 @@ class TileFace internal constructor(
                     sharedFrame?.phase == SharedPhotoPhase.COMPLETE)
         }
         val fixedConfiguredBackdrop = configured != null
-        if (fixedConfiguredBackdrop) drawSurface(canvas, locked)
+        if (fixedConfiguredBackdrop) {
+            if (configured != null && multicolorTheme()) drawMulticolorEffectSurface(canvas, configured.effect, w, h)
+            else drawSurface(canvas, locked)
+        }
         val configuredSave = canvas.save()
         configured?.let { sample ->
             val transform = TileMotionTransform.calculate(sample, w, h)
@@ -530,7 +535,7 @@ class TileFace internal constructor(
                 if (updatesState != null) drawUpdateTile(canvas, updatesState.invoke(), padding, w, h)
                 else if (appEffect == null) {
                     if (configured?.effect == TileMotionEffect.FLIP && configured.progress < .5f) {
-                        drawColorFace(canvas, padding, w, h)
+                        drawColorFace(canvas, padding, w, h, configured.effect)
                     } else {
                         drawAppIdentity(canvas, 0, padding, w, h)
                     }
@@ -590,12 +595,15 @@ class TileFace internal constructor(
         } else surface.draw(canvas, bounds, faceColor, locked)
     }
 
-    private fun drawAppIdentity(canvas: Canvas, face: Int, padding: Float, w: Float, h: Float) {
+    private fun drawAppIdentity(
+        canvas: Canvas, face: Int, padding: Float, w: Float, h: Float,
+        effect: TileMotionEffect = TileMotionEffect.FLIP
+    ) {
         if (face == 1) {
-            drawColorFace(canvas, padding, w, h)
+            drawColorFace(canvas, padding, w, h, effect)
             return
         }
-        val size = min(w, h).times(.45f).roundToInt()
+        val size = min(w, h).times(tileAppIconScale(iconStyle())).roundToInt()
         icon?.apply {
             val left = (w - size).roundToInt() / 2
             val top = (h * .45f - size / 2).roundToInt()
@@ -609,7 +617,14 @@ class TileFace internal constructor(
      * Camera rotation supplies perspective; the narrow shaded edge gives the
      * rotating tile a visible side instead of a flat text-only reverse.
      */
-    private fun drawColorFace(canvas: Canvas, padding: Float, w: Float, h: Float) {
+    private fun drawColorFace(
+        canvas: Canvas, padding: Float, w: Float, h: Float, effect: TileMotionEffect
+    ) {
+        if (multicolorTheme()) {
+            drawMulticolorEffectSurface(canvas, effect, w, h)
+            small(canvas, tile.title, padding, h - 8f * density)
+            return
+        }
         val palette = tile.colorFace?.colors ?: automaticColorFacePalette()
         val centerX = w / 2f
         val centerY = h / 2f
@@ -643,6 +658,16 @@ class TileFace internal constructor(
         small(canvas, tile.title, padding, h - 8f * density)
     }
 
+    private fun drawMulticolorEffectSurface(canvas: Canvas, effect: TileMotionEffect, w: Float, h: Float) {
+        ink.style = Paint.Style.FILL
+        ink.color = multicolorEffectFaceColor(effect)
+        canvas.drawRect(0f, 0f, w, h, ink)
+        ink.color = 0x55000000
+        canvas.drawRect(w - max(2f * density, w * .045f), 0f, w, h, ink)
+        ink.color = 0x22ffffff
+        canvas.drawRect(0f, 0f, w, max(1f, density), ink)
+    }
+
     private fun automaticColorFacePalette(): List<Int> {
         val accents = listOf(
             listOf(0xff7c4dff.toInt(), 0xff3949ab.toInt(), 0xff00897b.toInt()),
@@ -655,31 +680,35 @@ class TileFace internal constructor(
 
     private fun drawAppFaces(canvas: Canvas, effect: HistoricalEffect, padding: Float, w: Float, h: Float) {
         val current = historicalFrame
+        val tileEffect = effect.asTileMotionEffect()
         when {
-            effect == HistoricalEffect.FLIP -> drawAppIdentity(canvas, current.flipFace, padding, w, h)
-            !current.isTransitioning -> drawAppPanel(canvas, current.current, 0f, padding, w, h)
+            effect == HistoricalEffect.FLIP -> drawAppIdentity(canvas, current.flipFace, padding, w, h, tileEffect)
+            !current.isTransitioning -> drawAppPanel(canvas, current.current, 0f, padding, w, h, tileEffect)
             effect == HistoricalEffect.PEEK -> {
                 val offset = current.peekOffset(h)
                 val edge = h + offset
                 val saved = canvas.save()
                 canvas.clipRect(0f, edge, w, h)
-                drawAppPanel(canvas, 0, 0f, padding, w, h)
+                drawAppPanel(canvas, 0, 0f, padding, w, h, tileEffect)
                 canvas.restoreToCount(saved)
-                drawAppPanel(canvas, 1, offset, padding, w, h)
+                drawAppPanel(canvas, 1, offset, padding, w, h, tileEffect)
             }
             else -> {
                 val offset = h * current.progress
-                drawAppPanel(canvas, current.previous, -offset, padding, w, h)
-                drawAppPanel(canvas, current.current, h - offset, padding, w, h)
+                drawAppPanel(canvas, current.previous, -offset, padding, w, h, tileEffect)
+                drawAppPanel(canvas, current.current, h - offset, padding, w, h, tileEffect)
             }
         }
     }
 
-    private fun drawAppPanel(canvas: Canvas, face: Int, offset: Float, padding: Float, w: Float, h: Float) {
+    private fun drawAppPanel(
+        canvas: Canvas, face: Int, offset: Float, padding: Float, w: Float, h: Float,
+        effect: TileMotionEffect
+    ) {
         val saved = canvas.save()
         canvas.translate(0f, offset)
         canvas.clipRect(bounds)
-        drawAppIdentity(canvas, face, padding, w, h)
+        drawAppIdentity(canvas, face, padding, w, h, effect)
         if (face == 0) small(canvas, tile.title, padding, h - 8f * density)
         canvas.restoreToCount(saved)
     }

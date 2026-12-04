@@ -56,6 +56,33 @@ class AppearancePreferencesTest {
             reset.filter { it.color != null }.map(Tile::kind))
     }
 
+    @Test fun multicolorThemePreferencePersistsIndependentlyOfOtherAppearanceSettings() {
+        val values = mutableMapOf<String, Any>()
+        val first = AppearancePreferences(fakeStore(values))
+        assertEquals(false, first.multicolorTheme)
+        first.multicolorTheme = true
+        assertEquals(true, AppearancePreferences(fakeStore(values)).multicolorTheme)
+        first.homeBackdrop = BackdropMode.TRANSPARENT
+        first.setOpacity(null, 37)
+        assertEquals(true, AppearancePreferences(fakeStore(values)).multicolorTheme)
+        first.multicolorTheme = false
+        assertEquals(false, AppearancePreferences(fakeStore(values)).multicolorTheme)
+        assertEquals(BackdropMode.TRANSPARENT, AppearancePreferences(fakeStore(values)).homeBackdrop)
+        assertEquals(37, AppearancePreferences(fakeStore(values)).opacity())
+    }
+
+    @Test fun globalOpacityRemainsTheFallbackWhileIndividualOverridesStayIndependent() {
+        val values = mutableMapOf<String, Any>()
+        val prefs = AppearancePreferences(fakeStore(values))
+        prefs.setOpacity(null, 35)
+        prefs.setOpacity("tile-a", 82)
+        prefs.setOpacity(null, 48)
+        val reopened = AppearancePreferences(fakeStore(values))
+        assertEquals(48, reopened.opacity())
+        assertEquals(82, reopened.opacity("tile-a"))
+        assertEquals(48, reopened.opacity("tile-b"))
+    }
+
     @Test fun bothPickersUseTheExactMicrosoftColorsAndKeepTheLimiarColors() {
         val expectedRgb = listOf(
             0xa4c400, 0x60a917, 0x008a00, 0x00aba9, 0x1ba1e2, 0x0050ef, 0x6a00ff, 0xaa00ff,
