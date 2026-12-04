@@ -3,6 +3,7 @@ package com.odinwinchester.windowshome
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TileMotionConfigTest {
@@ -59,14 +60,26 @@ class TileMotionConfigTest {
 
     @Test
     fun legacyAppTilesGetAutomaticMotionOnlyWhenTheyHaveNoLiveContent() {
-        val legacyApp = Tile(kind = Kind.APP, title = "Mail", app = "mail")
+        val smallApp = Tile(kind = Kind.APP, title = "Mail", app = "mail", size = Size.SMALL)
+        val mediumApp = Tile(kind = Kind.APP, title = "Calendar", app = "calendar", size = Size.MEDIUM)
+        val largeApp = Tile(kind = Kind.APP, title = "Photos", app = "photos", size = Size.LARGE)
 
-        val automatic = TileMotionPolicy.resolve(legacyApp, canDecorate = true, hasLiveContent = false)
-        assertNotNull(automatic)
-        assertEquals(TileMotionEffect.entries.toSet(), automatic!!.effects.toSet())
-        assertEquals(TileMotionDirection.AUTO, automatic.direction)
-        assertNull(TileMotionPolicy.resolve(legacyApp, canDecorate = true, hasLiveContent = true))
-        assertNull(TileMotionPolicy.resolve(legacyApp, canDecorate = false, hasLiveContent = false))
+        val small = TileMotionPolicy.resolve(smallApp, canDecorate = true, hasLiveContent = false)
+        val medium = TileMotionPolicy.resolve(mediumApp, canDecorate = true, hasLiveContent = false)
+        val large = TileMotionPolicy.resolve(largeApp, canDecorate = true, hasLiveContent = false)
+        assertNotNull(small)
+        assertNotNull(medium)
+        assertNotNull(large)
+        assertEquals(listOf(TileMotionEffect.SLIDE, TileMotionEffect.FADE, TileMotionEffect.ZOOM).toSet(), small!!.effects.toSet())
+        assertEquals(listOf(TileMotionEffect.FLIP, TileMotionEffect.PEEK, TileMotionEffect.CYCLE).toSet(), medium!!.effects.toSet())
+        assertEquals(listOf(TileMotionEffect.FLIP, TileMotionEffect.DIAGONAL, TileMotionEffect.FADE, TileMotionEffect.ZOOM).toSet(), large!!.effects.toSet())
+        assertEquals(TileMotionDirection.AUTO, small.direction)
+        assertTrue(small.durationMillis < medium.durationMillis)
+        assertTrue(medium.durationMillis < large.durationMillis)
+
+        assertNull(TileMotionPolicy.resolve(smallApp, canDecorate = true, hasLiveContent = true))
+        assertNull(TileMotionPolicy.resolve(smallApp.copy(motion = TileMotionConfig()), canDecorate = true, hasLiveContent = true))
+        assertNull(TileMotionPolicy.resolve(smallApp, canDecorate = false, hasLiveContent = false))
 
         val calendar = Tile(kind = Kind.CALENDAR)
         assertNull(TileMotionPolicy.resolve(calendar, canDecorate = true, hasLiveContent = false))
