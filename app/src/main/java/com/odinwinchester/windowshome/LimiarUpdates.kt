@@ -100,7 +100,7 @@ internal fun allowedUpdateHost(url: URL): Boolean {
         (url.port != -1 && url.port != 443)) return false
     return when (url.host.lowercase()) {
         "github.com" -> url.query == null &&
-            Regex("/odinwinchester/limiar-releases/releases/(latest/download/update[.]json|download/v[1-9][0-9]{0,9}/(update[.]json|Limiar[.]apk))").matches(url.path)
+            Regex("/odinwinchester/windows-mobile-launcher/releases/(latest/download/update[.]json|download/v[1-9][0-9]{0,9}/(update[.]json|Limiar[.]apk))").matches(url.path)
         "release-assets.githubusercontent.com", "objects.githubusercontent.com",
         "github-releases.githubusercontent.com", "objects-origin.githubusercontent.com" -> true
         else -> false
