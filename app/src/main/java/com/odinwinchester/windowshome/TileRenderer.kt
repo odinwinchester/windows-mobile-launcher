@@ -565,8 +565,12 @@ class TileFace internal constructor(
             ink.color = 0xb0161a20.toInt()
             canvas.drawRect(0f, h - 25f * density, w, h, ink)
         }
-        if (appEffect == null || appEffect == HistoricalEffect.FLIP && historicalFrame.flipFace == 0)
+        val titleAlreadyDrawnOnConfiguredFlipFace =
+            configured?.effect == TileMotionEffect.FLIP && configured.progress < .5f
+        if (!titleAlreadyDrawnOnConfiguredFlipFace &&
+            (appEffect == null || appEffect == HistoricalEffect.FLIP && historicalFrame.flipFace == 0)) {
             small(canvas, tile.title, padding, h - 8f * density)
+        }
         if (editing) {
             ink.style = Paint.Style.STROKE
             ink.strokeWidth = 2f * density

@@ -106,6 +106,23 @@ class SharedPhotoRevealTest {
         assertEquals(3, transforms.distinct().size)
     }
 
+
+    @Test
+    fun peekAndCycleMoveTheSharedPhotoFaceInOppositeDirections() {
+        val peek = SharedPhotoReveal.transform(
+            frame(SharedPhotoPhase.ENTERING, 1f, effects = listOf(TileMotionEffect.PEEK)),
+            "tile", 120f, 80f
+        )
+        val cycle = SharedPhotoReveal.transform(
+            frame(SharedPhotoPhase.ENTERING, 1f, effects = listOf(TileMotionEffect.CYCLE)),
+            "tile", 120f, 80f
+        )
+
+        assertEquals(80f, peek.translationY, .0001f)
+        assertEquals(-80f, cycle.translationY, .0001f)
+        assertTrue(peek.translationY * cycle.translationY < 0f)
+    }
+
     private fun frame(
         phase: SharedPhotoPhase,
         progress: Float,

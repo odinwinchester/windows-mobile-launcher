@@ -161,4 +161,85 @@ class SharedPhotoRoundControllerTest {
         assertNotNull(controller.frame("offscreen", secondRoundEnd))
         assertEquals(1, controller.currentPhotoIndex(secondRoundEnd))
     }
+
+    @Test
+    fun tilesWithDifferentDurationsExitInRevealOrderAndHoldPhotoUntilBothFinish() {
+        val short = TileMotionConfig(
+            durationMillis = 120L,
+            intervalMillis = 1_000L,
+            sharedPhotoHoldMillis = 400L
+        )
+        val long = TileMotionConfig(
+            durationMillis = 360L,
+            intervalMillis = 1_000L,
+            sharedPhotoHoldMillis = 400L
+        )
+        val controller = SharedPhotoRoundController(
+            linkedMapOf("short" to short, "long" to long), 2, 0L
+        )
+        val shortEnd = controller.dueAt("short")!! + short.durationMillis
+        val longEnd = controller.dueAt("long")!! + long.durationMillis
+        val firstId = if (shortEnd <= longEnd) "short" else "long"
+        val secondId = if (firstId == "short") "long" else "short"
+        val firstConfig = if (firstId == "short") short else long
+        val secondConfig = if (secondId == "short") short else long
+        val sequenceStart = maxOf(shortEnd, longEnd) + 400L
+
+        assertEquals(SharedPhotoPhase.EXITING,
+            controller.frame(firstId, sequenceStart + 40L)!!.phase)
+        assertEquals(SharedPhotoPhase.HOLDING,
+            controller.frame(secondId, sequenceStart + 40L)!!.phase)
+
+        val secondExitStart = sequenceStart + firstConfig.durationMillis
+        assertEquals(SharedPhotoPhase.COMPLETE,
+            controller.frame(firstId, secondExitStart)!!.phase)
+        assertEquals(SharedPhotoPhase.EXITING,
+            controller.frame(secondId, secondExitStart)!!.phase)
+        assertEquals(0, controller.currentPhotoIndex(secondExitStart))
+
+        val allExitsEnd = secondExitStart + secondConfig.durationMillis
+        assertEquals(1, controller.currentPhotoIndex(allExitsEnd))
+    }
+
+    @Test
+    fun pauseDuringPhotoExitPreservesProgressAndResumesTheSameSequence() {
+        val config = TileMotionConfig(
+            durationMillis = 200L,
+            intervalMillis = 1_000L,
+            sharedPhotoHoldMillis = 300L
+        )
+        val controller = SharedPhotoRoundController(
+            linkedMapOf("first" to config, "second" to config), 2, 0L
+        )
+        val firstDue = controller.dueAt("first")!!
+        val secondDue = controller.dueAt("second")!!
+        val firstId = if (firstDue <= secondDue) "first" else "second"
+        val secondId = if (firstId == "first") "second" else "first"
+        val entranceEnd = maxOf(firstDue, secondDue) + config.durationMillis
+        val exitStart = entranceEnd + config.sharedPhotoHoldMillis
+        val pauseAt = exitStart + 80L
+
+        val beforePause = controller.frame(firstId, pauseAt)!!
+        assertEquals(SharedPhotoPhase.EXITING, beforePause.phase)
+        assertEquals(.4f, beforePause.progress, .0001f)
+        controller.setPaused(true, pauseAt)
+
+        val paused = controller.frame(firstId, pauseAt + 60_000L)!!
+        assertEquals(SharedPhotoPhase.EXITING, paused.phase)
+        assertEquals(beforePause.progress, paused.progress, .0001f)
+        assertEquals(0, controller.currentPhotoIndex(pauseAt + 60_000L))
+
+        val resumeAt = pauseAt + 60_000L
+        controller.setPaused(false, resumeAt)
+        val resumed = controller.frame(firstId, resumeAt)!!
+        assertEquals(SharedPhotoPhase.EXITING, resumed.phase)
+        assertEquals(beforePause.progress, resumed.progress, .0001f)
+
+        val firstExitEnd = resumeAt + (config.durationMillis - 80L)
+        assertEquals(SharedPhotoPhase.COMPLETE, controller.frame(firstId, firstExitEnd)!!.phase)
+        assertEquals(SharedPhotoPhase.EXITING, controller.frame(secondId, firstExitEnd)!!.phase)
+        assertEquals(0, controller.currentPhotoIndex(firstExitEnd))
+        assertEquals(1, controller.currentPhotoIndex(firstExitEnd + config.durationMillis))
+    }
+
 }
