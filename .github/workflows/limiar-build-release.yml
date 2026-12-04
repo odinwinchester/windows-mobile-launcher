@@ -142,7 +142,7 @@ jobs:
           version=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["versionName"])' "$meta")
           code=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["versionCode"])' "$meta")
           tag="v${code}"
-          gh release create "$tag" \
+          gh release create "$tag" --target "$GITHUB_SHA" \
             "$RUNNER_TEMP/limiar-private-apk/Limiar.apk" \
             "$meta" \
             "$RUNNER_TEMP/limiar-private-apk/update.json" \
