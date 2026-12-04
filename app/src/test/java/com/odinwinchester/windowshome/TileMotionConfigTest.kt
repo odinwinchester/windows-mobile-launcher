@@ -87,12 +87,13 @@ class TileMotionConfigTest {
 
     @Test
     fun automaticMotionOrderIsStableForEachTile() {
-        val first = TileMotionConfig.automaticFor("mail")
-        val repeated = TileMotionConfig.automaticFor("mail")
+        val tile = Tile(id = "mail", kind = Kind.APP, title = "Mail", app = "mail", size = Size.SMALL)
+        val first = TileMotionConfig.automaticFor(tile)
+        val repeated = TileMotionConfig.automaticFor(tile)
         assertEquals(first, repeated)
-        assertEquals(TileMotionEffect.entries.toSet(), first.effects.toSet())
+        assertEquals(setOf(TileMotionEffect.SLIDE, TileMotionEffect.FADE, TileMotionEffect.ZOOM), first.effects.toSet())
 
-        val playback = TileMotionPlayback("mail", first)
+        val playback = TileMotionPlayback(tile.id, first)
         first.effects.forEachIndexed { index, effect ->
             assertEquals(effect, playback.sample(index * (first.intervalMillis + first.durationMillis)).effect)
         }
