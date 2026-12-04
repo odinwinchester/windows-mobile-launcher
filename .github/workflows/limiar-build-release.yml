@@ -1,4 +1,4 @@
-# This branch runs the same unit-test and lint gate as main; release signing stays restricted.
+# Main runs tests and produces a private signed APK artifact; no public release is created.
 # Validate per-tile settings, color faces, shared-photo rounds, and photo sequence persistence.
 name: Limiar — Compilar Release privada
 on:
@@ -38,7 +38,7 @@ jobs:
           fi
           ./gradlew --no-daemon :app:testDebugUnitTest :app:lintRelease
   release:
-    if: ${{ github.event_name == 'workflow_dispatch' && github.event.repository.private && (github.ref == 'refs/heads/development/limiar-reconstrucao-metro' || github.ref == 'refs/heads/development/android-widgets-live-tiles') && inputs.confirm == 'LIMIAR_RELEASE_PRIVADA' }}
+    if: ${{ github.event.repository.private && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/development/limiar-reconstrucao-metro' || github.ref == 'refs/heads/development/android-widgets-live-tiles') && inputs.confirm == 'LIMIAR_RELEASE_PRIVADA')) }}
     needs: tests
     runs-on: ubuntu-24.04
     environment: android-signing
