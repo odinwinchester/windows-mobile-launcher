@@ -567,7 +567,7 @@ class LauncherActivity : Activity() {
             photoLayer.configure(sharedPhotoUris.firstOrNull(), gridWidth, gridHeight, inset, photoWindows)
             val sharedPhotoConfigs = faces.asSequence()
                 .filterNot { it.tile.id in widgetTileIds }
-                .associate { face -> face.tile.id to (face.tile.motion ?: TileMotionConfig()) }
+                .associate { face -> face.tile.id to (face.tile.motion ?: TileMotionConfig.automaticFor(face.tile)) }
             sharedPhotoController = if (sharedPhotoUris.isNotEmpty() &&
                 photoWindows.isNotEmpty() && sharedPhotoConfigs.isNotEmpty()) {
                 SharedPhotoRoundController(
@@ -641,7 +641,7 @@ class LauncherActivity : Activity() {
                 coordinator.setVisible(visibleFaces)
                 val participants = visibleFaces.asSequence()
                     .filterNot { it.tile.id in widgetTileIds }
-                    .associate { face -> face.tile.id to (face.tile.motion ?: TileMotionConfig()) }
+                    .associate { face -> face.tile.id to (face.tile.motion ?: TileMotionConfig.automaticFor(face.tile)) }
                 sharedPhotoController?.updateParticipants(
                     participants, android.os.SystemClock.uptimeMillis()
                 )
