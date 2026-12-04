@@ -336,7 +336,10 @@ class TileFace internal constructor(
 
     private fun tickHistorical(now: Long, admit: () -> Boolean): Long {
         if (tile.kind !in historicalKinds) return Long.MAX_VALUE
-        if (tile.kind == Kind.APP && tile.motion != null) {
+        val automaticMotion = TileMotionPolicy.resolve(
+            tile, canDecorate, canDecorate && peekSummary() != null
+        )
+        if (automaticMotion != null) {
             val active = height > 0 && motionAllowed()
             visibility(active, now)
             if (!active) {
@@ -346,7 +349,7 @@ class TileFace internal constructor(
                 }
                 return Long.MAX_VALUE
             }
-            val sample = TileMotionPlayback(tile.id, tile.motion).sample(motionClock.elapsed(now))
+            val sample = TileMotionPlayback(tile.id, automaticMotion).sample(motionClock.elapsed(now))
             if (sample.isTransitioning && !admit()) return deferTransition(now)
             if (sample != configuredMotionSample) {
                 configuredMotionSample = sample

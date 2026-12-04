@@ -37,6 +37,33 @@ class SharedPhotoGeometryTest {
     }
 
     @Test
+    fun preservesExactApertureGeometryForEverySupportedTileSize() {
+        val stride = 120
+        val gap = 6
+        val tiles = Size.entries.mapIndexed { index, size ->
+            Tile(
+                id = "size-$index",
+                kind = Kind.APP,
+                size = size,
+                cell = Cell(0, index * 4)
+            )
+        }
+
+        val windows = SharedPhotoGeometry.windows(
+            tiles = tiles,
+            stride = stride,
+            inset = 12,
+            gap = gap
+        )
+
+        assertEquals(Size.entries.size, windows.size)
+        windows.zip(tiles).forEach { (window, tile) ->
+            assertEquals(tile.size.width * stride - gap, (window.right - window.left).toInt())
+            assertEquals(tile.size.height * stride - gap, (window.bottom - window.top).toInt())
+        }
+    }
+
+    @Test
     fun excludesAndroidWidgetTilesFromPhotoApertures() {
         val normal = Tile(id = "normal", kind = Kind.APP, size = Size.SMALL, cell = Cell(0, 0))
         val widget = Tile(id = "widget", kind = Kind.CLOCK, size = Size.SMALL, cell = Cell(1, 0))

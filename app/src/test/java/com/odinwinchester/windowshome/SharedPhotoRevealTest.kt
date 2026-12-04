@@ -25,6 +25,17 @@ class SharedPhotoRevealTest {
     }
 
     @Test
+    fun zoomShrinksTheTileFaceEnoughToExposeTheSharedPhoto() {
+        val transform = SharedPhotoReveal.transform(
+            frame(SharedPhotoPhase.HOLDING, 1f, effects = listOf(TileMotionEffect.ZOOM)),
+            "tile", 120f, 80f
+        )
+
+        assertEquals(.05f, transform.scaleX, .0001f)
+        assertEquals(.05f, transform.scaleY, .0001f)
+    }
+
+    @Test
     fun slideUsesTheConfiguredDirectionAndTileDimensions() {
         val transform = SharedPhotoReveal.transform(
             frame(SharedPhotoPhase.ENTERING, 1f, effects = listOf(TileMotionEffect.SLIDE),
@@ -37,7 +48,7 @@ class SharedPhotoRevealTest {
     }
 
     @Test
-    fun diagonalSlideMovesOnBothAxesAndNormalizesTheVector() {
+    fun diagonalSlideClearsTheFullApertureOnBothAxes() {
         val transform = SharedPhotoReveal.transform(
             frame(SharedPhotoPhase.ENTERING, 1f, effects = listOf(TileMotionEffect.DIAGONAL),
                 direction = TileMotionDirection.DOWN_LEFT),
@@ -46,36 +57,53 @@ class SharedPhotoRevealTest {
 
         assertTrue(transform.translationX > 0f)
         assertTrue(transform.translationY < 0f)
-        assertEquals(120f / kotlin.math.sqrt(2f), transform.translationX, .001f)
-        assertEquals(-80f / kotlin.math.sqrt(2f), transform.translationY, .001f)
+        assertEquals(120f, transform.translationX, .001f)
+        assertEquals(-80f, transform.translationY, .001f)
     }
 
     @Test
-    fun exitUsesItsOwnEffectCombinationAndReversesTheReveal() {
-        val transform = SharedPhotoReveal.transform(
+    fun exitUsesItsOwnEffectPoolAndReversesTheRevealAcrossRounds() {
+        fun exiting(round: Long) = SharedPhotoReveal.transform(
             frame(SharedPhotoPhase.EXITING, .5f,
                 effects = listOf(TileMotionEffect.FADE),
                 exitEffects = listOf(TileMotionEffect.ZOOM, TileMotionEffect.SLIDE),
-                direction = TileMotionDirection.LEFT),
+                direction = TileMotionDirection.LEFT).copy(round = round),
             "tile", 100f, 100f
         )
 
-        assertEquals(1f, transform.alpha, .0001f)
-        assertTrue(transform.scaleX < 1f)
-        assertTrue(transform.translationX > 0f)
+        val zoom = exiting(0L)
+        assertEquals(1f, zoom.alpha, .0001f)
+        assertEquals(.525f, zoom.scaleX, .0001f)
+        assertEquals(0f, zoom.translationX, .0001f)
+
+        val slide = exiting(1L)
+        assertEquals(1f, slide.alpha, .0001f)
+        assertEquals(1f, slide.scaleX, .0001f)
+        assertTrue(slide.translationX > 0f)
     }
 
     @Test
-    fun fadeZoomAndFlipComposeWithoutExceedingSafeBounds() {
-        val transform = SharedPhotoReveal.transform(
-            frame(SharedPhotoPhase.ENTERING, .5f,
-                effects = listOf(TileMotionEffect.FADE, TileMotionEffect.ZOOM, TileMotionEffect.FLIP)),
-            "tile", 100f, 100f
-        )
+    fun configuredEffectPoolSelectsOneEffectPerTileAndRotatesAcrossRounds() {
+        val effects = listOf(TileMotionEffect.FADE, TileMotionEffect.ZOOM, TileMotionEffect.FLIP)
+        val transforms = (0L..2L).map { round ->
+            SharedPhotoReveal.transform(
+                frame(SharedPhotoPhase.ENTERING, 1f, effects = effects).copy(round = round),
+                "tile", 100f, 100f
+            )
+        }
 
-        assertTrue(transform.alpha in 0f..1f)
-        assertTrue(transform.scaleX in .5f..1f)
-        assertTrue(transform.rotationY in 0f..90f)
+        transforms.forEach { transform ->
+            assertTrue(transform.alpha in 0f..1f)
+            assertTrue(transform.scaleX in .05f..1f)
+            assertTrue(transform.rotationY in 0f..90f)
+            val activeEffects = listOf(
+                transform.alpha < 1f,
+                transform.scaleX < 1f,
+                transform.rotationY > 0f
+            ).count { it }
+            assertEquals(1, activeEffects)
+        }
+        assertEquals(3, transforms.distinct().size)
     }
 
     private fun frame(

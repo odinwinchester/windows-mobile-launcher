@@ -1,7 +1,5 @@
 package com.odinwinchester.windowshome
 
-import kotlin.math.sqrt
-
 /**
  * View-property representation of a tile face moving away from the shared-photo
  * aperture. This stays independent of Android Views so the transition math can
@@ -42,7 +40,12 @@ internal object SharedPhotoReveal {
             SharedPhotoPhase.EXITING -> 1f - frame.progress
         }.coerceIn(0f, 1f)
         val eased = openProgress * openProgress * (3f - 2f * openProgress)
-        val effects = if (frame.phase == SharedPhotoPhase.EXITING) frame.exitEffects else frame.effects
+        // The configured list is a pool of alternatives, not a stack of
+        // simultaneous transforms. Rotate one effect per tile and round so a
+        // shared-photo reveal never compounds several full-tile translations.
+        val effectPool = if (frame.phase == SharedPhotoPhase.EXITING) frame.exitEffects else frame.effects
+        val effectIndex = Math.floorMod(tileId.hashCode().toLong() + frame.round, effectPool.size.toLong()).toInt()
+        val effect = effectPool[effectIndex]
         val direction = resolveDirection(frame.direction, tileId)
         val vector = vector(direction, tileId)
         var x = 0f
@@ -52,34 +55,32 @@ internal object SharedPhotoReveal {
         var scaleY = 1f
         var rotationY = 0f
 
-        effects.forEach { effect ->
-            when (effect) {
-                TileMotionEffect.SLIDE -> {
-                    x += -vector.first * width.coerceAtLeast(1f) * eased
-                    y += -vector.second * height.coerceAtLeast(1f) * eased
-                }
-                TileMotionEffect.DIAGONAL -> {
-                    val diagonal = normalizedDiagonal(vector, tileId)
-                    x += -diagonal.first * width.coerceAtLeast(1f) * eased
-                    y += -diagonal.second * height.coerceAtLeast(1f) * eased
-                }
-                TileMotionEffect.FADE -> alpha *= 1f - eased
-                TileMotionEffect.ZOOM -> {
-                    val scale = 1f - .18f * eased
-                    scaleX *= scale
-                    scaleY *= scale
-                }
-                TileMotionEffect.FLIP -> rotationY += 90f * eased
-                TileMotionEffect.PEEK, TileMotionEffect.CYCLE ->
-                    y += -height.coerceAtLeast(1f) * eased
+        when (effect) {
+            TileMotionEffect.SLIDE -> {
+                x = -vector.first * width.coerceAtLeast(1f) * eased
+                y = -vector.second * height.coerceAtLeast(1f) * eased
             }
+            TileMotionEffect.DIAGONAL -> {
+                val diagonal = diagonalDirection(vector, tileId)
+                x = -diagonal.first * width.coerceAtLeast(1f) * eased
+                y = -diagonal.second * height.coerceAtLeast(1f) * eased
+            }
+            TileMotionEffect.FADE -> alpha = 1f - eased
+            TileMotionEffect.ZOOM -> {
+                val scale = 1f - .95f * eased
+                scaleX = scale
+                scaleY = scale
+            }
+            TileMotionEffect.FLIP -> rotationY = 90f * eased
+            TileMotionEffect.PEEK, TileMotionEffect.CYCLE ->
+                y = -height.coerceAtLeast(1f) * eased
         }
         return SharedPhotoRevealTransform(
             translationX = x,
             translationY = y,
             alpha = alpha.coerceIn(0f, 1f),
-            scaleX = scaleX.coerceIn(.5f, 1f),
-            scaleY = scaleY.coerceIn(.5f, 1f),
+            scaleX = scaleX.coerceIn(.05f, 1f),
+            scaleY = scaleY.coerceIn(.05f, 1f),
             rotationY = rotationY.coerceIn(0f, 90f)
         )
     }
@@ -102,10 +103,12 @@ internal object SharedPhotoReveal {
             .let { vector(it, tileId) }
     }
 
-    private fun normalizedDiagonal(vector: Pair<Float, Float>, tileId: String): Pair<Float, Float> {
+    private fun diagonalDirection(vector: Pair<Float, Float>, tileId: String): Pair<Float, Float> {
         val x = if (vector.first == 0f) if ((tileId.hashCode() and 1) == 0) 1f else -1f else vector.first
         val y = if (vector.second == 0f) if ((tileId.hashCode() and 2) == 0) 1f else -1f else vector.second
-        val length = sqrt(x * x + y * y)
-        return x / length to y / length
+        // A normalized vector only moved 70.7% of each axis, leaving a
+        // diagonal strip of the tile face over the shared photo. Keep the
+        // direction unit-valued per axis so the face clears the full aperture.
+        return x to y
     }
 }

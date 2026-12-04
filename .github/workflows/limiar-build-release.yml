@@ -6,6 +6,10 @@ on:
     branches:
       - main
       - development/live-tile-motion
+      - fix/**
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       confirm:
@@ -15,11 +19,12 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: limiar-private-release
+  # Keep pull-request validation independent from release runs on main.
+  group: limiar-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: false
 jobs:
   tests:
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.confirm == 'LIMIAR_RELEASE_PUBLICA' || inputs.confirm == 'LIMIAR_TESTES')
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.confirm == 'LIMIAR_RELEASE_PUBLICA' || inputs.confirm == 'LIMIAR_TESTES')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -138,7 +143,7 @@ jobs:
           version=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["versionName"])' "$meta")
           code=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["versionCode"])' "$meta")
           tag="v${code}"
-          gh release create "$tag" \
+          gh release create "$tag" --target "$GITHUB_SHA" \
             "$RUNNER_TEMP/limiar-private-apk/Limiar.apk" \
             "$meta" \
             "$RUNNER_TEMP/limiar-private-apk/update.json" \

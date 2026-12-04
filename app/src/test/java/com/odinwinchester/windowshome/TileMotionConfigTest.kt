@@ -3,6 +3,7 @@ package com.odinwinchester.windowshome
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TileMotionConfigTest {
@@ -56,4 +57,49 @@ class TileMotionConfigTest {
         assertNotNull(restored)
         assertNull(restored.motion)
     }
+
+    @Test
+    fun legacyAppTilesGetAutomaticMotionOnlyWhenTheyHaveNoLiveContent() {
+        val profiles = Size.entries.mapIndexed { index, size ->
+            val tile = Tile(
+                id = "legacy-app-$index", kind = Kind.APP, title = "App $index",
+                app = "app.$index", size = size
+            )
+            val resolved = TileMotionPolicy.resolve(tile, canDecorate = true, hasLiveContent = false)
+            assertNotNull("Missing automatic profile for ${size.label}", resolved)
+            assertEquals(TileMotionDirection.AUTO, resolved!!.direction)
+            assertEquals(resolved, TileMotionConfig.automaticFor(tile))
+            resolved
+        }
+
+        assertEquals("Every supported tile size must have its own effect profile",
+            Size.entries.size, profiles.map { it.effects.toSet() }.distinct().size)
+        assertTrue(profiles.zipWithNext().all { (a, b) -> a.durationMillis < b.durationMillis })
+
+        val smallApp = Tile(kind = Kind.APP, title = "Mail", app = "mail", size = Size.SMALL)
+        assertNull(TileMotionPolicy.resolve(smallApp, canDecorate = true, hasLiveContent = true))
+        assertNull(TileMotionPolicy.resolve(
+            smallApp.copy(motion = TileMotionConfig()),
+            canDecorate = true, hasLiveContent = true
+        ))
+        assertNull(TileMotionPolicy.resolve(smallApp, canDecorate = false, hasLiveContent = false))
+
+        val calendar = Tile(kind = Kind.CALENDAR)
+        assertNull(TileMotionPolicy.resolve(calendar, canDecorate = true, hasLiveContent = false))
+    }
+
+    @Test
+    fun automaticMotionOrderIsStableForEachTile() {
+        val tile = Tile(id = "mail", kind = Kind.APP, title = "Mail", app = "mail", size = Size.SMALL)
+        val first = TileMotionConfig.automaticFor(tile)
+        val repeated = TileMotionConfig.automaticFor(tile)
+        assertEquals(first, repeated)
+        assertEquals(setOf(TileMotionEffect.SLIDE, TileMotionEffect.FADE, TileMotionEffect.ZOOM), first.effects.toSet())
+
+        val playback = TileMotionPlayback(tile.id, first)
+        first.effects.forEachIndexed { index, effect ->
+            assertEquals(effect, playback.sample(index * (first.intervalMillis + first.durationMillis)).effect)
+        }
+    }
+
 }
