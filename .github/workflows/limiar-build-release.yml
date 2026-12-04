@@ -1,6 +1,6 @@
-# Main runs tests and produces a private signed APK artifact; no public release is created.
+# Main runs tests; a manual confirmed release builds once, verifies the official signature, and publishes that same APK.
 # Validate per-tile settings, color faces, shared-photo rounds, and photo sequence persistence.
-name: Limiar — Compilar Release privada
+name: Limiar — Compilar e publicar Release
 on:
   push:
     branches:
@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   tests:
-    if: github.event.repository.private && github.event_name == 'push' || github.event.repository.private && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.confirm == 'LIMIAR_RELEASE_PRIVADA' || inputs.confirm == 'LIMIAR_TESTES')
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.confirm == 'LIMIAR_RELEASE_PRIVADA' || inputs.confirm == 'LIMIAR_TESTES')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -38,10 +38,12 @@ jobs:
           fi
           ./gradlew --no-daemon :app:testDebugUnitTest :app:lintRelease
   release:
-    if: github.event.repository.private && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm == 'LIMIAR_RELEASE_PRIVADA'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm == 'LIMIAR_RELEASE_PRIVADA'
     needs: tests
     runs-on: ubuntu-24.04
     environment: android-signing
+    permissions:
+      contents: write
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -121,3 +123,18 @@ jobs:
             ${{ runner.temp }}/limiar-private-apk/verification.json
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publicar Release pública com o mesmo APK validado
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          meta="$RUNNER_TEMP/limiar-private-apk/verification.json"
+          version=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["versionName"])' "$meta")
+          tag="v${version}-build.${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" \
+            "$RUNNER_TEMP/limiar-private-apk/Limiar.apk" \
+            "$meta" \
+            --title "Limiar ${version}" \
+            --notes "Release pública do Limiar. APK assinado e verificado automaticamente. Build: ${GITHUB_RUN_NUMBER}. Commit: ${GITHUB_SHA}." \
+            --latest
