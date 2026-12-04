@@ -61,7 +61,7 @@ internal object SharedPhotoReveal {
                 y = -vector.second * height.coerceAtLeast(1f) * eased
             }
             TileMotionEffect.DIAGONAL -> {
-                val diagonal = normalizedDiagonal(vector, tileId)
+                val diagonal = diagonalDirection(vector, tileId)
                 x = -diagonal.first * width.coerceAtLeast(1f) * eased
                 y = -diagonal.second * height.coerceAtLeast(1f) * eased
             }
@@ -103,7 +103,7 @@ internal object SharedPhotoReveal {
             .let { vector(it, tileId) }
     }
 
-    private fun normalizedDiagonal(vector: Pair<Float, Float>, tileId: String): Pair<Float, Float> {
+    private fun diagonalDirection(vector: Pair<Float, Float>, tileId: String): Pair<Float, Float> {
         val x = if (vector.first == 0f) if ((tileId.hashCode() and 1) == 0) 1f else -1f else vector.first
         val y = if (vector.second == 0f) if ((tileId.hashCode() and 2) == 0) 1f else -1f else vector.second
         // A normalized vector only moved 70.7% of each axis, leaving a
