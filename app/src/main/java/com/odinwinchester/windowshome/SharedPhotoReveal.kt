@@ -17,6 +17,8 @@ internal data class SharedPhotoRevealTransform(
 )
 
 internal object SharedPhotoReveal {
+    /** A configured shared-photo round keeps its image visible beneath tile content, including WAITING and COMPLETE. */
+    fun shouldDrawTileSurface(frame: SharedPhotoTileFrame?): Boolean = frame == null
     private val autoDirections = listOf(
         TileMotionDirection.LEFT, TileMotionDirection.RIGHT,
         TileMotionDirection.UP, TileMotionDirection.DOWN,
