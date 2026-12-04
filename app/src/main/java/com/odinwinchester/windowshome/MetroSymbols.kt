@@ -27,6 +27,9 @@ enum class AppIconStyle(val label: String) {
     }
 }
 
+internal fun tileAppIconScale(style: AppIconStyle): Float =
+    if (style == AppIconStyle.MINIMAL) 0.64f else 0.45f
+
 enum class MetroSymbol(val glyph: String, val label: String) {
     PHONE("\uE13A", "Telefone"), MESSAGES("\uE15F", "Mensagens"), PEOPLE("\uE125", "Pessoas"), CALENDAR("\uE163", "Calendário"),
     CAMERA("\uE114", "Câmera"), PHOTOS("\uE158", "Fotos"), MUSIC("\uE142", "Música"), VIDEO("\uE116", "Vídeo"),
