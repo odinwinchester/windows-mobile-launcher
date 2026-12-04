@@ -167,7 +167,7 @@ class SharedPhotoRoundControllerTest {
         val short = TileMotionConfig(
             durationMillis = 120L,
             intervalMillis = 1_000L,
-            sharedPhotoHoldMillis = 400L
+            sharedPhotoHoldMillis = 500L
         )
         val long = TileMotionConfig(
             durationMillis = 360L,
@@ -183,7 +183,7 @@ class SharedPhotoRoundControllerTest {
         val secondId = if (firstId == "short") "long" else "short"
         val firstConfig = if (firstId == "short") short else long
         val secondConfig = if (secondId == "short") short else long
-        val sequenceStart = maxOf(shortEnd, longEnd) + 400L
+        val sequenceStart = maxOf(shortEnd, longEnd) + 500L
 
         assertEquals(SharedPhotoPhase.EXITING,
             controller.frame(firstId, sequenceStart + 40L)!!.phase)
@@ -206,7 +206,7 @@ class SharedPhotoRoundControllerTest {
         val config = TileMotionConfig(
             durationMillis = 200L,
             intervalMillis = 1_000L,
-            sharedPhotoHoldMillis = 300L
+            sharedPhotoHoldMillis = 500L
         )
         val controller = SharedPhotoRoundController(
             linkedMapOf("first" to config, "second" to config), 2, 0L
