@@ -7,48 +7,47 @@ import org.junit.Test
 
 class SharedPhotoRoundControllerTest {
     @Test
-    fun everyTileKeepsItsWindowOpenAfterRevealUntilTheNextRound() {
-        val fast = TileMotionConfig(
+    fun sharedPhotoTilesExitSequentiallyInRevealOrderBeforeNextPhotoIsSelected() {
+        val config = TileMotionConfig(
             effects = listOf(TileMotionEffect.FADE, TileMotionEffect.SLIDE),
             direction = TileMotionDirection.RIGHT,
-            durationMillis = 200L,
+            durationMillis = 300L,
             intervalMillis = 1_000L,
-            sharedPhotoHoldMillis = 500L
+            sharedPhotoHoldMillis = 500L,
+            photoExitEffects = listOf(TileMotionEffect.ZOOM, TileMotionEffect.SLIDE)
         )
-        val slow = TileMotionConfig(
-            effects = listOf(TileMotionEffect.ZOOM),
-            direction = TileMotionDirection.DOWN_LEFT,
-            durationMillis = 400L,
-            intervalMillis = 1_000L,
-            sharedPhotoHoldMillis = 1_200L
-        )
-        val controller = SharedPhotoRoundController(linkedMapOf("fast" to fast, "slow" to slow), 3, 0L)
-        val fastDue = controller.dueAt("fast")!!
-        val slowDue = controller.dueAt("slow")!!
-        val lastEntrance = maxOf(fastDue + fast.durationMillis, slowDue + slow.durationMillis)
-        val globalHoldEnd = lastEntrance + 1_200L
+        val controller = SharedPhotoRoundController(linkedMapOf("first" to config, "second" to config), 3, 0L)
+        val firstDue = controller.dueAt("first")!!
+        val secondDue = controller.dueAt("second")!!
+        val firstId = if (firstDue <= secondDue) "first" else "second"
+        val secondId = if (firstId == "first") "second" else "first"
+        val firstEntranceEnd = controller.dueAt(firstId)!! + config.durationMillis
+        val secondEntranceEnd = controller.dueAt(secondId)!! + config.durationMillis
+        val exitSequenceStart = maxOf(firstEntranceEnd, secondEntranceEnd) + config.sharedPhotoHoldMillis
 
-        val fastAfterEntering = controller.frame("fast", fastDue + fast.durationMillis + 10L)!!
-        assertEquals(SharedPhotoPhase.HOLDING, fastAfterEntering.phase)
-        assertEquals(0, fastAfterEntering.photoIndex)
+        val firstExits = controller.frame(firstId, exitSequenceStart + 100L)!!
+        val secondWaits = controller.frame(secondId, exitSequenceStart + 100L)!!
+        assertEquals(SharedPhotoPhase.EXITING, firstExits.phase)
+        assertTrue(firstExits.progress in .32f..0.34f)
+        assertEquals(SharedPhotoPhase.HOLDING, secondWaits.phase)
+        assertEquals(0, firstExits.photoIndex)
+        assertEquals(0, secondWaits.photoIndex)
 
-        val fastDuringGlobalHold = controller.frame("fast", globalHoldEnd - 1L)!!
-        assertEquals(SharedPhotoPhase.HOLDING, fastDuringGlobalHold.phase)
+        val firstHasReturned = controller.frame(firstId, exitSequenceStart + config.durationMillis)!!
+        val secondStillHolds = controller.frame(secondId, exitSequenceStart + config.durationMillis)!!
+        assertEquals(SharedPhotoPhase.COMPLETE, firstHasReturned.phase)
+        assertEquals(SharedPhotoPhase.EXITING, secondStillHolds.phase)
+        assertEquals(0, controller.currentPhotoIndex(exitSequenceStart + config.durationMillis))
+        assertEquals(0L, controller.currentRound(exitSequenceStart + config.durationMillis))
 
-        val fastAtEndOfHold = controller.frame("fast", globalHoldEnd - 1L)!!
-        val slowAtEndOfHold = controller.frame("slow", globalHoldEnd - 1L)!!
-        assertEquals(SharedPhotoPhase.HOLDING, fastAtEndOfHold.phase)
-        assertEquals(SharedPhotoPhase.HOLDING, slowAtEndOfHold.phase)
-        assertEquals(0, fastAtEndOfHold.photoIndex)
-
-        // The next round starts only after the composition hold. Its tiles
-        // return to WAITING (closed) while the next shared image is selected.
-        val nextRoundAt = globalHoldEnd
-        assertEquals(1, controller.currentPhotoIndex(nextRoundAt))
-        assertEquals(1L, controller.currentRound(nextRoundAt))
-        val nextPhoto = controller.frame("fast", nextRoundAt)!!
-        assertEquals(SharedPhotoPhase.WAITING, nextPhoto.phase)
-        assertEquals(1, nextPhoto.photoIndex)
+        val secondStarts = controller.frame(secondId, exitSequenceStart + config.durationMillis)!!
+        assertEquals(SharedPhotoPhase.EXITING, secondStarts.phase)
+        val lastExitEnd = exitSequenceStart + config.durationMillis * 2
+        assertEquals(1, controller.currentPhotoIndex(lastExitEnd))
+        assertEquals(1L, controller.currentRound(lastExitEnd))
+        val nextRound = controller.frame(firstId, lastExitEnd)!!
+        assertEquals(SharedPhotoPhase.WAITING, nextRound.phase)
+        assertEquals(1, nextRound.photoIndex)
     }
 
     @Test
@@ -133,30 +132,33 @@ class SharedPhotoRoundControllerTest {
         )
         val firstDue = controller.dueAt("visible")!!
 
-        // Scrolling the second tile away removes it from this round's barrier,
-        // without deleting its schedule or resetting the photo sequence.
         controller.updateParticipants(mapOf("visible" to config), firstDue)
         assertEquals(null, controller.frame("offscreen", firstDue))
-        val firstRoundEnd = firstDue + config.durationMillis + config.sharedPhotoHoldMillis
+        val firstRoundEnd = firstDue + config.durationMillis + config.sharedPhotoHoldMillis +
+            config.durationMillis
         assertEquals(1L, controller.currentRound(firstRoundEnd))
         assertEquals(1, controller.currentPhotoIndex(firstRoundEnd))
 
-        // Returning mid-round does not reopen the composition or extend it.
         controller.updateParticipants(
-            linkedMapOf("visible" to config, "offscreen" to config),
-            firstRoundEnd
+            linkedMapOf("visible" to config, "offscreen" to config), firstRoundEnd
         )
         assertEquals(null, controller.frame("offscreen", firstRoundEnd))
 
-        // It becomes eligible at the next round boundary, with the sequence
-        // continuing rather than restarting at photo zero.
-        val secondDue = maxOf(
-            controller.dueAt("visible")!!,
-            controller.dueAt("offscreen")!!
+        // Round 1 still contains only the visible tile. The offscreen tile
+        // joins at the next boundary, and both then share the following round.
+        val roundOneDue = controller.dueAt("visible")!!
+        val roundOneEnd = roundOneDue + config.durationMillis + config.sharedPhotoHoldMillis +
+            config.durationMillis
+        assertEquals(2L, controller.currentRound(roundOneEnd))
+        assertNotNull(controller.frame("offscreen", roundOneEnd))
+        val roundTwoDue = maxOf(
+            roundOneEnd + config.intervalMillis + SharedPhotoRoundController.staggerFor("visible"),
+            roundOneEnd + config.intervalMillis + SharedPhotoRoundController.staggerFor("offscreen")
         )
-        val secondRoundEnd = secondDue + config.durationMillis + config.sharedPhotoHoldMillis
-        assertEquals(2L, controller.currentRound(secondRoundEnd))
+        val secondRoundEnd = roundTwoDue + config.durationMillis + config.sharedPhotoHoldMillis +
+            config.durationMillis * 2
+        assertEquals(3L, controller.currentRound(secondRoundEnd))
         assertNotNull(controller.frame("offscreen", secondRoundEnd))
-        assertEquals(0, controller.currentPhotoIndex(secondRoundEnd))
+        assertEquals(1, controller.currentPhotoIndex(secondRoundEnd))
     }
 }

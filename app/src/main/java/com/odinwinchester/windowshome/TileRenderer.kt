@@ -529,7 +529,11 @@ class TileFace internal constructor(
             Kind.APP -> {
                 if (updatesState != null) drawUpdateTile(canvas, updatesState.invoke(), padding, w, h)
                 else if (appEffect == null) {
-                    drawAppIdentity(canvas, 0, padding, w, h)
+                    if (configured?.effect == TileMotionEffect.FLIP && configured.progress < .5f) {
+                        drawColorFace(canvas, padding, w, h)
+                    } else {
+                        drawAppIdentity(canvas, 0, padding, w, h)
+                    }
                     if (!locked) drawNoticePeek(canvas, padding, w, h)
                 } else drawAppFaces(canvas, appEffect, padding, w, h)
                 val count = if (updatesState == null)
@@ -584,7 +588,7 @@ class TileFace internal constructor(
 
     private fun drawAppIdentity(canvas: Canvas, face: Int, padding: Float, w: Float, h: Float) {
         if (face == 1) {
-            text(canvas, tile.title, padding, h * .56f, min(20 * density, w * .23f))
+            drawColorFace(canvas, padding, w, h)
             return
         }
         val size = min(w, h).times(.45f).roundToInt()
@@ -594,6 +598,55 @@ class TileFace internal constructor(
             setBounds(left, top, left + size, top + size)
             draw(canvas)
         } ?: text(canvas, tile.title.take(1), padding, h * .55f, 28f * density)
+    }
+
+    /**
+     * The reverse side is rendered as four colored facets. The existing
+     * Camera rotation supplies perspective; the narrow shaded edge gives the
+     * rotating tile a visible side instead of a flat text-only reverse.
+     */
+    private fun drawColorFace(canvas: Canvas, padding: Float, w: Float, h: Float) {
+        val palette = tile.colorFace?.colors ?: automaticColorFacePalette()
+        val centerX = w / 2f
+        val centerY = h / 2f
+        val facets = listOf(
+            floatArrayOf(0f, 0f, w, 0f, centerX, centerY),
+            floatArrayOf(w, 0f, w, h, centerX, centerY),
+            floatArrayOf(w, h, 0f, h, centerX, centerY),
+            floatArrayOf(0f, h, 0f, 0f, centerX, centerY)
+        )
+        facets.forEachIndexed { index, points ->
+            val path = Path().apply {
+                moveTo(points[0], points[1])
+                lineTo(points[2], points[3])
+                lineTo(points[4], points[5])
+                close()
+            }
+            ink.style = Paint.Style.FILL
+            ink.color = palette[index % palette.size]
+            canvas.drawPath(path, ink)
+        }
+        ink.color = 0x55000000
+        canvas.drawRect(w - max(2f * density, w * .045f), 0f, w, h, ink)
+        ink.style = Paint.Style.STROKE
+        ink.strokeWidth = max(1f, density)
+        ink.color = 0x55ffffff
+        canvas.drawLine(0f, 0f, centerX, centerY, ink)
+        canvas.drawLine(w, 0f, centerX, centerY, ink)
+        canvas.drawLine(w, h, centerX, centerY, ink)
+        canvas.drawLine(0f, h, centerX, centerY, ink)
+        ink.style = Paint.Style.FILL
+        small(canvas, tile.title, padding, h - 8f * density)
+    }
+
+    private fun automaticColorFacePalette(): List<Int> {
+        val accents = listOf(
+            listOf(0xff7c4dff.toInt(), 0xff3949ab.toInt(), 0xff00897b.toInt()),
+            listOf(0xff1565c0.toInt(), 0xff00838f.toInt(), 0xff7e57c2.toInt()),
+            listOf(0xff6a1b9a.toInt(), 0xffad1457.toInt(), 0xff3949ab.toInt()),
+            listOf(0xffef6c00.toInt(), 0xffc62828.toInt(), 0xff5e35b1.toInt())
+        )[Math.floorMod(tile.id.hashCode(), 4)]
+        return listOf(faceColor, accents[0], accents[1], accents[2]).distinct()
     }
 
     private fun drawAppFaces(canvas: Canvas, effect: HistoricalEffect, padding: Float, w: Float, h: Float) {
