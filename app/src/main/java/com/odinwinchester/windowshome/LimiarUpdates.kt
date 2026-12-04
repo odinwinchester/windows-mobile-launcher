@@ -88,7 +88,7 @@ internal fun verifyUpdateBytes(input: InputStream, output: OutputStream?, metada
 
 private fun ByteArray.hex() = joinToString("") { "%02x".format(it.toInt() and 255) }
 
-private const val RELEASE_CHANNEL = "https://github.com/odinwinchester/limiar-releases/releases"
+private const val RELEASE_CHANNEL = "https://github.com/odinwinchester/windows-mobile-launcher/releases"
 internal fun updateManifestUrl() = URL("$RELEASE_CHANNEL/latest/download/update.json")
 internal fun updateAssetUrl(versionCode: Long): URL {
     require(versionCode in 1..2_100_000_000L)
