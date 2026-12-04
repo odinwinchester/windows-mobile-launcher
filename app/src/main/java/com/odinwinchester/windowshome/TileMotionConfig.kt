@@ -75,6 +75,8 @@ data class TileMotionConfig(
         }
     }
 
+}
+
 /**
  * Resolves the automatic fallback without changing persisted legacy layouts.
  * Explicit motion always wins; ordinary app tiles animate only when they have
@@ -89,4 +91,3 @@ internal object TileMotionPolicy {
     }
 }
 
-}
