@@ -19,7 +19,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: limiar-private-release
+  # Keep pull-request validation independent from release runs on main.
+  group: limiar-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: false
 jobs:
   tests:
