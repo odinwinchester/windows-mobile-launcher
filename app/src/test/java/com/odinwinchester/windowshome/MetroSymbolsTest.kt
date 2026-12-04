@@ -47,6 +47,13 @@ class MetroSymbolsTest {
             iconChoice(AppIconStyle.MINIMAL, null, null))
     }
 
+    @Test fun minimalIconsUseLargerTileAndDrawerScaleWithoutChangingOtherStyles() {
+        assertEquals(0.64f, tileAppIconScale(AppIconStyle.MINIMAL))
+        assertEquals(0.45f, tileAppIconScale(AppIconStyle.METRO))
+        assertEquals(0.45f, tileAppIconScale(AppIconStyle.ANDROID))
+        assertEquals(0.45f, tileAppIconScale(AppIconStyle.CUSTOM))
+    }
+
     @Test fun customChoiceAndAndroidOverrideRemainAvailable() {
         assertEquals(IconChoice(false, MetroSymbol.CLOCK),
             iconChoice(AppIconStyle.CUSTOM, "CLOCK", MetroSymbol.MAIL))
