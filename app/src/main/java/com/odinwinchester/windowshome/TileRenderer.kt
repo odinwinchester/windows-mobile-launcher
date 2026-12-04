@@ -471,7 +471,7 @@ class TileFace internal constructor(
         }
         val turning = flip ?: historicalFrame.takeIf { appEffect == HistoricalEffect.FLIP }
         val fixedBackdrop = fixedConfiguredBackdrop || appEffect == HistoricalEffect.FLIP && backdrop != null
-        if (SharedPhotoReveal.shouldDrawTileSurface(sharedFrame) && fixedBackdrop && !fixedConfiguredBackdrop) drawSurface(canvas, locked)
+        if (fixedBackdrop && !fixedConfiguredBackdrop) drawSurface(canvas, locked)
         if (turning != null && turning.isTransitioning) {
             val angle = turning.flipAngle
             if (kotlin.math.abs(angle) >= 89.9f) {
@@ -487,7 +487,7 @@ class TileFace internal constructor(
             flipMatrix.postTranslate(w / 2, h / 2)
             canvas.concat(flipMatrix)
         }
-        if (SharedPhotoReveal.shouldDrawTileSurface(sharedFrame) && !fixedBackdrop) drawSurface(canvas, locked)
+        if (!fixedBackdrop) drawSurface(canvas, locked)
         tile.image?.takeUnless { locked }?.let { data.image(Uri.parse(it), w.roundToInt()) }?.let {
             photo(canvas, it, bounds, 1f, 150)
         }
