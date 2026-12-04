@@ -7,7 +7,7 @@ import org.junit.Test
 
 class SharedPhotoRoundControllerTest {
     @Test
-    fun everyTileKeepsItsWindowOpenUntilTheLastTileEntersAndGlobalHoldEnds() {
+    fun everyTileKeepsItsWindowOpenAfterRevealUntilTheNextRound() {
         val fast = TileMotionConfig(
             effects = listOf(TileMotionEffect.FADE, TileMotionEffect.SLIDE),
             direction = TileMotionDirection.RIGHT,
@@ -35,18 +35,24 @@ class SharedPhotoRoundControllerTest {
         val fastDuringGlobalHold = controller.frame("fast", globalHoldEnd - 1L)!!
         assertEquals(SharedPhotoPhase.HOLDING, fastDuringGlobalHold.phase)
 
-        val fastExit = controller.frame("fast", globalHoldEnd + 100L)!!
-        val slowExit = controller.frame("slow", globalHoldEnd + 100L)!!
-        assertEquals(SharedPhotoPhase.EXITING, fastExit.phase)
-        assertEquals(SharedPhotoPhase.EXITING, slowExit.phase)
+        val fastAfterHold = controller.frame("fast", globalHoldEnd + 100L)!!
+        val slowAfterHold = controller.frame("slow", globalHoldEnd + 100L)!!
+        assertEquals(SharedPhotoPhase.HOLDING, fastAfterHold.phase)
+        assertEquals(SharedPhotoPhase.HOLDING, slowAfterHold.phase)
+        assertEquals(0, fastAfterHold.photoIndex)
 
-        val lastExit = globalHoldEnd + maxOf(fast.durationMillis, slow.durationMillis)
-        assertEquals(1, controller.currentPhotoIndex(lastExit))
-        assertEquals(1L, controller.currentRound(lastExit))
+        // The next round starts only after the composition hold. Its tiles
+        // return to WAITING (closed) while the next shared image is selected.
+        val nextRoundAt = globalHoldEnd
+        assertEquals(1, controller.currentPhotoIndex(nextRoundAt))
+        assertEquals(1L, controller.currentRound(nextRoundAt))
+        val nextPhoto = controller.frame("fast", nextRoundAt)!!
+        assertEquals(SharedPhotoPhase.WAITING, nextPhoto.phase)
+        assertEquals(1, nextPhoto.photoIndex)
     }
 
     @Test
-    fun enteringAndExitEffectsRemainSpecificToEachTile() {
+    fun enteringEffectsRemainSpecificToEachTileAndPhotoStaysRevealed() {
         val config = TileMotionConfig(
             effects = listOf(TileMotionEffect.FADE, TileMotionEffect.DIAGONAL),
             direction = TileMotionDirection.UP_RIGHT,
@@ -65,10 +71,10 @@ class SharedPhotoRoundControllerTest {
         assertEquals(config.photoExitEffects, entering.exitEffects)
         assertEquals(config.direction, entering.direction)
 
-        val exitStart = dueAt + config.durationMillis + config.sharedPhotoHoldMillis
-        val exiting = controller.frame("tile", exitStart + 150L)!!
-        assertEquals(SharedPhotoPhase.EXITING, exiting.phase)
-        assertTrue(exiting.progress in 0.49f..0.51f)
+        val afterHold = dueAt + config.durationMillis + config.sharedPhotoHoldMillis + 150L
+        val revealed = controller.frame("tile", afterHold)!!
+        assertEquals(SharedPhotoPhase.HOLDING, revealed.phase)
+        assertEquals(1f, revealed.progress)
     }
 
     @Test
@@ -131,7 +137,7 @@ class SharedPhotoRoundControllerTest {
         // without deleting its schedule or resetting the photo sequence.
         controller.updateParticipants(mapOf("visible" to config), firstDue)
         assertEquals(null, controller.frame("offscreen", firstDue))
-        val firstRoundEnd = firstDue + config.durationMillis * 2 + config.sharedPhotoHoldMillis
+        val firstRoundEnd = firstDue + config.durationMillis + config.sharedPhotoHoldMillis
         assertEquals(1L, controller.currentRound(firstRoundEnd))
         assertEquals(1, controller.currentPhotoIndex(firstRoundEnd))
 
@@ -148,7 +154,7 @@ class SharedPhotoRoundControllerTest {
             controller.dueAt("visible")!!,
             controller.dueAt("offscreen")!!
         )
-        val secondRoundEnd = secondDue + config.durationMillis * 2 + config.sharedPhotoHoldMillis
+        val secondRoundEnd = secondDue + config.durationMillis + config.sharedPhotoHoldMillis
         assertEquals(2L, controller.currentRound(secondRoundEnd))
         assertNotNull(controller.frame("offscreen", secondRoundEnd))
         assertEquals(0, controller.currentPhotoIndex(secondRoundEnd))
