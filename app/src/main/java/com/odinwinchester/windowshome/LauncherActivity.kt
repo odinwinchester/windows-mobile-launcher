@@ -561,7 +561,7 @@ class LauncherActivity : Activity() {
                 }
             }
             tileFaces = faces
-            val widgetTileIds = widgetViews.mapTo(mutableSetOf()) { it.first.tile.id }
+            val widgetTileIds = tiles.filter { widgetId(it.app) != null }.mapTo(mutableSetOf(), Tile::id)
             val photoWindows = SharedPhotoGeometry.windows(tiles, stride, inset, gap, widgetTileIds)
             val sharedPhotoUris = appearance.sharedPhotos.toList()
             photoLayer.configure(sharedPhotoUris.firstOrNull(), gridWidth, gridHeight, inset, photoWindows)
