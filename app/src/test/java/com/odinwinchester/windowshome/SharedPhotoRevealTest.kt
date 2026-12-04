@@ -51,18 +51,24 @@ class SharedPhotoRevealTest {
     }
 
     @Test
-    fun exitUsesItsOwnEffectCombinationAndReversesTheReveal() {
-        val transform = SharedPhotoReveal.transform(
+    fun exitUsesItsOwnEffectPoolAndReversesTheRevealAcrossRounds() {
+        fun exiting(round: Long) = SharedPhotoReveal.transform(
             frame(SharedPhotoPhase.EXITING, .5f,
                 effects = listOf(TileMotionEffect.FADE),
                 exitEffects = listOf(TileMotionEffect.ZOOM, TileMotionEffect.SLIDE),
-                direction = TileMotionDirection.LEFT),
+                direction = TileMotionDirection.LEFT).copy(round = round),
             "tile", 100f, 100f
         )
 
-        assertEquals(1f, transform.alpha, .0001f)
-        assertTrue(transform.scaleX < 1f)
-        assertTrue(transform.translationX > 0f)
+        val zoom = exiting(0L)
+        assertEquals(1f, zoom.alpha, .0001f)
+        assertTrue(zoom.scaleX < 1f)
+        assertEquals(0f, zoom.translationX, .0001f)
+
+        val slide = exiting(1L)
+        assertEquals(1f, slide.alpha, .0001f)
+        assertEquals(1f, slide.scaleX, .0001f)
+        assertTrue(slide.translationX > 0f)
     }
 
     @Test
