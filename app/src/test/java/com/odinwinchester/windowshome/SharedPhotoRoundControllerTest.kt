@@ -144,11 +144,17 @@ class SharedPhotoRoundControllerTest {
         )
         assertEquals(null, controller.frame("offscreen", firstRoundEnd))
 
-        val secondDue = maxOf(
-            controller.dueAt("visible")!!,
-            controller.dueAt("offscreen")!!
+        // Round 1 still contains only the visible tile. The offscreen tile
+        // joins at the next boundary, and both then share the following round.
+        val roundOneDue = controller.dueAt("visible")!!
+        val roundOneEnd = roundOneDue + config.durationMillis + config.sharedPhotoHoldMillis +
+            config.durationMillis
+        assertEquals(1L, controller.currentRound(roundOneEnd))
+        val roundTwoDue = maxOf(
+            roundOneEnd + config.intervalMillis + SharedPhotoRoundController.staggerFor("visible"),
+            roundOneEnd + config.intervalMillis + SharedPhotoRoundController.staggerFor("offscreen")
         )
-        val secondRoundEnd = secondDue + config.durationMillis + config.sharedPhotoHoldMillis +
+        val secondRoundEnd = roundTwoDue + config.durationMillis + config.sharedPhotoHoldMillis +
             config.durationMillis * 2
         assertEquals(2L, controller.currentRound(secondRoundEnd))
         assertNotNull(controller.frame("offscreen", secondRoundEnd))
