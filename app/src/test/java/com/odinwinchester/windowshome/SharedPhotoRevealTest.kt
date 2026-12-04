@@ -25,6 +25,17 @@ class SharedPhotoRevealTest {
     }
 
     @Test
+    fun zoomShrinksTheTileFaceEnoughToExposeTheSharedPhoto() {
+        val transform = SharedPhotoReveal.transform(
+            frame(SharedPhotoPhase.HOLDING, 1f, effects = listOf(TileMotionEffect.ZOOM)),
+            "tile", 120f, 80f
+        )
+
+        assertEquals(.05f, transform.scaleX, .0001f)
+        assertEquals(.05f, transform.scaleY, .0001f)
+    }
+
+    @Test
     fun slideUsesTheConfiguredDirectionAndTileDimensions() {
         val transform = SharedPhotoReveal.transform(
             frame(SharedPhotoPhase.ENTERING, 1f, effects = listOf(TileMotionEffect.SLIDE),
