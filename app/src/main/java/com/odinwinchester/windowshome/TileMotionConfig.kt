@@ -4,8 +4,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Per-tile animation preferences. A null value on Tile means "keep the legacy
- * behavior", so layouts created before this feature remain visually unchanged.
+ * Explicit per-tile animation preferences. When no value is stored, the renderer
+ * supplies a stable automatic profile for ordinary app tiles.
  */
 enum class TileMotionEffect {
     FLIP, PEEK, CYCLE, SLIDE, DIAGONAL, FADE, ZOOM
