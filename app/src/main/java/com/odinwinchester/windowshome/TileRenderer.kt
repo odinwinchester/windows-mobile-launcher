@@ -337,7 +337,7 @@ class TileFace internal constructor(
     private fun tickHistorical(now: Long, admit: () -> Boolean): Long {
         if (tile.kind !in historicalKinds) return Long.MAX_VALUE
         val automaticMotion = TileMotionPolicy.resolve(
-            tile, canDecorate, tile.motion == null && canDecorate && peekSummary() != null
+            tile, canDecorate, canDecorate && peekSummary() != null
         )
         if (automaticMotion != null) {
             val active = height > 0 && motionAllowed()
