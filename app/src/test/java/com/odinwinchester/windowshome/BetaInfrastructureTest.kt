@@ -54,9 +54,9 @@ class BetaInfrastructureTest {
     @Test fun updatesUseTaggedPublicAssetsAndRejectUnrelatedRedirects() {
         assertTrue(allowedUpdateHost(updateManifestUrl()))
         assertTrue(allowedUpdateHost(updateAssetUrl(4)))
-        assertEquals("/odinwinchester/limiar-releases/releases/download/v4/Limiar.apk", updateAssetUrl(4).path)
+        assertEquals("/odinwinchester/windows-mobile-launcher/releases/download/v4/Limiar.apk", updateAssetUrl(4).path)
         assertTrue(allowedUpdateHost(URL("https://release-assets.githubusercontent.com/path?signature=value")))
-        for (url in listOf("http://github.com/odinwinchester/limiar-releases/releases/latest/download/update.json",
+        for (url in listOf("http://github.com/odinwinchester/windows-mobile-launcher/releases/latest/download/update.json",
             "https://release-assets.githubusercontent.com.example.test/path", "https://user@release-assets.githubusercontent.com/path",
             "https://release-assets.githubusercontent.com:444/path", "https://github.com/other/repo/releases/download/v4/Limiar.apk",
             "https://drive.google.com/uc")) assertFalse(allowedUpdateHost(URL(url)))
