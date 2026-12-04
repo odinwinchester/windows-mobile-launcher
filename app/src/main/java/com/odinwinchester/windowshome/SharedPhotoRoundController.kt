@@ -16,8 +16,9 @@ data class SharedPhotoTileFrame(
 
 /**
  * Coordinates one shared photo per round. Tiles enter independently, but every
- * revealed window stays open until the final participant has entered and the
- * global composition hold has elapsed. Only then do tiles exit independently.
+ * revealed window stays open after the final participant has entered and
+ * throughout the global composition hold. At the next round boundary, the
+ * shared image changes and every tile closes before revealing the new image.
  *
  * Time is supplied by the caller so the launcher can pause this timeline with
  * its existing motion lifecycle. This class does not render or animate views.
@@ -122,16 +123,11 @@ internal class SharedPhotoRoundController(
             it.dueAt + it.config.durationMillis
         } ?: return null
         val holdDuration = participants.maxOfOrNull { it.config.sharedPhotoHoldMillis } ?: 0L
-        val exitStartAt = compositionCompleteAt + holdDuration
-        val exitEndAt = exitStartAt + config.durationMillis
         val (phase, progress) = when {
             time < schedule.dueAt -> SharedPhotoPhase.WAITING to 0f
             time < entranceCompleteAt -> SharedPhotoPhase.ENTERING to
                 ((time - schedule.dueAt).toFloat() / config.durationMillis).coerceIn(0f, 1f)
-            time < exitStartAt -> SharedPhotoPhase.HOLDING to 1f
-            time < exitEndAt -> SharedPhotoPhase.EXITING to
-                ((time - exitStartAt).toFloat() / config.durationMillis).coerceIn(0f, 1f)
-            else -> SharedPhotoPhase.COMPLETE to 1f
+            else -> SharedPhotoPhase.HOLDING to 1f
         }
         return SharedPhotoTileFrame(
             photoIndex = photoIndex,
@@ -166,20 +162,19 @@ internal class SharedPhotoRoundController(
             if (participants.isEmpty()) return
             val compositionCompleteAt = participants.maxOf { it.dueAt + it.config.durationMillis }
             val holdDuration = participants.maxOf { it.config.sharedPhotoHoldMillis }
-            val exitCompleteAt = compositionCompleteAt + holdDuration +
-                participants.maxOf { it.config.durationMillis }
-            if (lastNow < exitCompleteAt) return
+            val nextRoundAt = compositionCompleteAt + holdDuration
+            if (lastNow < nextRoundAt) return
             round++
             photoIndex = (photoIndex + 1) % photoCount
             // The next round snapshots whoever is visible at this boundary.
             roundParticipants.clear()
             roundParticipants.addAll(visibleTiles)
             tiles.forEach { (id, schedule) ->
-                schedule.dueAt = exitCompleteAt + schedule.config.intervalMillis + staggerFor(id)
+                schedule.dueAt = nextRoundAt + schedule.config.intervalMillis + staggerFor(id)
             }
             if (roundParticipants.isEmpty()) return
             catchUpRounds++
-            if (catchUpRounds >= MAX_CATCH_UP_ROUNDS && lastNow >= exitCompleteAt) {
+            if (catchUpRounds >= MAX_CATCH_UP_ROUNDS && lastNow >= nextRoundAt) {
                 tiles.forEach { (id, schedule) ->
                     schedule.dueAt = lastNow + schedule.config.intervalMillis + staggerFor(id)
                 }
