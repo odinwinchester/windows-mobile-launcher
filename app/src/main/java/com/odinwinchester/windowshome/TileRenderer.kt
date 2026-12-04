@@ -170,6 +170,7 @@ class TileFace internal constructor(
     private val visualState: TileVisualState,
     private val updatesState: (() -> UpdateState)? = null,
     private val multicolorTheme: () -> Boolean,
+    private val iconStyle: () -> AppIconStyle,
     private val editingNow: () -> Boolean
 ) : View(context) {
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -602,7 +603,7 @@ class TileFace internal constructor(
             drawColorFace(canvas, padding, w, h, effect)
             return
         }
-        val size = min(w, h).times(.45f).roundToInt()
+        val size = min(w, h).times(tileAppIconScale(iconStyle())).roundToInt()
         icon?.apply {
             val left = (w - size).roundToInt() / 2
             val top = (h * .45f - size / 2).roundToInt()
