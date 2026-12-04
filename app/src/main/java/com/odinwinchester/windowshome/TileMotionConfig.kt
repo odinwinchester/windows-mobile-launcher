@@ -49,17 +49,37 @@ data class TileMotionConfig(
                 Size.MEDIUM -> listOf(
                     TileMotionEffect.FLIP, TileMotionEffect.PEEK, TileMotionEffect.CYCLE
                 )
-                else -> listOf(
+                Size.MEDIUM_WIDE -> listOf(
+                    TileMotionEffect.DIAGONAL, TileMotionEffect.SLIDE, TileMotionEffect.FADE
+                )
+                Size.MEDIUM_LARGE -> listOf(
+                    TileMotionEffect.FLIP, TileMotionEffect.DIAGONAL, TileMotionEffect.ZOOM
+                )
+                Size.WIDE -> listOf(
+                    TileMotionEffect.SLIDE, TileMotionEffect.DIAGONAL, TileMotionEffect.CYCLE
+                )
+                Size.LARGE -> listOf(
+                    TileMotionEffect.FLIP, TileMotionEffect.CYCLE, TileMotionEffect.ZOOM
+                )
+                Size.FULL_WIDE -> listOf(
+                    TileMotionEffect.PEEK, TileMotionEffect.SLIDE, TileMotionEffect.FADE
+                )
+                Size.FULL_LARGE -> listOf(
                     TileMotionEffect.FLIP, TileMotionEffect.DIAGONAL,
-                    TileMotionEffect.FADE, TileMotionEffect.ZOOM
+                    TileMotionEffect.CYCLE, TileMotionEffect.ZOOM
                 )
             }
             val offset = Math.floorMod(tile.id.hashCode(), sizeEffects.size)
             val order = sizeEffects.drop(offset) + sizeEffects.take(offset)
             val duration = when (tile.size) {
                 Size.SMALL -> 420L
-                Size.MEDIUM -> 560L
-                else -> 680L
+                Size.MEDIUM -> 520L
+                Size.MEDIUM_WIDE -> 580L
+                Size.MEDIUM_LARGE -> 620L
+                Size.WIDE -> 660L
+                Size.LARGE -> 720L
+                Size.FULL_WIDE -> 760L
+                Size.FULL_LARGE -> 820L
             }
             val interval = 6_500L + Math.floorMod(tile.id.hashCode(), 1_501).toLong()
             return TileMotionConfig(
