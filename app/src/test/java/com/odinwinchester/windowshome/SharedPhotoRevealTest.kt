@@ -66,16 +66,27 @@ class SharedPhotoRevealTest {
     }
 
     @Test
-    fun fadeZoomAndFlipComposeWithoutExceedingSafeBounds() {
-        val transform = SharedPhotoReveal.transform(
-            frame(SharedPhotoPhase.ENTERING, .5f,
-                effects = listOf(TileMotionEffect.FADE, TileMotionEffect.ZOOM, TileMotionEffect.FLIP)),
-            "tile", 100f, 100f
-        )
+    fun configuredEffectPoolSelectsOneEffectPerTileAndRotatesAcrossRounds() {
+        val effects = listOf(TileMotionEffect.FADE, TileMotionEffect.ZOOM, TileMotionEffect.FLIP)
+        val transforms = (0L..2L).map { round ->
+            SharedPhotoReveal.transform(
+                frame(SharedPhotoPhase.ENTERING, 1f, effects = effects).copy(round = round),
+                "tile", 100f, 100f
+            )
+        }
 
-        assertTrue(transform.alpha in 0f..1f)
-        assertTrue(transform.scaleX in .5f..1f)
-        assertTrue(transform.rotationY in 0f..90f)
+        transforms.forEach { transform ->
+            assertTrue(transform.alpha in 0f..1f)
+            assertTrue(transform.scaleX in .5f..1f)
+            assertTrue(transform.rotationY in 0f..90f)
+            val activeEffects = listOf(
+                transform.alpha < 1f,
+                transform.scaleX < 1f,
+                transform.rotationY > 0f
+            ).count { it }
+            assertEquals(1, activeEffects)
+        }
+        assertEquals(3, transforms.distinct().size)
     }
 
     private fun frame(
