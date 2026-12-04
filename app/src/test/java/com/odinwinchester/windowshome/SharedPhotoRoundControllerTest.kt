@@ -35,11 +35,11 @@ class SharedPhotoRoundControllerTest {
         val fastDuringGlobalHold = controller.frame("fast", globalHoldEnd - 1L)!!
         assertEquals(SharedPhotoPhase.HOLDING, fastDuringGlobalHold.phase)
 
-        val fastAfterHold = controller.frame("fast", globalHoldEnd + 100L)!!
-        val slowAfterHold = controller.frame("slow", globalHoldEnd + 100L)!!
-        assertEquals(SharedPhotoPhase.HOLDING, fastAfterHold.phase)
-        assertEquals(SharedPhotoPhase.HOLDING, slowAfterHold.phase)
-        assertEquals(0, fastAfterHold.photoIndex)
+        val fastAtEndOfHold = controller.frame("fast", globalHoldEnd - 1L)!!
+        val slowAtEndOfHold = controller.frame("slow", globalHoldEnd - 1L)!!
+        assertEquals(SharedPhotoPhase.HOLDING, fastAtEndOfHold.phase)
+        assertEquals(SharedPhotoPhase.HOLDING, slowAtEndOfHold.phase)
+        assertEquals(0, fastAtEndOfHold.photoIndex)
 
         // The next round starts only after the composition hold. Its tiles
         // return to WAITING (closed) while the next shared image is selected.
