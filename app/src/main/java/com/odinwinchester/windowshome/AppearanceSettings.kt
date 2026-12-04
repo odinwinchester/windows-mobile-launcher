@@ -113,6 +113,10 @@ internal fun accentForeground(selected: Int?, fallback: Int): Int {
 }
 
 internal class AppearancePreferences(private val store: SharedPreferences) {
+    var multicolorTheme: Boolean
+        get() = store.getBoolean("multicolor_theme", false)
+        set(value) { store.edit().putBoolean("multicolor_theme", value).apply() }
+
     var homeBackdrop: BackdropMode
         get() = backdropMode(BackdropMode.SOLID, store.getString("home_backdrop", null))
         set(value) { store.edit().putString("home_backdrop", value.name).apply() }

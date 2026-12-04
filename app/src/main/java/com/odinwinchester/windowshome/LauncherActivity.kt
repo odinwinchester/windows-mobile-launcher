@@ -473,7 +473,8 @@ class LauncherActivity : Activity() {
                     else if (t.app == LIMIAR_UPDATES_KEY) getDrawable(R.drawable.limiar_updates)
                     else app?.let(::displayIcon), app?.component?.packageName,
                     app?.key?.substringBefore("|")?.toLongOrNull(), false, tileVisualStates.getOrPut(t.id) { TileVisualState(t.id) },
-                    if (t.app == LIMIAR_UPDATES_KEY) ({ updates.state }) else null) { editing }
+                    if (t.app == LIMIAR_UPDATES_KEY) ({ updates.state }) else null,
+                    { appearance.multicolorTheme }) { editing }
                 face.updateGlobalColor(appearance.tileColor)
                 val params = FrameLayout.LayoutParams(t.size.width * stride - gap, t.size.height * stride - gap)
                 params.leftMargin = inset + t.cell.column * stride
@@ -610,15 +611,25 @@ class LauncherActivity : Activity() {
                 setPadding(dp(4), 0, dp(4), 0)
             }
             val addWidget = button("Adicionar widgets", ::chooseWidget).apply {
-                textSize = 13f
-                setPadding(dp(4), 0, dp(4), 0)
+                textSize = 11f
+                setPadding(dp(2), 0, dp(2), 0)
                 contentDescription = "Adicionar widgets Android"
             }
+            val opacity = button("Transparência") { chooseOpacity(null) }.apply {
+                textSize = 11f
+                setPadding(dp(2), 0, dp(2), 0)
+                contentDescription = "Ajustar transparência global dos blocos"
+            }
+            add.textSize = 11f
             homeActions.addView(add, LinearLayout.LayoutParams(0, -2, 1f).apply {
-                marginEnd = dp(4)
+                marginEnd = dp(3)
             })
             homeActions.addView(addWidget, LinearLayout.LayoutParams(0, -2, 1f).apply {
-                marginStart = dp(4)
+                marginStart = dp(3)
+                marginEnd = dp(3)
+            })
+            homeActions.addView(opacity, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                marginStart = dp(3)
             })
             container.addView(homeActions, FrameLayout.LayoutParams(-1, -2).apply {
                 topMargin = bottom * stride + dp(8)
@@ -722,26 +733,46 @@ class LauncherActivity : Activity() {
             var resizeX = 0f
             var resizeY = 0f
             var resizeStarted = false
+            var resizeMoved = false
             resize.setOnTouchListener { view, event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         resizeX = event.rawX
                         resizeY = event.rawY
                         resizeStarted = false
+                        resizeMoved = false
                         view.parent.requestDisallowInterceptTouchEvent(true)
+                        true
                     }
                     MotionEvent.ACTION_MOVE -> {
                         val slop = android.view.ViewConfiguration.get(this).scaledTouchSlop
-                        if (!resizeStarted && kotlin.math.hypot(event.rawX - resizeX, event.rawY - resizeY) > slop) {
-                            val id = selectedTile ?: return@setOnTouchListener false
-                            resizeStarted = view.startDragAndDrop(ClipData.newPlainText("tile-size", id),
-                                EmptyDragShadow(), TileDrag(id, 0f, 0f, resizing = true), 0)
-                            if (resizeStarted) view.isPressed = false
+                        if (kotlin.math.hypot(event.rawX - resizeX, event.rawY - resizeY) > slop) {
+                            resizeMoved = true
+                            if (!resizeStarted) {
+                                val id = selectedTile
+                                if (id != null) {
+                                    resizeStarted = view.startDragAndDrop(ClipData.newPlainText("tile-size", id),
+                                        EmptyDragShadow(), TileDrag(id, 0f, 0f, resizing = true), 0)
+                                    if (resizeStarted) {
+                                        view.isPressed = false
+                                        view.parent.requestDisallowInterceptTouchEvent(false)
+                                    }
+                                }
+                            }
                         }
+                        true
                     }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> view.parent.requestDisallowInterceptTouchEvent(false)
+                    MotionEvent.ACTION_UP -> {
+                        view.parent.requestDisallowInterceptTouchEvent(false)
+                        if (!resizeStarted) view.performClick()
+                        true
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        view.parent.requestDisallowInterceptTouchEvent(false)
+                        true
+                    }
+                    else -> true
                 }
-                resizeStarted
             }
             var shown: Pair<Cell, Size>? = null
             var pendingDrop: List<Tile>? = null
@@ -1153,7 +1184,7 @@ class LauncherActivity : Activity() {
             if (mode == BackdropMode.PARTITIONED && boardPhotoUri == null) pickBoardPhoto(tileId, true)
             else setBackdrop(tileId, mode)
         }
-        actions += "Opacidade dos blocos" to { chooseOpacity(tileId) }
+        if (tileId == null) actions += "Opacidade global dos blocos" to { chooseOpacity(null) }
         actions += "Escolher fotografia compartilhada" to { pickBoardPhoto(tileId, true) }
         if (tileId == null) {
             actions += "Fotografias animadas compartilhadas" to ::pickSharedPhotos
@@ -1520,6 +1551,10 @@ class LauncherActivity : Activity() {
         "Padrão do Limiar" to { applyThemePreset(null, Color.BLACK, BackdropMode.SOLID, 55, true) },
         "Lumia cobalto" to { applyThemePreset(0xff0050ef.toInt(), Color.BLACK, BackdropMode.SOLID, 55, false) },
         "Violeta translúcido" to { applyThemePreset(0xffaa00ff.toInt(), 0xff211631.toInt(), BackdropMode.TRANSPARENT, 55, false) },
+        "Multicolor" to {
+            appearance.multicolorTheme = true
+            coordinator.redraw()
+        },
         "Fotografia compartilhada" to {
             if (boardPhotoUri == null) pickBoardPhoto(null, true)
             else applyThemePreset(appearance.tileColor, Color.BLACK, BackdropMode.PARTITIONED, 55, false)
@@ -1527,6 +1562,7 @@ class LauncherActivity : Activity() {
     ))
 
     private fun applyThemePreset(color: Int?, background: Int, mode: BackdropMode, opacity: Int, systemWallpaper: Boolean) {
+        appearance.multicolorTheme = false
         appearance.tileColor = color
         appearance.backgroundColor = background
         appearance.homeBackdrop = mode
@@ -1541,6 +1577,7 @@ class LauncherActivity : Activity() {
             "Redimensionar" to { chooseTileSize(tile) },
             "Mover por coordenadas" to { moveTile(tile) },
             "Alterar cor" to { chooseIndividualColor(tile) },
+            "Opacidade do bloco" to { chooseOpacity(tile.id) },
             "Aparência do bloco" to { showBackdropOptions(tile.id) },
             "Escolher imagem" to { pickPhotos(tile.id) },
             "Remover imagem" to { replace(tile.copy(image = null)) },

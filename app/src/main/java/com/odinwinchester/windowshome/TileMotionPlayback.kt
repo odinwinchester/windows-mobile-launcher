@@ -93,3 +93,21 @@ internal data class TileMotionTransform(
         }
     }
 }
+
+
+/** Stable solid reverse-face colors used by the optional Multicolor theme. */
+internal fun multicolorEffectFaceColor(effect: TileMotionEffect): Int = when (effect) {
+    TileMotionEffect.FLIP -> 0xff60a917.toInt()      // Lumia green
+    TileMotionEffect.PEEK -> 0xffaa00ff.toInt()      // Lumia violet
+    TileMotionEffect.CYCLE -> 0xff0050ef.toInt()     // Lumia cobalt
+    TileMotionEffect.SLIDE -> 0xfffa6800.toInt()    // Lumia orange
+    TileMotionEffect.DIAGONAL -> 0xff1ba1e2.toInt()  // Lumia cyan
+    TileMotionEffect.FADE -> 0xfff472d0.toInt()     // Lumia pink
+    TileMotionEffect.ZOOM -> 0xffe51400.toInt()     // Lumia red
+}
+
+internal fun HistoricalEffect.asTileMotionEffect(): TileMotionEffect = when (this) {
+    HistoricalEffect.FLIP -> TileMotionEffect.FLIP
+    HistoricalEffect.PEEK -> TileMotionEffect.PEEK
+    HistoricalEffect.CYCLE -> TileMotionEffect.CYCLE
+}
