@@ -125,7 +125,7 @@ jobs:
           (out / "verification.json").write_text(json.dumps(evidence, indent=2) + "\n")
           manifest = dict(applicationId=pkg, versionCode=int(code), versionName=name,
                           size=apk.stat().st_size, sha256=digest,
-                          notes="Correção do canal de atualização automática do Limiar.")
+                          notes="Multicolor, transparência global e individual, correção do redimensionamento de widgets e ícones monocromáticos maiores.")
           (out / "update.json").write_text(json.dumps(manifest, indent=2) + "\n")
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
