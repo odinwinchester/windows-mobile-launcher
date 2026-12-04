@@ -72,8 +72,8 @@ internal object SharedPhotoReveal {
                 scaleY = scale
             }
             TileMotionEffect.FLIP -> rotationY = 90f * eased
-            TileMotionEffect.PEEK, TileMotionEffect.CYCLE ->
-                y = -height.coerceAtLeast(1f) * eased
+            TileMotionEffect.PEEK -> y = height.coerceAtLeast(1f) * eased
+            TileMotionEffect.CYCLE -> y = -height.coerceAtLeast(1f) * eased
         }
         return SharedPhotoRevealTransform(
             translationX = x,
