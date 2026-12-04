@@ -149,15 +149,16 @@ class SharedPhotoRoundControllerTest {
         val roundOneDue = controller.dueAt("visible")!!
         val roundOneEnd = roundOneDue + config.durationMillis + config.sharedPhotoHoldMillis +
             config.durationMillis
-        assertEquals(1L, controller.currentRound(roundOneEnd))
+        assertEquals(2L, controller.currentRound(roundOneEnd))
+        assertNotNull(controller.frame("offscreen", roundOneEnd))
         val roundTwoDue = maxOf(
             roundOneEnd + config.intervalMillis + SharedPhotoRoundController.staggerFor("visible"),
             roundOneEnd + config.intervalMillis + SharedPhotoRoundController.staggerFor("offscreen")
         )
         val secondRoundEnd = roundTwoDue + config.durationMillis + config.sharedPhotoHoldMillis +
             config.durationMillis * 2
-        assertEquals(2L, controller.currentRound(secondRoundEnd))
+        assertEquals(3L, controller.currentRound(secondRoundEnd))
         assertNotNull(controller.frame("offscreen", secondRoundEnd))
-        assertEquals(0, controller.currentPhotoIndex(secondRoundEnd))
+        assertEquals(1, controller.currentPhotoIndex(secondRoundEnd))
     }
 }
