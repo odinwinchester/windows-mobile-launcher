@@ -286,7 +286,7 @@ internal class AppearanceSettings(
         scroll.requestApplyInsets()
         action(if (sections.size == 1) "‹  Fechar" else "‹  Voltar") { goBack() }
         content.addView(text(section.title, 36f).apply {
-            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            typeface = context.resources.getFont(R.font.selawik_light)
             setAccessibilityHeading(true)
             setPadding(0, dp(8), 0, dp(24))
         })
@@ -361,7 +361,7 @@ internal class AppearanceSettings(
         }, LinearLayout.LayoutParams(dp(46), -1))
         row.addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            addView(text(title, 20f))
+            addView(text(title, 20f).apply { typeface = context.resources.getFont(R.font.selawik_semibold) })
             addView(text(summary, 14f).apply { setTextColor(secondary) })
         }, LinearLayout.LayoutParams(0, -2, 1f))
         content.addView(row, LinearLayout.LayoutParams(-1, -2))

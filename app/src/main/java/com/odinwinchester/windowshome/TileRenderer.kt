@@ -177,7 +177,7 @@ class TileFace internal constructor(
     private val circle = Path()
     private val photoBounds = RectF()
     private val portraitBounds = RectF()
-    private val tileTypeface = Typeface.create("sans-serif", Typeface.NORMAL)
+    private val tileTypeface = context.resources.getFont(R.font.selawik_regular)
     private val keyguard = context.getSystemService(KeyguardManager::class.java)
     private val canDecorate = updatesState == null && tile.kind == Kind.APP && appPackage != null && tile.title.isNotBlank()
     private var presenting = false
