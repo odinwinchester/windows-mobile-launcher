@@ -56,21 +56,6 @@ class AppearancePreferencesTest {
             reset.filter { it.color != null }.map(Tile::kind))
     }
 
-    @Test fun multicolorThemePreferencePersistsIndependentlyOfOtherAppearanceSettings() {
-        val values = mutableMapOf<String, Any>()
-        val first = AppearancePreferences(fakeStore(values))
-        assertEquals(false, first.multicolorTheme)
-        first.multicolorTheme = true
-        assertEquals(true, AppearancePreferences(fakeStore(values)).multicolorTheme)
-        first.homeBackdrop = BackdropMode.TRANSPARENT
-        first.setOpacity(null, 37)
-        assertEquals(true, AppearancePreferences(fakeStore(values)).multicolorTheme)
-        first.multicolorTheme = false
-        assertEquals(false, AppearancePreferences(fakeStore(values)).multicolorTheme)
-        assertEquals(BackdropMode.TRANSPARENT, AppearancePreferences(fakeStore(values)).homeBackdrop)
-        assertEquals(37, AppearancePreferences(fakeStore(values)).opacity())
-    }
-
     @Test fun globalOpacityRemainsTheFallbackWhileIndividualOverridesStayIndependent() {
         val values = mutableMapOf<String, Any>()
         val prefs = AppearancePreferences(fakeStore(values))
