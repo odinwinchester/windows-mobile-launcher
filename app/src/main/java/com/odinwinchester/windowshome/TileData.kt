@@ -208,6 +208,36 @@ class TileData(private val context: Context, private val changed: () -> Unit) {
         return null
     }
 
+
+    /** Loads bundled weather artwork off the main thread and reuses the shared bitmap cache. */
+    fun weatherPhoto(name: String, pixels: Int): Bitmap? {
+        if (closed || name.isBlank()) return null
+        val edge = pixels.coerceIn(80, 1200)
+        val key = "weather:$name:$edge"
+        images.get(key)?.let { return it }
+        if (key in missing || !pending.add(key)) return null
+        executor.execute {
+            val bitmap = runCatching {
+                val resource = context.resources.getIdentifier(name, "drawable", context.packageName)
+                if (resource == 0) null else ImageDecoder.decodeBitmap(
+                    ImageDecoder.createSource(context.resources, resource)
+                ) { decoder, info, _ ->
+                    val sample = (maxOf(info.size.width, info.size.height) / edge).coerceAtLeast(1)
+                    decoder.setTargetSampleSize(sample)
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                }
+            }.getOrNull()
+            main.post {
+                pending.remove(key)
+                if (!closed) {
+                    if (bitmap != null) images.put(key, bitmap) else missing += key
+                    changed()
+                }
+            }
+        }
+        return null
+    }
+
     fun stop() {
         main.removeCallbacks(refreshObserver)
         generation++
