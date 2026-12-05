@@ -72,8 +72,11 @@ class TileMotionConfigTest {
             resolved
         }
 
-        assertEquals("Every supported tile size must have its own effect profile",
-            Size.entries.size, profiles.map { it.effects.toSet() }.distinct().size)
+        val everyEffect = TileMotionEffect.entries.toSet()
+        assertTrue("Every supported size must cycle through all seven effects",
+            profiles.all { it.effects.toSet() == everyEffect && it.effects.size == everyEffect.size })
+        assertTrue("Effect order should be stable but vary by tile ID",
+            profiles.map { it.effects }.distinct().size > 1)
         assertTrue(profiles.zipWithNext().all { (a, b) -> a.durationMillis < b.durationMillis })
 
         val smallApp = Tile(kind = Kind.APP, title = "Mail", app = "mail", size = Size.SMALL)
@@ -89,12 +92,31 @@ class TileMotionConfigTest {
     }
 
     @Test
+    fun explicitPerTileMotionPreferencesRemainUntouched() {
+        val manual = TileMotionConfig(
+            effects = listOf(TileMotionEffect.FLIP),
+            direction = TileMotionDirection.DOWN_RIGHT,
+            durationMillis = 900L,
+            intervalMillis = 8_000L
+        )
+        val tile = Tile(
+            id = "manual-mail", kind = Kind.APP, title = "Mail",
+            app = "mail", size = Size.SMALL, motion = manual
+        )
+
+        assertEquals(manual, TileMotionPolicy.resolve(tile, canDecorate = true))
+        assertEquals(listOf(TileMotionEffect.FLIP),
+            TileMotionPolicy.resolve(tile, canDecorate = true)!!.effects)
+    }
+
+    @Test
     fun automaticMotionOrderIsStableForEachTile() {
         val tile = Tile(id = "mail", kind = Kind.APP, title = "Mail", app = "mail", size = Size.SMALL)
         val first = TileMotionConfig.automaticFor(tile)
         val repeated = TileMotionConfig.automaticFor(tile)
         assertEquals(first, repeated)
-        assertEquals(setOf(TileMotionEffect.SLIDE, TileMotionEffect.FADE, TileMotionEffect.ZOOM), first.effects.toSet())
+        assertEquals(TileMotionEffect.entries.toSet(), first.effects.toSet())
+        assertEquals(TileMotionEffect.entries.size, first.effects.size)
 
         val playback = TileMotionPlayback(tile.id, first)
         first.effects.forEachIndexed { index, effect ->

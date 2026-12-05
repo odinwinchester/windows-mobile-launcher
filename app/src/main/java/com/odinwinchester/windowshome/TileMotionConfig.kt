@@ -42,35 +42,11 @@ data class TileMotionConfig(
     companion object {
         /** Stable, size-aware automatic motion profile; no user configuration is required. */
         fun automaticFor(tile: Tile): TileMotionConfig {
-            val sizeEffects = when (tile.size) {
-                Size.SMALL -> listOf(
-                    TileMotionEffect.SLIDE, TileMotionEffect.FADE, TileMotionEffect.ZOOM
-                )
-                Size.MEDIUM -> listOf(
-                    TileMotionEffect.FLIP, TileMotionEffect.PEEK, TileMotionEffect.CYCLE
-                )
-                Size.MEDIUM_WIDE -> listOf(
-                    TileMotionEffect.DIAGONAL, TileMotionEffect.SLIDE, TileMotionEffect.FADE
-                )
-                Size.MEDIUM_LARGE -> listOf(
-                    TileMotionEffect.FLIP, TileMotionEffect.DIAGONAL, TileMotionEffect.ZOOM
-                )
-                Size.WIDE -> listOf(
-                    TileMotionEffect.SLIDE, TileMotionEffect.DIAGONAL, TileMotionEffect.CYCLE
-                )
-                Size.LARGE -> listOf(
-                    TileMotionEffect.FLIP, TileMotionEffect.CYCLE, TileMotionEffect.ZOOM
-                )
-                Size.FULL_WIDE -> listOf(
-                    TileMotionEffect.PEEK, TileMotionEffect.SLIDE, TileMotionEffect.FADE
-                )
-                Size.FULL_LARGE -> listOf(
-                    TileMotionEffect.FLIP, TileMotionEffect.DIAGONAL,
-                    TileMotionEffect.CYCLE, TileMotionEffect.ZOOM
-                )
-            }
-            val offset = Math.floorMod(tile.id.hashCode(), sizeEffects.size)
-            val order = sizeEffects.drop(offset) + sizeEffects.take(offset)
+            // Every eligible app tile cycles through the complete seven-effect set.
+            // Rotate the order per tile so neighboring tiles do not move in lockstep.
+            val allEffects = TileMotionEffect.entries
+            val offset = Math.floorMod(tile.id.hashCode(), allEffects.size)
+            val order = allEffects.drop(offset) + allEffects.take(offset)
             val duration = when (tile.size) {
                 Size.SMALL -> 420L
                 Size.MEDIUM -> 520L
