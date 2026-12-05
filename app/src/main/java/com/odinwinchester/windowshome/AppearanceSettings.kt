@@ -215,7 +215,7 @@ internal class AppearanceSettings(
     private val backup: () -> Unit,
     private val presets: () -> Unit,
     private val notifications: () -> Unit
-) : Dialog(activity, android.R.style.Theme_Material_NoActionBar) {
+) : Dialog(activity, R.style.AppTheme) {
     private enum class Section(val title: String) {
         SETTINGS("configurações"), PERSONALIZATION("personalização"), START("início"),
         COLORS("cores"), ICONS("ícones"), LIVE_TILES("live tiles"), SYSTEM("sistema")
