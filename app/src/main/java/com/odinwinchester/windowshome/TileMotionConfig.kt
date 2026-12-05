@@ -120,12 +120,11 @@ data class TileMotionConfig(
 
 /**
  * Resolves the automatic fallback without changing persisted legacy layouts.
- * Explicit motion always wins; ordinary app tiles animate only when they have
- * no live notification content to show.
+ * Live notification content is rendered independently from the app-tile motion.
  */
 internal object TileMotionPolicy {
-    fun resolve(tile: Tile, canDecorate: Boolean, hasLiveContent: Boolean): TileMotionConfig? {
-        if (tile.kind != Kind.APP || !canDecorate || hasLiveContent) return null
+    fun resolve(tile: Tile, canDecorate: Boolean): TileMotionConfig? {
+        if (tile.kind != Kind.APP || !canDecorate) return null
         return tile.motion ?: TileMotionConfig.automaticFor(tile)
     }
 }

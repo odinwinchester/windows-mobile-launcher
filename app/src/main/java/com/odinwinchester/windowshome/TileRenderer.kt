@@ -337,9 +337,8 @@ class TileFace internal constructor(
 
     private fun tickHistorical(now: Long, admit: () -> Boolean): Long {
         if (tile.kind !in historicalKinds) return Long.MAX_VALUE
-        val automaticMotion = TileMotionPolicy.resolve(
-            tile, canDecorate, canDecorate && peekSummary() != null
-        )
+        val liveSummary = if (canDecorate) peekSummary() else null
+        val automaticMotion = TileMotionPolicy.resolve(tile, canDecorate)
         if (automaticMotion != null) {
             val active = height > 0 && motionAllowed()
             visibility(active, now)
@@ -356,7 +355,17 @@ class TileFace internal constructor(
                 configuredMotionSample = sample
                 if (sample.isTransitioning) postInvalidateOnAnimation() else invalidate()
             }
-            historicalContent = null
+            // Keep live notification content independent from the moving app face.
+            // The renderer draws this summary after restoring the motion transform.
+            if (historicalContent != liveSummary) {
+                historicalContent = liveSummary
+                historicalFrame = if (liveSummary != null) {
+                    HistoricalFrame(previous = 1, current = 1)
+                } else {
+                    HistoricalFrame()
+                }
+                invalidate()
+            }
             return sample.waitMillis
         }
         configuredMotionSample = null
@@ -537,7 +546,7 @@ class TileFace internal constructor(
                     } else {
                         drawAppIdentity(canvas, 0, padding, w, h)
                     }
-                    if (!locked) drawNoticePeek(canvas, padding, w, h)
+                    if (!locked && configured == null) drawNoticePeek(canvas, padding, w, h)
                 } else drawAppFaces(canvas, appEffect, padding, w, h)
                 val count = if (updatesState == null)
                     NoticeFeed.items.count { it.packageName == appPackage && it.profile == appProfile } else 0
@@ -582,6 +591,9 @@ class TileFace internal constructor(
             ink.style = Paint.Style.FILL
         }
         canvas.restoreToCount(configuredSave)
+        if (tile.kind == Kind.APP && configured != null && !locked) {
+            drawNoticePeek(canvas, padding, w, h)
+        }
         canvas.restoreToCount(outerSave)
     }
 
