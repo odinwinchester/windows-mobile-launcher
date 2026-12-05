@@ -542,7 +542,7 @@ class TileFace internal constructor(
                 if (updatesState != null) drawUpdateTile(canvas, updatesState.invoke(), padding, w, h)
                 else if (appEffect == null) {
                     if (configured?.effect == TileMotionEffect.FLIP && configured.progress < .5f) {
-                        drawColorFace(canvas, padding, w, h, configured.effect)
+                        drawColorFace(canvas, padding, w, h)
                     } else {
                         drawAppIdentity(canvas, 0, padding, w, h)
                     }
