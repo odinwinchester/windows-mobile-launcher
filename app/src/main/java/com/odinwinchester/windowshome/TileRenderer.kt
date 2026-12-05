@@ -169,7 +169,6 @@ class TileFace internal constructor(
     private val editing: Boolean,
     private val visualState: TileVisualState,
     private val updatesState: (() -> UpdateState)? = null,
-    private val multicolorTheme: () -> Boolean,
     private val iconStyle: () -> AppIconStyle,
     private val editingNow: () -> Boolean
 ) : View(context) {
@@ -443,8 +442,7 @@ class TileFace internal constructor(
         }
         val fixedConfiguredBackdrop = configured != null
         if (fixedConfiguredBackdrop) {
-            if (configured != null && multicolorTheme()) drawMulticolorEffectSurface(canvas, configured.effect, w, h)
-            else drawSurface(canvas, locked)
+            drawSurface(canvas, locked)
         }
         val configuredSave = canvas.save()
         configured?.let { sample ->
@@ -600,7 +598,7 @@ class TileFace internal constructor(
         effect: TileMotionEffect = TileMotionEffect.FLIP
     ) {
         if (face == 1) {
-            drawColorFace(canvas, padding, w, h, effect)
+            drawColorFace(canvas, padding, w, h)
             return
         }
         val size = min(w, h).times(tileAppIconScale(iconStyle())).roundToInt()
@@ -617,14 +615,7 @@ class TileFace internal constructor(
      * Camera rotation supplies perspective; the narrow shaded edge gives the
      * rotating tile a visible side instead of a flat text-only reverse.
      */
-    private fun drawColorFace(
-        canvas: Canvas, padding: Float, w: Float, h: Float, effect: TileMotionEffect
-    ) {
-        if (multicolorTheme()) {
-            drawMulticolorEffectSurface(canvas, effect, w, h)
-            small(canvas, tile.title, padding, h - 8f * density)
-            return
-        }
+    private fun drawColorFace(canvas: Canvas, padding: Float, w: Float, h: Float) {
         val palette = tile.colorFace?.colors ?: automaticColorFacePalette()
         val centerX = w / 2f
         val centerY = h / 2f
@@ -656,16 +647,6 @@ class TileFace internal constructor(
         canvas.drawLine(0f, h, centerX, centerY, ink)
         ink.style = Paint.Style.FILL
         small(canvas, tile.title, padding, h - 8f * density)
-    }
-
-    private fun drawMulticolorEffectSurface(canvas: Canvas, effect: TileMotionEffect, w: Float, h: Float) {
-        ink.style = Paint.Style.FILL
-        ink.color = multicolorEffectFaceColor(effect)
-        canvas.drawRect(0f, 0f, w, h, ink)
-        ink.color = 0x55000000
-        canvas.drawRect(w - max(2f * density, w * .045f), 0f, w, h, ink)
-        ink.color = 0x22ffffff
-        canvas.drawRect(0f, 0f, w, max(1f, density), ink)
     }
 
     private fun automaticColorFacePalette(): List<Int> {
