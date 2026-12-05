@@ -15,12 +15,14 @@ class WeatherPhotoRotation(private val prefs: SharedPreferences) {
         val savedName = prefs.getString("weather_photo_name", null)
         if (savedSlot == slot && savedName != null) return savedName
 
-        val candidates = (1..8).map { "weather_${category}_${it.toString().padStart(2, '0')}" }
+        // Twelve images per weather family gives the tile a larger local catalog
+        // without introducing downloads, API quotas, or runtime network traffic.
+        val candidates = (1..12).map { "weather_${category}_${it.toString().padStart(2, '0')}" }
         val historyKey = "weather_photo_history_$category"
         val history = prefs.getString(historyKey, "").orEmpty().split(',').filter(String::isNotBlank)
         val selected = WeatherPhotoRules.candidateOrder(slot, candidates, history).first()
 
-        val nextHistory = (listOf(selected) + history.filterNot { it == selected }).take(6)
+        val nextHistory = (listOf(selected) + history.filterNot { it == selected }).take(9)
         prefs.edit()
             .putString("weather_photo_slot", slot)
             .putString("weather_photo_name", selected)
