@@ -3,7 +3,6 @@ package com.odinwinchester.windowshome
 import android.content.SharedPreferences
 import java.time.Instant
 import java.time.ZoneId
-import java.time.ZonedDateTime
 
 /** Persistent, per-category rotation for the bundled WEATHER tile artwork. */
 class WeatherPhotoRotation(private val prefs: SharedPreferences) {
@@ -19,10 +18,8 @@ class WeatherPhotoRotation(private val prefs: SharedPreferences) {
         val candidates = (1..8).map { "weather_${category}_${it.toString().padStart(2, '0')}" }
         val historyKey = "weather_photo_history_$category"
         val history = prefs.getString(historyKey, "").orEmpty().split(',').filter(String::isNotBlank)
-        val start = Math.floorMod(slot.hashCode(), candidates.size)
-        val selected = (0 until candidates.size)
-            .map { candidates[(start + it) % candidates.size] }
-            .firstOrNull { it !in history } ?: candidates[start]
+        val selected = WeatherPhotoRules.candidateOrder(slot, candidates.size, history)
+            .first().replace("image_", "weather_${category}_").let { it }
 
         val nextHistory = (listOf(selected) + history.filterNot { it == selected }).take(6)
         prefs.edit()
@@ -57,6 +54,7 @@ object WeatherPhotoRules {
         if (count <= 0) return emptyList()
         val start = Math.floorMod(slot.hashCode(), count)
         val all = (0 until count).map { "image_${(start + it) % count}" }
-        return all.filterNot { it in recent }.ifEmpty { all }
+        val available = all.filterNot { it in recent }
+        return available.ifEmpty { all }
     }
 }
