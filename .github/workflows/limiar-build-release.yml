@@ -123,7 +123,7 @@ jobs:
           evidence = dict(applicationId=pkg, versionCode=int(code), versionName=name,
                           size=apk.stat().st_size, sha256=digest,
                           certificateSha256=os.environ["EXPECTED_SHA256"], commit=os.environ["GITHUB_SHA"])
-          (out / "verification.json").write_text(json.dumps(evidence, indent=2) + "\\n")
+          (out / "verification.json").write_text(json.dumps(evidence, indent=2) + "\n")
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
