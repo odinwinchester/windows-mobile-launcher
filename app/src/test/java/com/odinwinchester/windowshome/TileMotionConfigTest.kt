@@ -59,13 +59,13 @@ class TileMotionConfigTest {
     }
 
     @Test
-    fun legacyAppTilesKeepAutomaticMotionEvenWhenTheyHaveLiveContent() {
+    fun legacyAppTilesGetAutomaticMotionOnlyWhenTheyHaveNoLiveContent() {
         val profiles = Size.entries.mapIndexed { index, size ->
             val tile = Tile(
                 id = "legacy-app-$index", kind = Kind.APP, title = "App $index",
                 app = "app.$index", size = size
             )
-            val resolved = TileMotionPolicy.resolve(tile, canDecorate = true)
+            val resolved = TileMotionPolicy.resolve(tile, canDecorate = true, hasLiveContent = false)
             assertNotNull("Missing automatic profile for ${size.label}", resolved)
             assertEquals(TileMotionDirection.AUTO, resolved!!.direction)
             assertEquals(resolved, TileMotionConfig.automaticFor(tile))
@@ -77,15 +77,15 @@ class TileMotionConfigTest {
         assertTrue(profiles.zipWithNext().all { (a, b) -> a.durationMillis < b.durationMillis })
 
         val smallApp = Tile(kind = Kind.APP, title = "Mail", app = "mail", size = Size.SMALL)
-        assertNotNull(TileMotionPolicy.resolve(smallApp, canDecorate = true))
-        assertNotNull(TileMotionPolicy.resolve(
+        assertNull(TileMotionPolicy.resolve(smallApp, canDecorate = true, hasLiveContent = true))
+        assertNull(TileMotionPolicy.resolve(
             smallApp.copy(motion = TileMotionConfig()),
-            canDecorate = true
+            canDecorate = true, hasLiveContent = true
         ))
-        assertNull(TileMotionPolicy.resolve(smallApp, canDecorate = false))
+        assertNull(TileMotionPolicy.resolve(smallApp, canDecorate = false, hasLiveContent = false))
 
         val calendar = Tile(kind = Kind.CALENDAR)
-        assertNull(TileMotionPolicy.resolve(calendar, canDecorate = true))
+        assertNull(TileMotionPolicy.resolve(calendar, canDecorate = true, hasLiveContent = false))
     }
 
     @Test

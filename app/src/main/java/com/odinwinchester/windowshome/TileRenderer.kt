@@ -548,19 +548,7 @@ class TileFace internal constructor(
                     }
                     if (!locked && configured == null) drawNoticePeek(canvas, padding, w, h)
                 } else drawAppFaces(canvas, appEffect, padding, w, h)
-                val count = if (updatesState == null)
-                    NoticeFeed.items.count { it.packageName == appPackage && it.profile == appProfile } else 0
-                if (!locked && count > 0) {
-                    val center = w - padding * 1.45f
-                    ink.color = 0xffe1ad77.toInt()
-                    canvas.drawCircle(center, padding * 1.45f, padding, ink)
-                    val badge = if (count > 99) "99+" else count.toString()
-                    ink.color = Color.BLACK
-                    ink.textSize = 10 * density
-                    ink.textAlign = Paint.Align.CENTER
-                    canvas.drawText(badge, center, padding * 1.8f, ink)
-                    ink.textAlign = Paint.Align.LEFT
-                }
+
             }
             Kind.FOLDER -> {
                 val marks = tile.children.take(4)
@@ -591,8 +579,9 @@ class TileFace internal constructor(
             ink.style = Paint.Style.FILL
         }
         canvas.restoreToCount(configuredSave)
-        if (tile.kind == Kind.APP && configured != null && !locked) {
-            drawNoticePeek(canvas, padding, w, h)
+        if (tile.kind == Kind.APP && !locked) {
+            drawAppNoticeBadge(canvas, padding, w)
+            if (configured != null) drawNoticePeek(canvas, padding, w, h)
         }
         canvas.restoreToCount(outerSave)
     }
@@ -782,6 +771,21 @@ class TileFace internal constructor(
         }
         val version = state.availableLabel() ?: return
         if (version == historicalContent) drawPeek(canvas, version, padding, w, h)
+    }
+
+    private fun drawAppNoticeBadge(canvas: Canvas, padding: Float, w: Float) {
+        if (updatesState != null) return
+        val count = NoticeFeed.items.count { it.packageName == appPackage && it.profile == appProfile }
+        if (count <= 0) return
+        val center = w - padding * 1.45f
+        ink.color = 0xffe1ad77.toInt()
+        canvas.drawCircle(center, padding * 1.45f, padding, ink)
+        val badge = if (count > 99) "99+" else count.toString()
+        ink.color = Color.BLACK
+        ink.textSize = 10 * density
+        ink.textAlign = Paint.Align.CENTER
+        canvas.drawText(badge, center, padding * 1.8f, ink)
+        ink.textAlign = Paint.Align.LEFT
     }
 
     private fun drawNoticePeek(canvas: Canvas, padding: Float, w: Float, h: Float) {
