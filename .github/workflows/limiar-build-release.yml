@@ -7,6 +7,7 @@ on:
     branches:
       - main
       - development/live-tile-motion
+      - feature/limiar-weather-photo-tile
       - fix/**
   pull_request:
     branches:

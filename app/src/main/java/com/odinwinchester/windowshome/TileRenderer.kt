@@ -169,7 +169,6 @@ class TileFace internal constructor(
     private val editing: Boolean,
     private val visualState: TileVisualState,
     private val updatesState: (() -> UpdateState)? = null,
-    private val multicolorTheme: () -> Boolean,
     private val iconStyle: () -> AppIconStyle,
     private val editingNow: () -> Boolean
 ) : View(context) {
@@ -338,9 +337,8 @@ class TileFace internal constructor(
 
     private fun tickHistorical(now: Long, admit: () -> Boolean): Long {
         if (tile.kind !in historicalKinds) return Long.MAX_VALUE
-        val automaticMotion = TileMotionPolicy.resolve(
-            tile, canDecorate, canDecorate && peekSummary() != null
-        )
+        val liveSummary = if (canDecorate) peekSummary() else null
+        val automaticMotion = TileMotionPolicy.resolve(tile, canDecorate)
         if (automaticMotion != null) {
             val active = height > 0 && motionAllowed()
             visibility(active, now)
@@ -357,7 +355,17 @@ class TileFace internal constructor(
                 configuredMotionSample = sample
                 if (sample.isTransitioning) postInvalidateOnAnimation() else invalidate()
             }
-            historicalContent = null
+            // Keep live notification content independent from the moving app face.
+            // The renderer draws this summary after restoring the motion transform.
+            if (historicalContent != liveSummary) {
+                historicalContent = liveSummary
+                historicalFrame = if (liveSummary != null) {
+                    HistoricalFrame(previous = 1, current = 1)
+                } else {
+                    HistoricalFrame()
+                }
+                invalidate()
+            }
             return sample.waitMillis
         }
         configuredMotionSample = null
@@ -443,8 +451,7 @@ class TileFace internal constructor(
         }
         val fixedConfiguredBackdrop = configured != null
         if (fixedConfiguredBackdrop) {
-            if (configured != null && multicolorTheme()) drawMulticolorEffectSurface(canvas, configured.effect, w, h)
-            else drawSurface(canvas, locked)
+            drawSurface(canvas, locked)
         }
         val configuredSave = canvas.save()
         configured?.let { sample ->
@@ -535,25 +542,13 @@ class TileFace internal constructor(
                 if (updatesState != null) drawUpdateTile(canvas, updatesState.invoke(), padding, w, h)
                 else if (appEffect == null) {
                     if (configured?.effect == TileMotionEffect.FLIP && configured.progress < .5f) {
-                        drawColorFace(canvas, padding, w, h, configured.effect)
+                        drawColorFace(canvas, padding, w, h)
                     } else {
                         drawAppIdentity(canvas, 0, padding, w, h)
                     }
-                    if (!locked) drawNoticePeek(canvas, padding, w, h)
+                    if (!locked && configured == null) drawNoticePeek(canvas, padding, w, h)
                 } else drawAppFaces(canvas, appEffect, padding, w, h)
-                val count = if (updatesState == null)
-                    NoticeFeed.items.count { it.packageName == appPackage && it.profile == appProfile } else 0
-                if (!locked && count > 0) {
-                    val center = w - padding * 1.45f
-                    ink.color = 0xffe1ad77.toInt()
-                    canvas.drawCircle(center, padding * 1.45f, padding, ink)
-                    val badge = if (count > 99) "99+" else count.toString()
-                    ink.color = Color.BLACK
-                    ink.textSize = 10 * density
-                    ink.textAlign = Paint.Align.CENTER
-                    canvas.drawText(badge, center, padding * 1.8f, ink)
-                    ink.textAlign = Paint.Align.LEFT
-                }
+
             }
             Kind.FOLDER -> {
                 val marks = tile.children.take(4)
@@ -584,6 +579,10 @@ class TileFace internal constructor(
             ink.style = Paint.Style.FILL
         }
         canvas.restoreToCount(configuredSave)
+        if (tile.kind == Kind.APP && !locked) {
+            drawAppNoticeBadge(canvas, padding, w)
+            if (configured != null) drawNoticePeek(canvas, padding, w, h)
+        }
         canvas.restoreToCount(outerSave)
     }
 
@@ -600,7 +599,7 @@ class TileFace internal constructor(
         effect: TileMotionEffect = TileMotionEffect.FLIP
     ) {
         if (face == 1) {
-            drawColorFace(canvas, padding, w, h, effect)
+            drawColorFace(canvas, padding, w, h)
             return
         }
         val size = min(w, h).times(tileAppIconScale(iconStyle())).roundToInt()
@@ -617,14 +616,7 @@ class TileFace internal constructor(
      * Camera rotation supplies perspective; the narrow shaded edge gives the
      * rotating tile a visible side instead of a flat text-only reverse.
      */
-    private fun drawColorFace(
-        canvas: Canvas, padding: Float, w: Float, h: Float, effect: TileMotionEffect
-    ) {
-        if (multicolorTheme()) {
-            drawMulticolorEffectSurface(canvas, effect, w, h)
-            small(canvas, tile.title, padding, h - 8f * density)
-            return
-        }
+    private fun drawColorFace(canvas: Canvas, padding: Float, w: Float, h: Float) {
         val palette = tile.colorFace?.colors ?: automaticColorFacePalette()
         val centerX = w / 2f
         val centerY = h / 2f
@@ -656,16 +648,6 @@ class TileFace internal constructor(
         canvas.drawLine(0f, h, centerX, centerY, ink)
         ink.style = Paint.Style.FILL
         small(canvas, tile.title, padding, h - 8f * density)
-    }
-
-    private fun drawMulticolorEffectSurface(canvas: Canvas, effect: TileMotionEffect, w: Float, h: Float) {
-        ink.style = Paint.Style.FILL
-        ink.color = multicolorEffectFaceColor(effect)
-        canvas.drawRect(0f, 0f, w, h, ink)
-        ink.color = 0x55000000
-        canvas.drawRect(w - max(2f * density, w * .045f), 0f, w, h, ink)
-        ink.color = 0x22ffffff
-        canvas.drawRect(0f, 0f, w, max(1f, density), ink)
     }
 
     private fun automaticColorFacePalette(): List<Int> {
@@ -753,7 +735,15 @@ class TileFace internal constructor(
             return
         }
         val bottom = h - 10 * density
-        val stale = WeatherRules.isStale(state, System.currentTimeMillis()) || weather.failed
+        val now = System.currentTimeMillis()
+        val stale = WeatherRules.isStale(state, now) || weather.failed
+        weather.photoName(now)?.let { name ->
+            data.weatherPhoto(name, max(w, h).roundToInt())?.let { bitmap ->
+                photo(canvas, bitmap, bounds, 1f, 255)
+                ink.color = 0x66000000
+                canvas.drawRect(bounds, ink)
+            }
+        }
         if (back) {
             small(canvas, "Mín. ${state.low}°", padding, bottom * .40f)
             small(canvas, "Máx. ${state.high}°", padding, bottom * .66f)
@@ -781,6 +771,21 @@ class TileFace internal constructor(
         }
         val version = state.availableLabel() ?: return
         if (version == historicalContent) drawPeek(canvas, version, padding, w, h)
+    }
+
+    private fun drawAppNoticeBadge(canvas: Canvas, padding: Float, w: Float) {
+        if (updatesState != null) return
+        val count = NoticeFeed.items.count { it.packageName == appPackage && it.profile == appProfile }
+        if (count <= 0) return
+        val center = w - padding * 1.45f
+        ink.color = 0xffe1ad77.toInt()
+        canvas.drawCircle(center, padding * 1.45f, padding, ink)
+        val badge = if (count > 99) "99+" else count.toString()
+        ink.color = Color.BLACK
+        ink.textSize = 10 * density
+        ink.textAlign = Paint.Align.CENTER
+        canvas.drawText(badge, center, padding * 1.8f, ink)
+        ink.textAlign = Paint.Align.LEFT
     }
 
     private fun drawNoticePeek(canvas: Canvas, padding: Float, w: Float, h: Float) {

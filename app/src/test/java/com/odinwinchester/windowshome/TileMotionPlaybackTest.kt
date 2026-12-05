@@ -73,17 +73,6 @@ class TileMotionPlaybackTest {
         assertEquals(90f, TileMotionTransform.calculate(flip, 100f, 80f).rotationY, .001f)
     }
 
-    @Test fun multicolorThemeMapsEveryMovementToOneSolidLumiaColor() {
-        assertEquals(0xff60a917.toInt(), multicolorEffectFaceColor(TileMotionEffect.FLIP))
-        assertEquals(0xffaa00ff.toInt(), multicolorEffectFaceColor(TileMotionEffect.PEEK))
-        assertEquals(0xff0050ef.toInt(), multicolorEffectFaceColor(TileMotionEffect.CYCLE))
-        assertEquals(0xfffa6800.toInt(), multicolorEffectFaceColor(TileMotionEffect.SLIDE))
-        assertEquals(0xff1ba1e2.toInt(), multicolorEffectFaceColor(TileMotionEffect.DIAGONAL))
-        assertEquals(0xfff472d0.toInt(), multicolorEffectFaceColor(TileMotionEffect.FADE))
-        assertEquals(0xffe51400.toInt(), multicolorEffectFaceColor(TileMotionEffect.ZOOM))
-        assertEquals(TileMotionEffect.PEEK, HistoricalEffect.PEEK.asTileMotionEffect())
-    }
-
     @Test fun invalidNegativeElapsedTimeStartsAtTheBeginning() {
         val config = TileMotionConfig(
             effects = listOf(TileMotionEffect.FLIP, TileMotionEffect.PEEK),

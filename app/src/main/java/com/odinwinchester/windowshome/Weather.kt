@@ -51,6 +51,7 @@ object WeatherRules {
 }
 
 class Weather(private val prefs: SharedPreferences, private val changed: () -> Unit) {
+    private val photoRotation = WeatherPhotoRotation(prefs)
     private val executor = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private var requestedKey: String? = null
@@ -62,6 +63,8 @@ class Weather(private val prefs: SharedPreferences, private val changed: () -> U
     private var cycle = ForecastCycle()
     val value get() = cycle.value
     val failed get() = cycle.failed
+    fun photoName(now: Long = System.currentTimeMillis()): String? =
+        value?.let { photoRotation.select(it.code, now) }
 
     init { restore() }
 

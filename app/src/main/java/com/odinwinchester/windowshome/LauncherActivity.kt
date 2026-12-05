@@ -474,7 +474,7 @@ class LauncherActivity : Activity() {
                     else app?.let(::displayIcon), app?.component?.packageName,
                     app?.key?.substringBefore("|")?.toLongOrNull(), false, tileVisualStates.getOrPut(t.id) { TileVisualState(t.id) },
                     if (t.app == LIMIAR_UPDATES_KEY) ({ updates.state }) else null,
-                    { appearance.multicolorTheme }, { appearance.iconStyle }) { editing }
+                    { appearance.iconStyle }) { editing }
                 face.updateGlobalColor(appearance.tileColor)
                 val params = FrameLayout.LayoutParams(t.size.width * stride - gap, t.size.height * stride - gap)
                 params.leftMargin = inset + t.cell.column * stride
@@ -1550,10 +1550,6 @@ class LauncherActivity : Activity() {
         "Padrão do Limiar" to { applyThemePreset(null, Color.BLACK, BackdropMode.SOLID, 55, true) },
         "Lumia cobalto" to { applyThemePreset(0xff0050ef.toInt(), Color.BLACK, BackdropMode.SOLID, 55, false) },
         "Violeta translúcido" to { applyThemePreset(0xffaa00ff.toInt(), 0xff211631.toInt(), BackdropMode.TRANSPARENT, 55, false) },
-        "Multicolor" to {
-            appearance.multicolorTheme = true
-            coordinator.redraw()
-        },
         "Fotografia compartilhada" to {
             if (boardPhotoUri == null) pickBoardPhoto(null, true)
             else applyThemePreset(appearance.tileColor, Color.BLACK, BackdropMode.PARTITIONED, 55, false)
@@ -1561,7 +1557,6 @@ class LauncherActivity : Activity() {
     ))
 
     private fun applyThemePreset(color: Int?, background: Int, mode: BackdropMode, opacity: Int, systemWallpaper: Boolean) {
-        appearance.multicolorTheme = false
         appearance.tileColor = color
         appearance.backgroundColor = background
         appearance.homeBackdrop = mode
