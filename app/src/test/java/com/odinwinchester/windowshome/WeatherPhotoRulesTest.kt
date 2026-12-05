@@ -24,13 +24,13 @@ class WeatherPhotoRulesTest {
     }
 
     @Test fun recentImagesAreSkippedWhenAlternativesExist() {
-        val order = WeatherPhotoRules.candidateOrder("2026-12-05:morning:clear", 8, listOf("image_0", "image_1"))
+        val order = WeatherPhotoRules.candidateOrder("2026-12-05:morning:clear", (1..8).map { "weather_clear_%02d".format(it) }, listOf("weather_clear_01", "weather_clear_02"))
         assertEquals(6, order.size)
-        assertTrue(order.none { it == "image_0" || it == "image_1" })
+        assertTrue(order.none { it == "weather_clear_01" || it == "weather_clear_02" })
     }
 
     @Test fun rotationFallsBackOnlyWhenEveryImageWasRecentlyUsed() {
-        val order = WeatherPhotoRules.candidateOrder("slot", 2, listOf("image_0", "image_1"))
+        val order = WeatherPhotoRules.candidateOrder("slot", listOf("weather_clear_01", "weather_clear_02"), listOf("weather_clear_01", "weather_clear_02"))
         assertEquals(2, order.size)
     }
 }
