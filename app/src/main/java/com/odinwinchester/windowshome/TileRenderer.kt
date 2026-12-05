@@ -753,7 +753,15 @@ class TileFace internal constructor(
             return
         }
         val bottom = h - 10 * density
-        val stale = WeatherRules.isStale(state, System.currentTimeMillis()) || weather.failed
+        val now = System.currentTimeMillis()
+        val stale = WeatherRules.isStale(state, now) || weather.failed
+        weather.photoName(now)?.let { name ->
+            data.weatherPhoto(name, max(w, h).roundToInt())?.let { bitmap ->
+                photo(canvas, bitmap, bounds, 1f, 255)
+                ink.color = 0x66000000
+                canvas.drawRect(bounds, ink)
+            }
+        }
         if (back) {
             small(canvas, "Mín. ${state.low}°", padding, bottom * .40f)
             small(canvas, "Máx. ${state.high}°", padding, bottom * .66f)
