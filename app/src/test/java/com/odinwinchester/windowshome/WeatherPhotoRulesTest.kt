@@ -57,11 +57,11 @@ class WeatherPhotoRulesTest {
         assertEquals(true, WeatherPhotoRules.canEvictFamilyCopy(3))
     }
 
-    @Test fun enforcesThreeMegabyteImageLimit() {
+    @Test fun enforcesTwoMegabyteImageLimit() {
         assertEquals(true, WeatherPhotoRules.isImageWithinLimit(1L))
-        assertEquals(true, WeatherPhotoRules.isImageWithinLimit(3L * 1024 * 1024))
+        assertEquals(true, WeatherPhotoRules.isImageWithinLimit(2L * 1024 * 1024))
         assertEquals(false, WeatherPhotoRules.isImageWithinLimit(0L))
-        assertEquals(false, WeatherPhotoRules.isImageWithinLimit(3L * 1024 * 1024 + 1L))
+        assertEquals(false, WeatherPhotoRules.isImageWithinLimit(2L * 1024 * 1024 + 1L))
     }
 
     @Test fun buildsExternalPhotoQueriesFromWeatherAndDayPeriod() {
