@@ -22,6 +22,31 @@ class WeatherPhotoRulesTest {
         assertEquals("night", WeatherPhotoRules.period(22))
     }
 
+    @Test fun acceptsOnlyCc0AndPublicDomainLicenses() {
+        assertEquals(true, WeatherPhotoRules.isReusableLicense("CC0 1.0"))
+        assertEquals(true, WeatherPhotoRules.isReusableLicense("Public domain"))
+        assertEquals(true, WeatherPhotoRules.isReusableLicense("PD"))
+        assertEquals(false, WeatherPhotoRules.isReusableLicense("CC BY-SA 4.0"))
+        assertEquals(false, WeatherPhotoRules.isReusableLicense("All rights reserved"))
+        assertEquals(false, WeatherPhotoRules.isReusableLicense(""))
+    }
+
+    @Test fun enforcesTwentyFourHourCacheAndThirtyMinuteRetryWindows() {
+        val now = 10_000_000L
+        assertEquals(true, WeatherPhotoRules.isCacheFresh(now - 1, now))
+        assertEquals(false, WeatherPhotoRules.isCacheFresh(now - 24 * 60 * 60_000L, now))
+        assertEquals(false, WeatherPhotoRules.isCacheFresh(now + 1, now))
+        assertEquals(true, WeatherPhotoRules.isRetryReady(now - 30 * 60_000L, now))
+        assertEquals(false, WeatherPhotoRules.isRetryReady(now - 29 * 60_000L, now))
+    }
+
+    @Test fun enforcesThreeMegabyteImageLimit() {
+        assertEquals(true, WeatherPhotoRules.isImageWithinLimit(1L))
+        assertEquals(true, WeatherPhotoRules.isImageWithinLimit(3L * 1024 * 1024))
+        assertEquals(false, WeatherPhotoRules.isImageWithinLimit(0L))
+        assertEquals(false, WeatherPhotoRules.isImageWithinLimit(3L * 1024 * 1024 + 1L))
+    }
+
     @Test fun buildsExternalPhotoQueriesFromWeatherAndDayPeriod() {
         assertEquals("sunny sky morning photography", WeatherPhotoRules.searchQuery("clear_morning"))
         assertEquals("rainy landscape sunset photography", WeatherPhotoRules.searchQuery("rain_sunset"))
