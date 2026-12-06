@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Build the Limiar bundled weather photo pack from individually verified Commons files."""
-import hashlib, html, json, re, subprocess, tempfile, urllib.parse, urllib.request
+import hashlib, html, json, re, subprocess, tempfile, time, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -9,18 +9,39 @@ OUTPUT = ROOT / "app" / "src" / "main" / "assets" / "weather_photos"
 MAX_SOURCE_BYTES = 30 * 1024 * 1024
 MAX_OUTPUT_BYTES = 2 * 1024 * 1024
 USER_AGENT = "LimiarWeatherPhotoPack/1.0 (https://github.com/odinwinchester/windows-mobile-launcher)"
+MIN_REQUEST_INTERVAL = 2.0
+_last_request_at = 0.0
 
 def request_bytes(url, limit):
+    global _last_request_at
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=30) as response:
-        data = response.read(limit + 1)
-    if not data or len(data) > limit:
-        raise RuntimeError("Download vazio ou acima do limite: " + url)
-    return data
+    for attempt in range(6):
+        wait = MIN_REQUEST_INTERVAL - (time.monotonic() - _last_request_at)
+        if wait > 0:
+            time.sleep(wait)
+        try:
+            with urllib.request.urlopen(req, timeout=45) as response:
+                data = response.read(limit + 1)
+            _last_request_at = time.monotonic()
+            if not data or len(data) > limit:
+                raise RuntimeError("Download vazio ou acima do limite: " + url)
+            return data
+        except urllib.error.HTTPError as error:
+            _last_request_at = time.monotonic()
+            if error.code not in (429, 500, 502, 503, 504) or attempt == 5:
+                raise
+            retry_after = error.headers.get("Retry-After", "")
+            try:
+                delay = min(120.0, max(2.0, float(retry_after)))
+            except ValueError:
+                delay = min(120.0, 15.0 * (2 ** attempt))
+            print(f"HTTP {error.code}; aguardando {delay:.0f}s antes de repetir ({attempt + 1}/5).", flush=True)
+            time.sleep(delay)
+    raise RuntimeError("Não foi possível concluir o download após várias tentativas: " + url)
 
 def plain(value):
     value = re.sub(r"<[^>]*>", " ", str(value or ""))
-    return html.unescape(re.sub(r"\s+", " ", value)).strip()[:1200]
+    return html.unescape(re.sub(r"\\s+", " ", value)).strip()[:1200]
 
 def commons_file(title):
     query = urllib.parse.urlencode({
@@ -79,9 +100,9 @@ def build():
                 "credit":plain((ext.get("Credit") or {}).get("value")) or plain((ext.get("Attribution") or {}).get("value")),
                 "originalSha1":digest, "seedPackVersion":data.get("packVersion",1)
             }
-            metadata_path.write_text(json.dumps(metadata,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+            metadata_path.write_text(json.dumps(metadata,ensure_ascii=False,indent=2)+"\\n",encoding="utf-8")
             total += size
-            print(f"OK {key}: {size} bytes — {license_name}")
+            print(f"OK {key}: {size} bytes — {license_name}", flush=True)
     if total > 16 * 1024 * 1024:
         raise RuntimeError(f"Pacote WebP excede 16 MiB: {total} bytes")
     print(f"Pacote preparado: 16 fotos, {total} bytes WebP.")
