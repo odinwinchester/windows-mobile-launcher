@@ -15,14 +15,20 @@ import org.json.JSONObject
 /** Persistent, quota-bounded local photo library for the WEATHER tile. */
 internal class WeatherPhotoCache(context: Context) {
     // filesDir survives cache eviction and ordinary offline periods; weather photos are a small local library.
-    private val directory = File(context.filesDir, "weather_photos").apply {
+    // One app-private library shared by all Limiar features; weather is its first collection.
+    private val directory = File(context.filesDir, "Biblioteca/Clima").apply {
         mkdirs()
-        // Preserve any images downloaded by the earlier cache-based implementation.
-        val legacy = File(context.cacheDir, "weather_photos")
-        legacy.listFiles()?.filter { it.isFile }?.forEach { old ->
-            val target = File(this, old.name)
-            if (!target.exists()) runCatching { old.copyTo(target, overwrite = false) }
-        }
+        // Migrate both historical cache locations without deleting the originals.
+        listOf(File(context.filesDir, "weather_photos"), File(context.cacheDir, "weather_photos"))
+            .forEach { legacy ->
+                legacy.listFiles()?.filter { it.isFile }?.forEach { old ->
+                    val key = old.nameWithoutExtension
+                    val family = key.substringBeforeLast('_', "outros")
+                    val targetDir = File(this, family).apply { mkdirs() }
+                    val target = File(targetDir, old.name)
+                    if (!target.exists()) runCatching { old.copyTo(target, overwrite = false) }
+                }
+            }
     }
 
     fun cached(key: String, pixels: Int): Bitmap? {
@@ -62,8 +68,9 @@ internal class WeatherPhotoCache(context: Context) {
         attemptFile(key).apply { parentFile?.mkdirs(); writeText(now.toString()) }
         val downloaded = runCatching { findAndDownload(key) }.getOrNull() ?: return false
         val target = imageFile(key)
-        val temporary = File(directory, "${safeKey(key)}.tmp")
-        val metadataTemp = File(directory, "${safeKey(key)}.json.tmp")
+        val folder = categoryDirectory(key).apply { mkdirs() }
+        val temporary = File(folder, "${safeKey(key)}.tmp")
+        val metadataTemp = File(folder, "${safeKey(key)}.json.tmp")
         return runCatching {
             check(WeatherPhotoRules.isImageWithinLimit(downloaded.bytes.size.toLong()))
             check(isDecodableImage(downloaded.bytes))
@@ -230,7 +237,7 @@ internal class WeatherPhotoCache(context: Context) {
         Html.fromHtml(value, Html.FROM_HTML_MODE_LEGACY).toString().trim().take(1000)
 
     private fun trimCache() {
-        val files = directory.listFiles()?.filter { it.isFile && it.extension == "img" }.orEmpty()
+        val files = directory.walkTopDown().filter { it.isFile && it.extension == "img" }.toList()
         var total = files.sumOf(File::length)
         if (total <= MAX_CACHE_BYTES) return
 
@@ -252,9 +259,12 @@ internal class WeatherPhotoCache(context: Context) {
         }
     }
 
-    private fun imageFile(key: String) = File(directory, "${safeKey(key)}.img")
-    private fun metadataFile(key: String) = File(directory, "${safeKey(key)}.json")
-    private fun attemptFile(key: String) = File(directory, "${safeKey(key)}.attempt")
+    private fun categoryDirectory(key: String): File =
+        File(directory, key.substringBeforeLast('_', "outros").lowercase())
+
+    private fun imageFile(key: String) = File(categoryDirectory(key), "${safeKey(key)}.img")
+    private fun metadataFile(key: String) = File(categoryDirectory(key), "${safeKey(key)}.json")
+    private fun attemptFile(key: String) = File(categoryDirectory(key), "${safeKey(key)}.attempt")
     private fun safeKey(key: String) = key.lowercase().replace(Regex("[^a-z0-9_-]"), "_")
     private fun encode(value: String) = URLEncoder.encode(value, Charsets.UTF_8.name())
 
