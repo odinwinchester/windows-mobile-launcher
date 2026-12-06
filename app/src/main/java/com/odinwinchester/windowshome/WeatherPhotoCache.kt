@@ -86,7 +86,7 @@ internal class WeatherPhotoCache(context: Context) {
     private fun findAndDownloadOpenverse(key: String): DownloadedPhoto? {
         val query = WeatherPhotoRules.searchQuery(key)
         val endpoint = "https://api.openverse.org/v1/images/?q=${encode(query)}" +
-            "&license=cc0,pdm,by,by-sa&license_type=modification&category=photograph&size=medium&page_size=20"
+            "&license=cc0,pdm&license_type=modification&category=photograph&size=medium&page_size=20"
         val response = request(endpoint, API_RESPONSE_LIMIT, imageOnly = false) ?: return null
         val results = JSONObject(String(response, Charsets.UTF_8)).optJSONArray("results") ?: return null
         val eligible = (0 until results.length()).mapNotNull { index ->
