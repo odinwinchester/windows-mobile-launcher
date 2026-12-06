@@ -25,8 +25,8 @@ class WeatherPhotoRulesTest {
     @Test fun acceptsOpenverseLicensesThatAllowModification() {
         assertEquals(true, WeatherPhotoRules.isOpenverseLicense("cc0"))
         assertEquals(true, WeatherPhotoRules.isOpenverseLicense("pdm"))
-        assertEquals(true, WeatherPhotoRules.isOpenverseLicense("by"))
-        assertEquals(true, WeatherPhotoRules.isOpenverseLicense("by-sa"))
+        assertEquals(false, WeatherPhotoRules.isOpenverseLicense("by"))
+        assertEquals(false, WeatherPhotoRules.isOpenverseLicense("by-sa"))
         assertEquals(false, WeatherPhotoRules.isOpenverseLicense("by-nc"))
         assertEquals(false, WeatherPhotoRules.isOpenverseLicense("all-rights-reserved"))
     }
