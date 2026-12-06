@@ -40,11 +40,12 @@ class WeatherPhotoRulesTest {
         assertEquals(false, WeatherPhotoRules.isReusableLicense(""))
     }
 
-    @Test fun enforcesTwentyFourHourCacheAndThirtyMinuteRetryWindows() {
+    @Test fun keepsPhotosUsableBeyondRefreshIntervalAndRetriesAfterThirtyMinutes() {
         val now = 10_000_000L
-        assertEquals(true, WeatherPhotoRules.isCacheFresh(now - 1, now))
-        assertEquals(false, WeatherPhotoRules.isCacheFresh(now - 24 * 60 * 60_000L, now))
-        assertEquals(false, WeatherPhotoRules.isCacheFresh(now + 1, now))
+        assertEquals(true, WeatherPhotoRules.isRefreshFresh(now - 1, now))
+        assertEquals(true, WeatherPhotoRules.isRefreshFresh(now - 6 * 24 * 60 * 60_000L, now))
+        assertEquals(false, WeatherPhotoRules.isRefreshFresh(now - 7 * 24 * 60 * 60_000L, now))
+        assertEquals(false, WeatherPhotoRules.isRefreshFresh(now + 1, now))
         assertEquals(true, WeatherPhotoRules.isRetryReady(now - 30 * 60_000L, now))
         assertEquals(false, WeatherPhotoRules.isRetryReady(now - 29 * 60_000L, now))
     }
