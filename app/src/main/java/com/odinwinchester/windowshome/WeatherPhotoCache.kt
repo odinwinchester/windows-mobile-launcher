@@ -16,10 +16,11 @@ import org.json.JSONObject
 internal class WeatherPhotoCache(context: Context) {
     // filesDir survives cache eviction and ordinary offline periods; weather photos are a small local library.
     // One app-private library shared by all Limiar features; weather is its first collection.
-    private val directory = File(context.filesDir, "Limiar/Biblioteca/Clima").apply {
+    private val appContext = context.applicationContext
+    private val directory = File(appContext.filesDir, "Limiar/Biblioteca/Clima").apply {
         mkdirs()
         // Migrate both historical cache locations without deleting the originals.
-        listOf(File(context.filesDir, "weather_photos"), File(context.cacheDir, "weather_photos"))
+        listOf(File(appContext.filesDir, "weather_photos"), File(appContext.cacheDir, "weather_photos"))
             .forEach { legacy ->
                 legacy.listFiles()?.filter { it.isFile }?.forEach { old ->
                     val key = old.nameWithoutExtension
@@ -29,6 +30,33 @@ internal class WeatherPhotoCache(context: Context) {
                     if (!target.exists()) runCatching { old.copyTo(target, overwrite = false) }
                 }
             }
+    }
+
+
+    init {
+        copyBundledPhotoPack()
+    }
+
+    /** Copies the APK starter pack once; existing user-downloaded photos are never overwritten. */
+    private fun copyBundledPhotoPack() {
+        fun copyAsset(path: String, target: File) {
+            val children = appContext.assets.list(path).orEmpty()
+            if (children.isEmpty()) {
+                if (target.exists() || !(path.endsWith(".img") || path.endsWith(".json"))) return
+                runCatching {
+                    target.parentFile?.mkdirs()
+                    val temporary = File(target.parentFile, target.name + ".tmp")
+                    appContext.assets.open(path).use { input ->
+                        temporary.outputStream().use { output -> input.copyTo(output) }
+                    }
+                    if (!target.exists()) temporary.renameTo(target) else temporary.delete()
+                }
+                return
+            }
+            target.mkdirs()
+            children.forEach { child -> copyAsset("$path/$child", File(target, child)) }
+        }
+        copyAsset("weather_photos", directory)
     }
 
     fun cached(key: String, pixels: Int): Bitmap? {
