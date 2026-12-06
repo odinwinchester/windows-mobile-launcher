@@ -1,7 +1,6 @@
 package com.odinwinchester.windowshome
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WeatherPhotoRulesTest {
@@ -23,20 +22,35 @@ class WeatherPhotoRulesTest {
         assertEquals("night", WeatherPhotoRules.period(22))
     }
 
-    @Test fun recentImagesAreSkippedWhenAlternativesExist() {
-        val candidates = (1..12).map { "weather_clear_%02d".format(it) }
-        val recent = (1..9).map { "weather_clear_%02d".format(it) }
-        val order = WeatherPhotoRules.candidateOrder("2026-12-05:morning:clear", candidates, recent)
-        assertEquals(3, order.size)
-        assertTrue(order.none { it in recent })
+    @Test fun acceptsOnlyCc0AndPublicDomainLicenses() {
+        assertEquals(true, WeatherPhotoRules.isReusableLicense("CC0 1.0"))
+        assertEquals(true, WeatherPhotoRules.isReusableLicense("Public domain"))
+        assertEquals(true, WeatherPhotoRules.isReusableLicense("PD"))
+        assertEquals(false, WeatherPhotoRules.isReusableLicense("CC BY-SA 4.0"))
+        assertEquals(false, WeatherPhotoRules.isReusableLicense("All rights reserved"))
+        assertEquals(false, WeatherPhotoRules.isReusableLicense(""))
     }
 
-    @Test fun rotationFallsBackOnlyWhenEveryImageWasRecentlyUsed() {
-        val order = WeatherPhotoRules.candidateOrder(
-            "slot",
-            listOf("weather_clear_01", "weather_clear_02"),
-            listOf("weather_clear_01", "weather_clear_02")
-        )
-        assertEquals(2, order.size)
+    @Test fun enforcesTwentyFourHourCacheAndThirtyMinuteRetryWindows() {
+        val now = 10_000_000L
+        assertEquals(true, WeatherPhotoRules.isCacheFresh(now - 1, now))
+        assertEquals(false, WeatherPhotoRules.isCacheFresh(now - 24 * 60 * 60_000L, now))
+        assertEquals(false, WeatherPhotoRules.isCacheFresh(now + 1, now))
+        assertEquals(true, WeatherPhotoRules.isRetryReady(now - 30 * 60_000L, now))
+        assertEquals(false, WeatherPhotoRules.isRetryReady(now - 29 * 60_000L, now))
     }
+
+    @Test fun enforcesThreeMegabyteImageLimit() {
+        assertEquals(true, WeatherPhotoRules.isImageWithinLimit(1L))
+        assertEquals(true, WeatherPhotoRules.isImageWithinLimit(3L * 1024 * 1024))
+        assertEquals(false, WeatherPhotoRules.isImageWithinLimit(0L))
+        assertEquals(false, WeatherPhotoRules.isImageWithinLimit(3L * 1024 * 1024 + 1L))
+    }
+
+    @Test fun buildsExternalPhotoQueriesFromWeatherAndDayPeriod() {
+        assertEquals("sunny sky morning photography", WeatherPhotoRules.searchQuery("clear_morning"))
+        assertEquals("rainy landscape sunset photography", WeatherPhotoRules.searchQuery("rain_sunset"))
+        assertEquals("thunderstorm sky night photography", WeatherPhotoRules.searchQuery("storm_night"))
+    }
+
 }

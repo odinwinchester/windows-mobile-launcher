@@ -1,0 +1,225 @@
+package com.odinwinchester.windowshome
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import android.text.Html
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.net.URL
+import java.net.URLEncoder
+import java.nio.ByteBuffer
+import javax.net.ssl.HttpsURLConnection
+import org.json.JSONObject
+
+/** Small, on-demand photo cache for the WEATHER tile. */
+internal class WeatherPhotoCache(context: Context) {
+    private val directory = File(context.cacheDir, "weather_photos").apply { mkdirs() }
+
+    fun cached(key: String, pixels: Int): Bitmap? {
+        val file = imageFile(key)
+        if (!file.isFile || file.length() <= 0L) return null
+        val decoded = runCatching {
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
+                val edge = pixels.coerceIn(80, 1200)
+                val sample = (maxOf(info.size.width, info.size.height) / edge).coerceAtLeast(1)
+                decoder.setTargetSampleSize(sample)
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            }
+        }.getOrNull()
+        if (decoded == null) {
+            // A corrupt cache entry must not block a fresh download for the full 24-hour TTL.
+            file.delete()
+            metadataFile(key).delete()
+        }
+        return decoded
+    }
+
+    /** Attribution/source details are retained beside the cached image for later display. */
+    fun sourceMetadata(key: String): JSONObject? = runCatching {
+        val file = metadataFile(key)
+        if (file.isFile && file.length() <= MAX_METADATA_BYTES) JSONObject(file.readText()) else null
+    }.getOrNull()
+
+    fun needsRefresh(key: String, now: Long = System.currentTimeMillis()): Boolean {
+        val file = imageFile(key)
+        if (file.isFile && WeatherPhotoRules.isCacheFresh(file.lastModified(), now)) return false
+        val lastSearch = File(directory, ".last-search")
+        if (lastSearch.exists() && now - lastSearch.lastModified() < GLOBAL_SEARCH_INTERVAL) return false
+        val attempt = attemptFile(key)
+        return !attempt.exists() || WeatherPhotoRules.isRetryReady(attempt.lastModified(), now)
+    }
+
+    fun refresh(key: String, now: Long = System.currentTimeMillis()): Boolean {
+        File(directory, ".last-search").apply { parentFile?.mkdirs(); writeText(now.toString()) }
+        attemptFile(key).apply { parentFile?.mkdirs(); writeText(now.toString()) }
+        val downloaded = runCatching { findAndDownload(key) }.getOrNull() ?: return false
+        val target = imageFile(key)
+        val temporary = File(directory, "${safeKey(key)}.tmp")
+        val metadataTemp = File(directory, "${safeKey(key)}.json.tmp")
+        return runCatching {
+            check(WeatherPhotoRules.isImageWithinLimit(downloaded.bytes.size.toLong()))
+            check(isDecodableImage(downloaded.bytes))
+            temporary.writeBytes(downloaded.bytes)
+            check(temporary.length() in 1..MAX_IMAGE_BYTES)
+            metadataTemp.writeText(downloaded.metadata.toString())
+            check(metadataTemp.length() <= MAX_METADATA_BYTES)
+            if (target.exists()) check(target.delete())
+            check(temporary.renameTo(target))
+            val metadataTarget = metadataFile(key)
+            if (metadataTarget.exists()) metadataTarget.delete()
+            check(metadataTemp.renameTo(metadataTarget))
+            target.setLastModified(now)
+            attemptFile(key).delete()
+            trimCache()
+            true
+        }.getOrDefault(false).also {
+            if (!it) {
+                temporary.delete()
+                metadataTemp.delete()
+            }
+        }
+    }
+
+    private data class DownloadedPhoto(val bytes: ByteArray, val metadata: JSONObject)
+
+    private fun findAndDownload(key: String): DownloadedPhoto? {
+        val query = WeatherPhotoRules.searchQuery(key)
+        val endpoint = "https://commons.wikimedia.org/w/api.php?action=query&generator=search" +
+            "&gsrsearch=${encode(query)}&gsrnamespace=6&gsrlimit=8" +
+            "&prop=imageinfo&iiprop=url%7Cmime%7Csize%7Cextmetadata&iiurlwidth=1280&format=json"
+        val response = request(endpoint, API_RESPONSE_LIMIT, imageOnly = false) ?: return null
+        val pages = JSONObject(String(response, Charsets.UTF_8))
+            .optJSONObject("query")?.optJSONObject("pages") ?: return null
+        val iterator = pages.keys()
+        var checked = 0
+        while (iterator.hasNext() && checked < MAX_CANDIDATES) {
+            val page = pages.optJSONObject(iterator.next()) ?: continue
+            val info = page.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
+            val mime = info.optString("thumbmime", info.optString("mime"))
+            if (!mime.startsWith("image/")) continue
+            val ext = info.optJSONObject("extmetadata") ?: continue
+            val license = plainText(ext.optJSONObject("LicenseShortName")?.optString("value").orEmpty())
+            if (!isReusableLicense(license)) continue
+            val imageUrl = info.optString("thumburl").ifBlank { info.optString("url") }
+            if (imageUrl.isBlank()) continue
+            checked++
+            val bytes = request(imageUrl, MAX_IMAGE_BYTES, imageOnly = true) ?: continue
+            if (!isDecodableImage(bytes)) continue
+
+            val title = page.optString("title").removePrefix("File:")
+            val descriptionUrl = info.optString("descriptionurl").ifBlank {
+                "https://commons.wikimedia.org/wiki/" + encode(page.optString("title"))
+            }
+            val metadata = JSONObject()
+                .put("title", title)
+                .put("sourceUrl", descriptionUrl)
+                .put("license", license)
+                .put("artist", plainText(ext.optJSONObject("Artist")?.optString("value").orEmpty()))
+                .put("credit", plainText(ext.optJSONObject("Credit")?.optString("value").orEmpty()))
+            return DownloadedPhoto(bytes, metadata)
+        }
+        return null
+    }
+
+    /** Manually follows only HTTPS redirects that remain on the expected Wikimedia hosts. */
+    private fun request(address: String, limit: Int, imageOnly: Boolean): ByteArray? {
+        var current = URL(address)
+        repeat(MAX_REDIRECTS + 1) { hop ->
+            if (!isAllowedHost(current.host, imageOnly)) return null
+            val connection = current.openConnection() as HttpsURLConnection
+            try {
+                connection.connectTimeout = CONNECT_TIMEOUT
+                connection.readTimeout = READ_TIMEOUT
+                connection.instanceFollowRedirects = false
+                connection.setRequestProperty(
+                    "User-Agent",
+                    "LimiarAndroidLauncher/4.0 (weather photo tile; https://github.com/odinwinchester/windows-mobile-launcher)"
+                )
+                val status = connection.responseCode
+                if (status in 300..399) {
+                    if (hop == MAX_REDIRECTS) return null
+                    val location = connection.getHeaderField("Location") ?: return null
+                    current = URL(current, location)
+                    if (current.protocol != "https") return null
+                    return@repeat
+                }
+                if (status != HttpsURLConnection.HTTP_OK) return null
+                val type = connection.contentType.orEmpty().substringBefore(';').trim()
+                if (imageOnly && !type.startsWith("image/")) return null
+                val declared = connection.contentLengthLong
+                if (declared > limit) return null
+                return connection.inputStream.use { input ->
+                    val output = ByteArrayOutputStream()
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    var total = 0
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > limit) return null
+                        output.write(buffer, 0, count)
+                    }
+                    output.toByteArray()
+                }
+            } catch (_: Exception) {
+                return null
+            } finally {
+                connection.disconnect()
+            }
+        }
+        return null
+    }
+
+    private fun isAllowedHost(host: String, imageOnly: Boolean): Boolean {
+        val normalized = host.lowercase()
+        return if (imageOnly) normalized == "upload.wikimedia.org"
+        else normalized == "commons.wikimedia.org"
+    }
+
+    private fun isDecodableImage(bytes: ByteArray): Boolean = runCatching {
+        val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, _, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            decoder.setTargetSize(96, 96)
+        }
+        bitmap.recycle()
+        true
+    }.getOrDefault(false)
+
+    private fun plainText(value: String): String =
+        Html.fromHtml(value, Html.FROM_HTML_MODE_LEGACY).toString().trim().take(1000)
+
+    private fun trimCache() {
+        val files = directory.listFiles()?.filter { it.isFile && it.extension == "img" }.orEmpty()
+        var total = files.sumOf(File::length)
+        if (total <= MAX_CACHE_BYTES) return
+        for (file in files.sortedBy(File::lastModified)) {
+            if (total <= MAX_CACHE_BYTES) break
+            total -= file.length()
+            file.delete()
+            metadataFile(file.nameWithoutExtension).delete()
+        }
+    }
+
+    private fun imageFile(key: String) = File(directory, "${safeKey(key)}.img")
+    private fun metadataFile(key: String) = File(directory, "${safeKey(key)}.json")
+    private fun attemptFile(key: String) = File(directory, "${safeKey(key)}.attempt")
+    private fun safeKey(key: String) = key.lowercase().replace(Regex("[^a-z0-9_-]"), "_")
+    private fun encode(value: String) = URLEncoder.encode(value, Charsets.UTF_8.name())
+
+    private fun isReusableLicense(value: String): Boolean = WeatherPhotoRules.isReusableLicense(value)
+
+    companion object {
+        const val CACHE_TTL = 24 * 60 * 60_000L
+        const val RETRY_DELAY = 30 * 60_000L
+        private const val GLOBAL_SEARCH_INTERVAL = 5 * 60_000L
+        private const val CONNECT_TIMEOUT = 4_000
+        private const val READ_TIMEOUT = 6_000
+        private const val MAX_REDIRECTS = 3
+        private const val MAX_CANDIDATES = 4
+        private const val API_RESPONSE_LIMIT = 2 * 1024 * 1024
+        private const val MAX_IMAGE_BYTES = 3 * 1024 * 1024
+        private const val MAX_METADATA_BYTES = 16 * 1024
+        private const val MAX_CACHE_BYTES = 8L * 1024 * 1024
+    }
+}

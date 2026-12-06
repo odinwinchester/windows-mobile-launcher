@@ -4,7 +4,7 @@ import android.content.SharedPreferences
 import java.time.Instant
 import java.time.ZoneId
 
-/** Persistent, per-category rotation for the bundled WEATHER tile artwork. */
+/** Persists a stable remote-photo key for the current weather category and local day period. */
 class WeatherPhotoRotation(private val prefs: SharedPreferences) {
     fun select(code: Int, now: Long): String {
         val category = WeatherPhotoRules.category(code)
@@ -13,20 +13,14 @@ class WeatherPhotoRotation(private val prefs: SharedPreferences) {
         val slot = "${local.toLocalDate()}:$period:$category"
         val savedSlot = prefs.getString("weather_photo_slot", null)
         val savedName = prefs.getString("weather_photo_name", null)
-        if (savedSlot == slot && savedName != null) return savedName
+        if (savedSlot == slot && savedName == "${category}_$period") return savedName
 
-        // Twelve images per weather family gives the tile a larger local catalog
-        // without introducing downloads, API quotas, or runtime network traffic.
-        val candidates = (1..12).map { "weather_${category}_${it.toString().padStart(2, '0')}" }
-        val historyKey = "weather_photo_history_$category"
-        val history = prefs.getString(historyKey, "").orEmpty().split(',').filter(String::isNotBlank)
-        val selected = WeatherPhotoRules.candidateOrder(slot, candidates, history).first()
-
-        val nextHistory = (listOf(selected) + history.filterNot { it == selected }).take(9)
+        // A stable category/period key lets the disk cache reuse one remote photo
+        // for 24 hours without embedding a photo catalog in the APK.
+        val selected = "${category}_$period"
         prefs.edit()
             .putString("weather_photo_slot", slot)
             .putString("weather_photo_name", selected)
-            .putString(historyKey, nextHistory.joinToString(","))
             .apply()
         return selected
     }
@@ -51,11 +45,39 @@ object WeatherPhotoRules {
         else -> "night"
     }
 
-    fun candidateOrder(slot: String, candidates: List<String>, recent: List<String>): List<String> {
-        if (candidates.isEmpty()) return emptyList()
-        val start = Math.floorMod(slot.hashCode(), candidates.size)
-        val all = candidates.indices.map { candidates[(start + it) % candidates.size] }
-        val available = all.filterNot { it in recent }
-        return available.ifEmpty { all }
+    fun isReusableLicense(value: String): Boolean =
+        value.contains("CC0", ignoreCase = true) ||
+            value.contains("public domain", ignoreCase = true) ||
+            value.trim().equals("PD", ignoreCase = true)
+
+    fun isCacheFresh(lastModified: Long, now: Long): Boolean =
+        lastModified > 0L && now >= lastModified && now - lastModified < 24 * 60 * 60_000L
+
+    fun isRetryReady(lastAttempt: Long, now: Long): Boolean =
+        now >= lastAttempt && now - lastAttempt >= 30 * 60_000L
+
+    fun isImageWithinLimit(byteCount: Long): Boolean = byteCount in 1..(3L * 1024 * 1024)
+
+    fun searchQuery(key: String): String {
+        val parts = key.split('_', limit = 2)
+        val condition = when (parts.firstOrNull()) {
+            "clear" -> "sunny sky"
+            "partly" -> "partly cloudy sky"
+            "cloudy" -> "overcast cloudy sky"
+            "fog" -> "foggy landscape"
+            "rain" -> "rainy landscape"
+            "snow" -> "snowy landscape"
+            "storm" -> "thunderstorm sky"
+            else -> "weather landscape"
+        }
+        val period = when (parts.getOrNull(1)) {
+            "morning" -> "morning"
+            "day" -> "daylight"
+            "sunset" -> "sunset"
+            "night" -> "night"
+            else -> ""
+        }
+        return listOf(condition, period, "photography").filter(String::isNotBlank).joinToString(" ")
     }
+
 }
