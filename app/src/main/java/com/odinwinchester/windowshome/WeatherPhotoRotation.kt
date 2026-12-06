@@ -46,6 +46,13 @@ object WeatherPhotoRules {
         else -> "night"
     }
 
+    /** Maps a new category_period_slot key to its pre-period category_slot cache key. */
+    fun legacyKeyForLocalLookup(key: String): String? {
+        val parts = key.split('_')
+        if (parts.size != 3 || parts[1] !in setOf("morning", "day", "sunset", "night")) return null
+        return "${parts[0]}_${parts[2]}"
+    }
+
     fun isOpenverseLicense(value: String): Boolean =
         value.trim().lowercase() in setOf("cc0", "pdm")
 
