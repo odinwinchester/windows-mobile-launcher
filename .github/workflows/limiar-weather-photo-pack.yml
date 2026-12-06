@@ -20,6 +20,7 @@ concurrency:
 
 jobs:
   prepare:
+    if: github.ref == 'refs/heads/fix/weather-library-and-home-lag'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
