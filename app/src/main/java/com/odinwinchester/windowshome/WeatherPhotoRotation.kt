@@ -14,7 +14,7 @@ class WeatherPhotoRotation(private val prefs: SharedPreferences) {
         val savedSlot = prefs.getString("weather_photo_slot", null)
         val savedName = prefs.getString("weather_photo_name", null)
         val imageSlot = if (local.hour < 12) 1 else 2
-        if (savedSlot == slot && savedName == "${category}_$imageSlot") return savedName
+        if (savedSlot == slot && savedName == "${category}_$imageSlot") return "${category}_$imageSlot"
 
         // Use one of the two images preloaded for this weather family.
         val selected = "${category}_$imageSlot"
