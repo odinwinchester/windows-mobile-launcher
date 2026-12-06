@@ -44,14 +44,11 @@ internal class WeatherPhotoCache(context: Context) {
     fun needsRefresh(key: String, now: Long = System.currentTimeMillis()): Boolean {
         val file = imageFile(key)
         if (file.isFile && WeatherPhotoRules.isCacheFresh(file.lastModified(), now)) return false
-        val lastSearch = File(directory, ".last-search")
-        if (lastSearch.exists() && now - lastSearch.lastModified() < GLOBAL_SEARCH_INTERVAL) return false
         val attempt = attemptFile(key)
         return !attempt.exists() || WeatherPhotoRules.isRetryReady(attempt.lastModified(), now)
     }
 
     fun refresh(key: String, now: Long = System.currentTimeMillis()): Boolean {
-        File(directory, ".last-search").apply { parentFile?.mkdirs(); writeText(now.toString()) }
         attemptFile(key).apply { parentFile?.mkdirs(); writeText(now.toString()) }
         val downloaded = runCatching { findAndDownload(key) }.getOrNull() ?: return false
         val target = imageFile(key)
@@ -245,7 +242,6 @@ internal class WeatherPhotoCache(context: Context) {
     companion object {
         const val CACHE_TTL = 24 * 60 * 60_000L
         const val RETRY_DELAY = 30 * 60_000L
-        private const val GLOBAL_SEARCH_INTERVAL = 5 * 60_000L
         private const val CONNECT_TIMEOUT = 4_000
         private const val READ_TIMEOUT = 6_000
         private const val MAX_REDIRECTS = 3
