@@ -45,6 +45,9 @@ object WeatherPhotoRules {
         else -> "night"
     }
 
+    fun isOpenverseLicense(value: String): Boolean =
+        value.trim().lowercase() in setOf("cc0", "pdm", "by", "by-sa")
+
     fun isReusableLicense(value: String): Boolean =
         value.contains("CC0", ignoreCase = true) ||
             value.contains("public domain", ignoreCase = true) ||
