@@ -36,6 +36,8 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Restaurar cache de dependências Gradle
+        uses: gradle/actions/setup-gradle@v6
       - name: Validar código e lint sem credenciais de assinatura
         run: |
           set -euo pipefail
@@ -59,6 +61,8 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Restaurar cache de dependências Gradle
+        uses: gradle/actions/setup-gradle@v6
       - name: Preparar ferramentas
         run: |
           set -euo pipefail
@@ -145,6 +149,8 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Restaurar cache de dependências Gradle
+        uses: gradle/actions/setup-gradle@v6
       - name: Preparar ferramentas
         run: |
           set -euo pipefail
