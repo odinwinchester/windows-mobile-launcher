@@ -19,7 +19,7 @@ internal class WeatherPhotoCache(context: Context) {
     fun cached(key: String, pixels: Int): Bitmap? {
         val file = imageFile(key)
         if (!file.isFile || file.length() <= 0L) return null
-        return runCatching {
+        val decoded = runCatching {
             ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
                 val edge = pixels.coerceIn(80, 1200)
                 val sample = (maxOf(info.size.width, info.size.height) / edge).coerceAtLeast(1)
@@ -27,6 +27,12 @@ internal class WeatherPhotoCache(context: Context) {
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             }
         }.getOrNull()
+        if (decoded == null) {
+            // A corrupt cache entry must not block a fresh download for the full 24-hour TTL.
+            file.delete()
+            metadataFile(key).delete()
+        }
+        return decoded
     }
 
     /** Attribution/source details are retained beside the cached image for later display. */
@@ -37,11 +43,11 @@ internal class WeatherPhotoCache(context: Context) {
 
     fun needsRefresh(key: String, now: Long = System.currentTimeMillis()): Boolean {
         val file = imageFile(key)
-        if (file.isFile && now - file.lastModified() < CACHE_TTL) return false
+        if (file.isFile && WeatherPhotoRules.isCacheFresh(file.lastModified(), now)) return false
         val lastSearch = File(directory, ".last-search")
         if (lastSearch.exists() && now - lastSearch.lastModified() < GLOBAL_SEARCH_INTERVAL) return false
         val attempt = attemptFile(key)
-        return !attempt.exists() || now - attempt.lastModified() >= RETRY_DELAY
+        return !attempt.exists() || WeatherPhotoRules.isRetryReady(attempt.lastModified(), now)
     }
 
     fun refresh(key: String, now: Long = System.currentTimeMillis()): Boolean {
@@ -52,7 +58,7 @@ internal class WeatherPhotoCache(context: Context) {
         val temporary = File(directory, "${safeKey(key)}.tmp")
         val metadataTemp = File(directory, "${safeKey(key)}.json.tmp")
         return runCatching {
-            check(downloaded.bytes.size in 1..MAX_IMAGE_BYTES)
+            check(WeatherPhotoRules.isImageWithinLimit(downloaded.bytes.size.toLong()))
             check(isDecodableImage(downloaded.bytes))
             temporary.writeBytes(downloaded.bytes)
             check(temporary.length() in 1..MAX_IMAGE_BYTES)
@@ -102,7 +108,9 @@ internal class WeatherPhotoCache(context: Context) {
             if (!isDecodableImage(bytes)) continue
 
             val title = page.optString("title").removePrefix("File:")
-            val descriptionUrl = "https://commons.wikimedia.org/wiki/" + encode(page.optString("title"))
+            val descriptionUrl = info.optString("descriptionurl").ifBlank {
+                "https://commons.wikimedia.org/wiki/" + encode(page.optString("title"))
+            }
             val metadata = JSONObject()
                 .put("title", title)
                 .put("sourceUrl", descriptionUrl)
@@ -199,10 +207,7 @@ internal class WeatherPhotoCache(context: Context) {
     private fun safeKey(key: String) = key.lowercase().replace(Regex("[^a-z0-9_-]"), "_")
     private fun encode(value: String) = URLEncoder.encode(value, Charsets.UTF_8.name())
 
-    private fun isReusableLicense(value: String): Boolean =
-        value.contains("CC0", ignoreCase = true) ||
-            value.contains("public domain", ignoreCase = true) ||
-            value.trim().equals("PD", ignoreCase = true)
+    private fun isReusableLicense(value: String): Boolean = WeatherPhotoRules.isReusableLicense(value)
 
     companion object {
         const val CACHE_TTL = 24 * 60 * 60_000L
