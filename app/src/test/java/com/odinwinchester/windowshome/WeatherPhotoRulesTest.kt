@@ -22,6 +22,15 @@ class WeatherPhotoRulesTest {
         assertEquals("night", WeatherPhotoRules.period(22))
     }
 
+    @Test fun acceptsOpenverseLicensesThatAllowModification() {
+        assertEquals(true, WeatherPhotoRules.isOpenverseLicense("cc0"))
+        assertEquals(true, WeatherPhotoRules.isOpenverseLicense("pdm"))
+        assertEquals(false, WeatherPhotoRules.isOpenverseLicense("by"))
+        assertEquals(false, WeatherPhotoRules.isOpenverseLicense("by-sa"))
+        assertEquals(false, WeatherPhotoRules.isOpenverseLicense("by-nc"))
+        assertEquals(false, WeatherPhotoRules.isOpenverseLicense("all-rights-reserved"))
+    }
+
     @Test fun acceptsOnlyCc0AndPublicDomainLicenses() {
         assertEquals(true, WeatherPhotoRules.isReusableLicense("CC0 1.0"))
         assertEquals(true, WeatherPhotoRules.isReusableLicense("Public domain"))
@@ -31,20 +40,29 @@ class WeatherPhotoRulesTest {
         assertEquals(false, WeatherPhotoRules.isReusableLicense(""))
     }
 
-    @Test fun enforcesTwentyFourHourCacheAndThirtyMinuteRetryWindows() {
-        val now = 10_000_000L
-        assertEquals(true, WeatherPhotoRules.isCacheFresh(now - 1, now))
-        assertEquals(false, WeatherPhotoRules.isCacheFresh(now - 24 * 60 * 60_000L, now))
-        assertEquals(false, WeatherPhotoRules.isCacheFresh(now + 1, now))
+    @Test fun keepsPhotosUsableBeyondRefreshIntervalAndRetriesAfterThirtyMinutes() {
+        // Use a realistic positive epoch timestamp so dates several days earlier stay valid.
+        val now = 1_000_000_000_000L
+        assertEquals(true, WeatherPhotoRules.isRefreshFresh(now - 1, now))
+        assertEquals(true, WeatherPhotoRules.isRefreshFresh(now - 6 * 24 * 60 * 60_000L, now))
+        assertEquals(false, WeatherPhotoRules.isRefreshFresh(now - 7 * 24 * 60 * 60_000L, now))
+        assertEquals(false, WeatherPhotoRules.isRefreshFresh(now + 1, now))
         assertEquals(true, WeatherPhotoRules.isRetryReady(now - 30 * 60_000L, now))
         assertEquals(false, WeatherPhotoRules.isRetryReady(now - 29 * 60_000L, now))
     }
 
-    @Test fun enforcesThreeMegabyteImageLimit() {
+    @Test fun libraryCleanupNeverEvictsTheLastPhotoInAWeatherFamily() {
+        assertEquals(false, WeatherPhotoRules.canEvictFamilyCopy(0))
+        assertEquals(false, WeatherPhotoRules.canEvictFamilyCopy(1))
+        assertEquals(true, WeatherPhotoRules.canEvictFamilyCopy(2))
+        assertEquals(true, WeatherPhotoRules.canEvictFamilyCopy(3))
+    }
+
+    @Test fun enforcesTwoMegabyteImageLimit() {
         assertEquals(true, WeatherPhotoRules.isImageWithinLimit(1L))
-        assertEquals(true, WeatherPhotoRules.isImageWithinLimit(3L * 1024 * 1024))
+        assertEquals(true, WeatherPhotoRules.isImageWithinLimit(2L * 1024 * 1024))
         assertEquals(false, WeatherPhotoRules.isImageWithinLimit(0L))
-        assertEquals(false, WeatherPhotoRules.isImageWithinLimit(3L * 1024 * 1024 + 1L))
+        assertEquals(false, WeatherPhotoRules.isImageWithinLimit(2L * 1024 * 1024 + 1L))
     }
 
     @Test fun buildsExternalPhotoQueriesFromWeatherAndDayPeriod() {

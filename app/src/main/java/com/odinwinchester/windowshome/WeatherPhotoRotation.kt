@@ -9,15 +9,15 @@ class WeatherPhotoRotation(private val prefs: SharedPreferences) {
     fun select(code: Int, now: Long): String {
         val category = WeatherPhotoRules.category(code)
         val local = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault())
-        val period = WeatherPhotoRules.period(local.hour)
+        val period = if (local.hour < 12) "first_half" else "second_half"
         val slot = "${local.toLocalDate()}:$period:$category"
         val savedSlot = prefs.getString("weather_photo_slot", null)
         val savedName = prefs.getString("weather_photo_name", null)
-        if (savedSlot == slot && savedName == "${category}_$period") return savedName
+        val imageSlot = if (local.hour < 12) 1 else 2
+        if (savedSlot == slot && savedName == "${category}_$imageSlot") return "${category}_$imageSlot"
 
-        // A stable category/period key lets the disk cache reuse one remote photo
-        // for 24 hours without embedding a photo catalog in the APK.
-        val selected = "${category}_$period"
+        // Use one of the two images preloaded for this weather family.
+        val selected = "${category}_$imageSlot"
         prefs.edit()
             .putString("weather_photo_slot", slot)
             .putString("weather_photo_name", selected)
@@ -27,6 +27,7 @@ class WeatherPhotoRotation(private val prefs: SharedPreferences) {
 }
 
 object WeatherPhotoRules {
+    const val PHOTO_REFRESH_INTERVAL = 7 * 24 * 60 * 60_000L
     fun category(code: Int): String = when (code) {
         0 -> "clear"
         1, 2 -> "partly"
@@ -45,18 +46,24 @@ object WeatherPhotoRules {
         else -> "night"
     }
 
+    fun isOpenverseLicense(value: String): Boolean =
+        value.trim().lowercase() in setOf("cc0", "pdm")
+
     fun isReusableLicense(value: String): Boolean =
         value.contains("CC0", ignoreCase = true) ||
             value.contains("public domain", ignoreCase = true) ||
             value.trim().equals("PD", ignoreCase = true)
 
-    fun isCacheFresh(lastModified: Long, now: Long): Boolean =
-        lastModified > 0L && now >= lastModified && now - lastModified < 24 * 60 * 60_000L
+    /** A photo stays usable forever; this interval only decides when to look for a better copy. */
+    fun isRefreshFresh(lastModified: Long, now: Long): Boolean =
+        lastModified > 0L && now >= lastModified && now - lastModified < PHOTO_REFRESH_INTERVAL
+
+    fun canEvictFamilyCopy(remainingImages: Int): Boolean = remainingImages > 1
 
     fun isRetryReady(lastAttempt: Long, now: Long): Boolean =
         now >= lastAttempt && now - lastAttempt >= 30 * 60_000L
 
-    fun isImageWithinLimit(byteCount: Long): Boolean = byteCount in 1..(3L * 1024 * 1024)
+    fun isImageWithinLimit(byteCount: Long): Boolean = byteCount in 1..(2L * 1024 * 1024)
 
     fun searchQuery(key: String): String {
         val parts = key.split('_', limit = 2)
