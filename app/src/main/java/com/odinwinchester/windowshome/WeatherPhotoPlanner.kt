@@ -39,7 +39,7 @@ object WeatherPhotoPlanner {
             val localTime = runCatching {
                 LocalDateTime.parse(times.optString(index), formatter).atZone(zone)
             }.getOrNull() ?: continue
-            if (localTime.isBefore(nowLocal) || localTime.isAfter(end)) continue
+            if (localTime.isBefore(nowLocal) || !localTime.isBefore(end)) continue
             val code = codes.optInt(index, -1)
             if (code < 0) continue
             val category = WeatherPhotoRules.category(code)
