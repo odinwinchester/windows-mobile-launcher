@@ -45,6 +45,19 @@ object WeatherPhotoRules {
         else -> "night"
     }
 
+    fun isReusableLicense(value: String): Boolean =
+        value.contains("CC0", ignoreCase = true) ||
+            value.contains("public domain", ignoreCase = true) ||
+            value.trim().equals("PD", ignoreCase = true)
+
+    fun isCacheFresh(lastModified: Long, now: Long): Boolean =
+        lastModified > 0L && now >= lastModified && now - lastModified < 24 * 60 * 60_000L
+
+    fun isRetryReady(lastAttempt: Long, now: Long): Boolean =
+        now >= lastAttempt && now - lastAttempt >= 30 * 60_000L
+
+    fun isImageWithinLimit(byteCount: Long): Boolean = byteCount in 1..(3L * 1024 * 1024)
+
     fun searchQuery(key: String): String {
         val parts = key.split('_', limit = 2)
         val condition = when (parts.firstOrNull()) {
