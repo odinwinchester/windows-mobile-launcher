@@ -38,6 +38,9 @@ jobs:
           persist-credentials: false
       - name: Restaurar cache de dependências Gradle
         uses: gradle/actions/setup-gradle@v6
+        with:
+          # Pull requests can seed a cache for their own subsequent runs.
+          cache-read-only: false
       - name: Validar código e lint sem credenciais de assinatura
         run: |
           set -euo pipefail
@@ -48,7 +51,7 @@ jobs:
             test -x "$sdkmanager"
             "$sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
           fi
-          ./gradlew --no-daemon :app:testDebugUnitTest :app:lintRelease
+          ./gradlew --no-daemon --max-workers=2 :app:testDebugUnitTest :app:lintRelease
   test_apk:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: tests
@@ -63,6 +66,9 @@ jobs:
           persist-credentials: false
       - name: Restaurar cache de dependências Gradle
         uses: gradle/actions/setup-gradle@v6
+        with:
+          # Pull requests can seed a cache for their own subsequent runs.
+          cache-read-only: false
       - name: Preparar ferramentas
         run: |
           set -euo pipefail
@@ -101,7 +107,7 @@ jobs:
           test "$(sha256sum "$private/cert.der" | cut -d' ' -f1)" = "$expected"
           LIMIAR_KEYSTORE_PATH="$private/release.p12" LIMIAR_KEY_ALIAS=limiar-release \
             LIMIAR_STORE_PASSWORD="$STORE_PASSWORD" LIMIAR_KEY_PASSWORD="$STORE_PASSWORD" \
-            ./gradlew --no-daemon :app:assembleRelease
+            ./gradlew --no-daemon --max-workers=2 :app:assembleRelease
           unset STORE_PASSWORD
           tools="$ANDROID_HOME/build-tools/36.0.0"
           apk=app/build/outputs/apk/release/app-release.apk
@@ -151,6 +157,9 @@ jobs:
           persist-credentials: false
       - name: Restaurar cache de dependências Gradle
         uses: gradle/actions/setup-gradle@v6
+        with:
+          # Pull requests can seed a cache for their own subsequent runs.
+          cache-read-only: false
       - name: Preparar ferramentas
         run: |
           set -euo pipefail
@@ -189,7 +198,7 @@ jobs:
           test "$(sha256sum "$private/cert.der" | cut -d' ' -f1)" = "$expected"
           LIMIAR_KEYSTORE_PATH="$private/release.p12" LIMIAR_KEY_ALIAS=limiar-release \
             LIMIAR_STORE_PASSWORD="$STORE_PASSWORD" LIMIAR_KEY_PASSWORD="$STORE_PASSWORD" \
-            ./gradlew --no-daemon :app:assembleRelease
+            ./gradlew --no-daemon --max-workers=2 :app:assembleRelease
           unset STORE_PASSWORD
           tools="$ANDROID_HOME/build-tools/36.0.0"
           apk=app/build/outputs/apk/release/app-release.apk
