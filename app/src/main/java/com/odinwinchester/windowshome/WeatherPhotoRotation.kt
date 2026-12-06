@@ -13,20 +13,14 @@ class WeatherPhotoRotation(private val prefs: SharedPreferences) {
         val slot = "${local.toLocalDate()}:$period:$category"
         val savedSlot = prefs.getString("weather_photo_slot", null)
         val savedName = prefs.getString("weather_photo_name", null)
-        if (savedSlot == slot && savedName != null) return savedName
+        if (savedSlot == slot && savedName == "${category}_$period") return savedName
 
-        // Twelve images per weather family gives the tile a larger local catalog
-        // without introducing downloads, API quotas, or runtime network traffic.
-        val candidates = (1..12).map { "weather_${category}_${it.toString().padStart(2, '0')}" }
-        val historyKey = "weather_photo_history_$category"
-        val history = prefs.getString(historyKey, "").orEmpty().split(',').filter(String::isNotBlank)
-        val selected = WeatherPhotoRules.candidateOrder(slot, candidates, history).first()
-
-        val nextHistory = (listOf(selected) + history.filterNot { it == selected }).take(9)
+        // A stable category/period key lets the disk cache reuse one remote photo
+        // for 24 hours without embedding a photo catalog in the APK.
+        val selected = "${category}_$period"
         prefs.edit()
             .putString("weather_photo_slot", slot)
             .putString("weather_photo_name", selected)
-            .putString(historyKey, nextHistory.joinToString(","))
             .apply()
         return selected
     }
@@ -49,6 +43,28 @@ object WeatherPhotoRules {
         in 10..16 -> "day"
         in 17..19 -> "sunset"
         else -> "night"
+    }
+
+    fun searchQuery(key: String): String {
+        val parts = key.split('_', limit = 2)
+        val condition = when (parts.firstOrNull()) {
+            "clear" -> "sunny sky"
+            "partly" -> "partly cloudy sky"
+            "cloudy" -> "overcast cloudy sky"
+            "fog" -> "foggy landscape"
+            "rain" -> "rainy landscape"
+            "snow" -> "snowy landscape"
+            "storm" -> "thunderstorm sky"
+            else -> "weather landscape"
+        }
+        val period = when (parts.getOrNull(1)) {
+            "morning" -> "morning"
+            "day" -> "daylight"
+            "sunset" -> "sunset"
+            "night" -> "night"
+            else -> ""
+        }
+        return listOf(condition, period, "photography").filter(String::isNotBlank).joinToString(" ")
     }
 
     fun candidateOrder(slot: String, candidates: List<String>, recent: List<String>): List<String> {
