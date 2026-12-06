@@ -27,6 +27,7 @@ class WeatherPhotoRotation(private val prefs: SharedPreferences) {
 }
 
 object WeatherPhotoRules {
+    const val PHOTO_REFRESH_INTERVAL = 7 * 24 * 60 * 60_000L
     fun category(code: Int): String = when (code) {
         0 -> "clear"
         1, 2 -> "partly"
@@ -55,7 +56,7 @@ object WeatherPhotoRules {
 
     /** A photo stays usable forever; this interval only decides when to look for a better copy. */
     fun isRefreshFresh(lastModified: Long, now: Long): Boolean =
-        lastModified > 0L && now >= lastModified && now - lastModified < 7 * 24 * 60 * 60_000L
+        lastModified > 0L && now >= lastModified && now - lastModified < PHOTO_REFRESH_INTERVAL
 
     fun canEvictFamilyCopy(remainingImages: Int): Boolean = remainingImages > 1
 
