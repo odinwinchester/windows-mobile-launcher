@@ -49,7 +49,19 @@ jobs:
           set -euo pipefail
           export JAVA_HOME="$JAVA_HOME_21_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
-          ./gradlew --no-daemon --max-workers=2 :app:testDebugUnitTest :app:lintRelease
+          for attempt in 1 2 3; do
+            echo "Validação Gradle — tentativa $attempt/3"
+            if ./gradlew --no-daemon --max-workers=2 :app:testDebugUnitTest :app:lintRelease; then
+              exit 0
+            fi
+            if [[ "$attempt" -lt 3 ]]; then
+              delay=$((attempt * 30))
+              echo "Falha possivelmente transitória (ex.: Maven 429). Nova tentativa em ${delay}s."
+              sleep "$delay"
+            fi
+          done
+          echo "Gradle falhou após 3 tentativas."
+          exit 1
       - name: Registrar as fotografias na branch da PR
         env:
           GH_TOKEN: ${{ github.token }}
@@ -63,4 +75,14 @@ jobs:
             exit 0
           fi
           git commit -m "Add bundled nature weather photo starter pack"
-          git push origin "HEAD:${GITHUB_REF_NAME}"
+          for attempt in 1 2 3; do
+            git fetch origin "$GITHUB_REF_NAME"
+            git rebase FETCH_HEAD
+            if git push origin "HEAD:${GITHUB_REF_NAME}"; then
+              exit 0
+            fi
+            echo "Push concorrente detectado; tentando sincronizar novamente ($attempt/3)."
+            sleep $((attempt * 5))
+          done
+          echo "Não foi possível publicar o pacote após 3 tentativas."
+          exit 1
