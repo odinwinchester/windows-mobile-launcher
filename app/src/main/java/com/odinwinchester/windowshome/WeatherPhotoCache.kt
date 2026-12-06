@@ -261,8 +261,7 @@ internal class WeatherPhotoCache(context: Context) {
     private fun isReusableLicense(value: String): Boolean = WeatherPhotoRules.isReusableLicense(value)
 
     companion object {
-        // Refresh weekly when online, but retain old images until quota pressure.
-        const val REFRESH_INTERVAL = 7 * 24 * 60 * 60_000L
+        // Retain old images until quota pressure; refresh cadence lives in WeatherPhotoRules.
         const val RETRY_DELAY = 30 * 60_000L
         private const val CONNECT_TIMEOUT = 4_000
         private const val READ_TIMEOUT = 6_000
