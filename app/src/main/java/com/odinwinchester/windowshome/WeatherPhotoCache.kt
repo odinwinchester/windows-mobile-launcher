@@ -235,8 +235,9 @@ internal class WeatherPhotoCache(context: Context) {
             val family = file.nameWithoutExtension.substringBeforeLast('_')
             val remaining = remainingByFamily[family] ?: 0
             if (remaining <= 1) continue
+            val bytes = file.length()
             if (file.delete()) {
-                total -= file.length()
+                total -= bytes
                 metadataFile(file.nameWithoutExtension).delete()
                 remainingByFamily[family] = remaining - 1
             }
