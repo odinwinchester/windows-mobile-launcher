@@ -4,7 +4,7 @@ import android.content.SharedPreferences
 import java.time.Instant
 import java.time.ZoneId
 
-/** Persistent, per-category rotation for the bundled WEATHER tile artwork. */
+/** Persists a stable remote-photo key for the current weather category and local day period. */
 class WeatherPhotoRotation(private val prefs: SharedPreferences) {
     fun select(code: Int, now: Long): String {
         val category = WeatherPhotoRules.category(code)
