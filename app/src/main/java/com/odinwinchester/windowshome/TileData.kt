@@ -84,6 +84,8 @@ object TilePresentation {
 
 class TileData(private val context: Context, private val changed: () -> Unit) {
     private val executor = Executors.newSingleThreadExecutor()
+    // Weather network work must never queue behind contacts, calendar, or photo decoding.
+    private val weatherExecutor = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private val images = object : LruCache<String, Bitmap>(12 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
@@ -217,7 +219,7 @@ class TileData(private val context: Context, private val changed: () -> Unit) {
         val key = "weather:$name:$edge"
         images.get(key)?.let { return it }
         if (!pending.add(key)) return null
-        executor.execute {
+        weatherExecutor.execute {
             var bitmap = weatherPhotos.cached(name, edge)
             if (bitmap != null) {
                 val cached = bitmap
@@ -257,6 +259,7 @@ class TileData(private val context: Context, private val changed: () -> Unit) {
         closed = true
         stop()
         executor.shutdownNow()
+        weatherExecutor.shutdownNow()
         images.evictAll()
     }
 }
