@@ -221,7 +221,12 @@ class LauncherActivity : Activity() {
                 sharedPhotoLayer?.invalidate()
             }
         }
-        weather = Weather(prefs) { if (running) coordinator.redraw() }
+        weather = Weather(prefs) {
+            if (running) {
+                data.prepareWeatherPhotos(weather.photoPlan)
+                coordinator.redraw()
+            }
+        }
         coordinator = TileCoordinator(::minute)
         drawer = AppDrawer(this) { if (running) refreshApps() }
         if (Build.VERSION.SDK_INT >= 33) {

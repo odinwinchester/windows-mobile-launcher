@@ -12,9 +12,18 @@ import java.nio.ByteBuffer
 import javax.net.ssl.HttpsURLConnection
 import org.json.JSONObject
 
-/** Small, on-demand photo cache for the WEATHER tile. */
+/** Persistent, quota-bounded local photo library for the WEATHER tile. */
 internal class WeatherPhotoCache(context: Context) {
-    private val directory = File(context.cacheDir, "weather_photos").apply { mkdirs() }
+    // filesDir survives cache eviction and ordinary offline periods; weather photos are a small local library.
+    private val directory = File(context.filesDir, "weather_photos").apply {
+        mkdirs()
+        // Preserve any images downloaded by the earlier cache-based implementation.
+        val legacy = File(context.cacheDir, "weather_photos")
+        legacy.listFiles()?.filter { it.isFile }?.forEach { old ->
+            val target = File(this, old.name)
+            if (!target.exists()) runCatching { old.copyTo(target, overwrite = false) }
+        }
+    }
 
     fun cached(key: String, pixels: Int): Bitmap? {
         val file = imageFile(key)
@@ -28,7 +37,7 @@ internal class WeatherPhotoCache(context: Context) {
             }
         }.getOrNull()
         if (decoded == null) {
-            // A corrupt cache entry must not block a fresh download for the full 24-hour TTL.
+            // A corrupt entry is removed so it can be replaced on the next allowed attempt.
             file.delete()
             metadataFile(key).delete()
         }
@@ -43,15 +52,13 @@ internal class WeatherPhotoCache(context: Context) {
 
     fun needsRefresh(key: String, now: Long = System.currentTimeMillis()): Boolean {
         val file = imageFile(key)
-        if (file.isFile && WeatherPhotoRules.isCacheFresh(file.lastModified(), now)) return false
-        val lastSearch = File(directory, ".last-search")
-        if (lastSearch.exists() && now - lastSearch.lastModified() < GLOBAL_SEARCH_INTERVAL) return false
+        // Age schedules a refresh; it never makes a usable local photo unavailable.
+        if (file.isFile && WeatherPhotoRules.isRefreshFresh(file.lastModified(), now)) return false
         val attempt = attemptFile(key)
         return !attempt.exists() || WeatherPhotoRules.isRetryReady(attempt.lastModified(), now)
     }
 
     fun refresh(key: String, now: Long = System.currentTimeMillis()): Boolean {
-        File(directory, ".last-search").apply { parentFile?.mkdirs(); writeText(now.toString()) }
         attemptFile(key).apply { parentFile?.mkdirs(); writeText(now.toString()) }
         val downloaded = runCatching { findAndDownload(key) }.getOrNull() ?: return false
         val target = imageFile(key)
@@ -83,7 +90,40 @@ internal class WeatherPhotoCache(context: Context) {
 
     private data class DownloadedPhoto(val bytes: ByteArray, val metadata: JSONObject)
 
-    private fun findAndDownload(key: String): DownloadedPhoto? {
+    private fun findAndDownload(key: String): DownloadedPhoto? =
+        findAndDownloadOpenverse(key) ?: findAndDownloadCommons(key)
+
+    private fun findAndDownloadOpenverse(key: String): DownloadedPhoto? {
+        val query = WeatherPhotoRules.searchQuery(key)
+        val endpoint = "https://api.openverse.org/v1/images/?q=${encode(query)}" +
+            "&license=cc0,pdm&license_type=modification&category=photograph&size=medium&page_size=20"
+        val response = request(endpoint, API_RESPONSE_LIMIT, imageOnly = false) ?: return null
+        val results = JSONObject(String(response, Charsets.UTF_8)).optJSONArray("results") ?: return null
+        val eligible = (0 until results.length()).mapNotNull { index ->
+            val item = results.optJSONObject(index) ?: return@mapNotNull null
+            val license = item.optString("license").lowercase()
+            if (!WeatherPhotoRules.isOpenverseLicense(license) || item.optBoolean("mature", false)) return@mapNotNull null
+            item
+        }
+        val slot = key.substringAfterLast("_").toIntOrNull()?.minus(1) ?: 0
+        val item = eligible.getOrNull(slot.coerceIn(0, 1)) ?: return null
+        val thumbnail = item.optString("thumbnail")
+        if (thumbnail.isBlank()) return null
+        val bytes = request(thumbnail, MAX_IMAGE_BYTES, imageOnly = true) ?: return null
+        if (!isDecodableImage(bytes)) return null
+        val metadata = JSONObject()
+            .put("provider", "Openverse")
+            .put("title", item.optString("title"))
+            .put("sourceUrl", item.optString("foreign_landing_url"))
+            .put("license", item.optString("license") + " " + item.optString("license_version"))
+            .put("licenseUrl", item.optString("license_url"))
+            .put("artist", item.optString("creator"))
+            .put("artistUrl", item.optString("creator_url"))
+            .put("credit", item.optString("attribution"))
+        return DownloadedPhoto(bytes, metadata)
+    }
+
+    private fun findAndDownloadCommons(key: String): DownloadedPhoto? {
         val query = WeatherPhotoRules.searchQuery(key)
         val endpoint = "https://commons.wikimedia.org/w/api.php?action=query&generator=search" +
             "&gsrsearch=${encode(query)}&gsrnamespace=6&gsrlimit=8" +
@@ -173,8 +213,8 @@ internal class WeatherPhotoCache(context: Context) {
 
     private fun isAllowedHost(host: String, imageOnly: Boolean): Boolean {
         val normalized = host.lowercase()
-        return if (imageOnly) normalized == "upload.wikimedia.org"
-        else normalized == "commons.wikimedia.org"
+        return if (imageOnly) normalized == "upload.wikimedia.org" || normalized == "api.openverse.org" || normalized == "images.openverse.org"
+        else normalized == "commons.wikimedia.org" || normalized == "api.openverse.org"
     }
 
     private fun isDecodableImage(bytes: ByteArray): Boolean = runCatching {
@@ -193,11 +233,22 @@ internal class WeatherPhotoCache(context: Context) {
         val files = directory.listFiles()?.filter { it.isFile && it.extension == "img" }.orEmpty()
         var total = files.sumOf(File::length)
         if (total <= MAX_CACHE_BYTES) return
+
+        // Keep at least one usable photo for every weather family. Prefer evicting
+        // the older alternate slot; never remove a family's final local image.
+        val remainingByFamily = files.groupingBy { it.nameWithoutExtension.substringBeforeLast('_') }
+            .eachCount().toMutableMap()
         for (file in files.sortedBy(File::lastModified)) {
             if (total <= MAX_CACHE_BYTES) break
-            total -= file.length()
-            file.delete()
-            metadataFile(file.nameWithoutExtension).delete()
+            val family = file.nameWithoutExtension.substringBeforeLast('_')
+            val remaining = remainingByFamily[family] ?: 0
+            if (!WeatherPhotoRules.canEvictFamilyCopy(remaining)) continue
+            val bytes = file.length()
+            if (file.delete()) {
+                total -= bytes
+                metadataFile(file.nameWithoutExtension).delete()
+                remainingByFamily[family] = remaining - 1
+            }
         }
     }
 
@@ -210,16 +261,16 @@ internal class WeatherPhotoCache(context: Context) {
     private fun isReusableLicense(value: String): Boolean = WeatherPhotoRules.isReusableLicense(value)
 
     companion object {
-        const val CACHE_TTL = 24 * 60 * 60_000L
+        // Retain old images until quota pressure; refresh cadence lives in WeatherPhotoRules.
         const val RETRY_DELAY = 30 * 60_000L
-        private const val GLOBAL_SEARCH_INTERVAL = 5 * 60_000L
         private const val CONNECT_TIMEOUT = 4_000
         private const val READ_TIMEOUT = 6_000
         private const val MAX_REDIRECTS = 3
         private const val MAX_CANDIDATES = 4
         private const val API_RESPONSE_LIMIT = 2 * 1024 * 1024
-        private const val MAX_IMAGE_BYTES = 3 * 1024 * 1024
+        private const val MAX_IMAGE_BYTES = 2 * 1024 * 1024
         private const val MAX_METADATA_BYTES = 16 * 1024
-        private const val MAX_CACHE_BYTES = 8L * 1024 * 1024
+        // Enough room for one compact image for each of the seven weather families.
+        private const val MAX_CACHE_BYTES = 16L * 1024 * 1024
     }
 }
