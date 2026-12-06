@@ -16,7 +16,7 @@ import org.json.JSONObject
 internal class WeatherPhotoCache(context: Context) {
     // filesDir survives cache eviction and ordinary offline periods; weather photos are a small local library.
     // One app-private library shared by all Limiar features; weather is its first collection.
-    private val directory = File(context.filesDir, "Biblioteca/Clima").apply {
+    private val directory = File(context.filesDir, "Limiar/Biblioteca/Clima").apply {
         mkdirs()
         // Migrate both historical cache locations without deleting the originals.
         listOf(File(context.filesDir, "weather_photos"), File(context.cacheDir, "weather_photos"))
