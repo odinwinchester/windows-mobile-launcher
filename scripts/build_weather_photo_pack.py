@@ -20,7 +20,7 @@ def request_bytes(url, limit):
 
 def plain(value):
     value = re.sub(r"<[^>]*>", " ", str(value or ""))
-    return html.unescape(re.sub(r"\\s+", " ", value)).strip()[:1200]
+    return html.unescape(re.sub(r"\s+", " ", value)).strip()[:1200]
 
 def commons_file(title):
     query = urllib.parse.urlencode({
