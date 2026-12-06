@@ -12,9 +12,10 @@ import java.nio.ByteBuffer
 import javax.net.ssl.HttpsURLConnection
 import org.json.JSONObject
 
-/** Small, on-demand photo cache for the WEATHER tile. */
+/** Persistent, quota-bounded local photo library for the WEATHER tile. */
 internal class WeatherPhotoCache(context: Context) {
-    private val directory = File(context.cacheDir, "weather_photos").apply { mkdirs() }
+    // filesDir survives cache eviction and ordinary offline periods; weather photos are a small local library.
+    private val directory = File(context.filesDir, "weather_photos").apply { mkdirs() }
 
     fun cached(key: String, pixels: Int): Bitmap? {
         val file = imageFile(key)
@@ -28,7 +29,7 @@ internal class WeatherPhotoCache(context: Context) {
             }
         }.getOrNull()
         if (decoded == null) {
-            // A corrupt cache entry must not block a fresh download for the full 24-hour TTL.
+            // A corrupt entry is removed so it can be replaced on the next allowed attempt.
             file.delete()
             metadataFile(key).delete()
         }
@@ -43,7 +44,8 @@ internal class WeatherPhotoCache(context: Context) {
 
     fun needsRefresh(key: String, now: Long = System.currentTimeMillis()): Boolean {
         val file = imageFile(key)
-        if (file.isFile && WeatherPhotoRules.isCacheFresh(file.lastModified(), now)) return false
+        // Age schedules a refresh; it never makes a usable local photo unavailable.
+        if (file.isFile && WeatherPhotoRules.isRefreshFresh(file.lastModified(), now)) return false
         val attempt = attemptFile(key)
         return !attempt.exists() || WeatherPhotoRules.isRetryReady(attempt.lastModified(), now)
     }
@@ -223,11 +225,21 @@ internal class WeatherPhotoCache(context: Context) {
         val files = directory.listFiles()?.filter { it.isFile && it.extension == "img" }.orEmpty()
         var total = files.sumOf(File::length)
         if (total <= MAX_CACHE_BYTES) return
+
+        // Keep at least one usable photo for every weather family. Prefer evicting
+        // the older alternate slot; never remove a family's final local image.
+        val remainingByFamily = files.groupingBy { it.nameWithoutExtension.substringBeforeLast('_') }
+            .eachCount().toMutableMap()
         for (file in files.sortedBy(File::lastModified)) {
             if (total <= MAX_CACHE_BYTES) break
-            total -= file.length()
-            file.delete()
-            metadataFile(file.nameWithoutExtension).delete()
+            val family = file.nameWithoutExtension.substringBeforeLast('_')
+            val remaining = remainingByFamily[family] ?: 0
+            if (remaining <= 1) continue
+            if (file.delete()) {
+                total -= file.length()
+                metadataFile(file.nameWithoutExtension).delete()
+                remainingByFamily[family] = remaining - 1
+            }
         }
     }
 
@@ -240,15 +252,17 @@ internal class WeatherPhotoCache(context: Context) {
     private fun isReusableLicense(value: String): Boolean = WeatherPhotoRules.isReusableLicense(value)
 
     companion object {
-        const val CACHE_TTL = 24 * 60 * 60_000L
+        // Refresh weekly when online, but retain old images until quota pressure.
+        const val REFRESH_INTERVAL = 7 * 24 * 60 * 60_000L
         const val RETRY_DELAY = 30 * 60_000L
         private const val CONNECT_TIMEOUT = 4_000
         private const val READ_TIMEOUT = 6_000
         private const val MAX_REDIRECTS = 3
         private const val MAX_CANDIDATES = 4
         private const val API_RESPONSE_LIMIT = 2 * 1024 * 1024
-        private const val MAX_IMAGE_BYTES = 3 * 1024 * 1024
+        private const val MAX_IMAGE_BYTES = 2 * 1024 * 1024
         private const val MAX_METADATA_BYTES = 16 * 1024
-        private const val MAX_CACHE_BYTES = 8L * 1024 * 1024
+        // Enough room for one compact image for each of the seven weather families.
+        private const val MAX_CACHE_BYTES = 16L * 1024 * 1024
     }
 }
