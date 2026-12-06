@@ -65,7 +65,7 @@ internal class WeatherPhotoCache(context: Context) {
             "&gsrsearch=${encode(query)}&gsrnamespace=6&gsrlimit=12" +
             "&prop=imageinfo&iiprop=url%7Cmime%7Csize%7Cextmetadata&iiurlwidth=1280&format=json"
         val response = request(endpoint, API_RESPONSE_LIMIT) ?: return null
-        val pages = JSONObject(response).optJSONObject("query")?.optJSONObject("pages") ?: return null
+        val pages = JSONObject(String(response, Charsets.UTF_8)).optJSONObject("query")?.optJSONObject("pages") ?: return null
         val iterator = pages.keys()
         while (iterator.hasNext()) {
             val page = pages.optJSONObject(iterator.next()) ?: continue
