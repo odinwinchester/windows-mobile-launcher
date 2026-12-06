@@ -23,6 +23,12 @@ class WeatherPhotoRulesTest {
         assertEquals("night", WeatherPhotoRules.period(22))
     }
 
+    @Test fun buildsExternalPhotoQueriesFromWeatherAndDayPeriod() {
+        assertEquals("sunny sky morning photography", WeatherPhotoRules.searchQuery("clear_morning"))
+        assertEquals("rainy landscape sunset photography", WeatherPhotoRules.searchQuery("rain_sunset"))
+        assertEquals("thunderstorm sky night photography", WeatherPhotoRules.searchQuery("storm_night"))
+    }
+
     @Test fun recentImagesAreSkippedWhenAlternativesExist() {
         val candidates = (1..12).map { "weather_clear_%02d".format(it) }
         val recent = (1..9).map { "weather_clear_%02d".format(it) }
