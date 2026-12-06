@@ -57,6 +57,8 @@ object WeatherPhotoRules {
     fun isRefreshFresh(lastModified: Long, now: Long): Boolean =
         lastModified > 0L && now >= lastModified && now - lastModified < 7 * 24 * 60 * 60_000L
 
+    fun canEvictFamilyCopy(remainingImages: Int): Boolean = remainingImages > 1
+
     fun isRetryReady(lastAttempt: Long, now: Long): Boolean =
         now >= lastAttempt && now - lastAttempt >= 30 * 60_000L
 
