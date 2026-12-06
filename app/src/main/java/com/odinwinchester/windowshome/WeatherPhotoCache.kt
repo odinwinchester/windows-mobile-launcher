@@ -83,7 +83,40 @@ internal class WeatherPhotoCache(context: Context) {
 
     private data class DownloadedPhoto(val bytes: ByteArray, val metadata: JSONObject)
 
-    private fun findAndDownload(key: String): DownloadedPhoto? {
+    private fun findAndDownload(key: String): DownloadedPhoto? =
+        findAndDownloadOpenverse(key) ?: findAndDownloadCommons(key)
+
+    private fun findAndDownloadOpenverse(key: String): DownloadedPhoto? {
+        val query = WeatherPhotoRules.searchQuery(key)
+        val endpoint = "https://api.openverse.org/v1/images/?q=${encode(query)}" +
+            "&license=cc0,pdm,by,by-sa&license_type=modification&category=photograph&size=medium&page_size=20"
+        val response = request(endpoint, API_RESPONSE_LIMIT, imageOnly = false) ?: return null
+        val results = JSONObject(String(response, Charsets.UTF_8)).optJSONArray("results") ?: return null
+        val eligible = (0 until results.length()).mapNotNull { index ->
+            val item = results.optJSONObject(index) ?: return@mapNotNull null
+            val license = item.optString("license").lowercase()
+            if (license !in OPENVERSE_LICENSES || item.optBoolean("mature", false)) return@mapNotNull null
+            item
+        }
+        val slot = key.substringAfterLast("_").toIntOrNull()?.minus(1) ?: 0
+        val item = eligible.getOrNull(slot.coerceIn(0, 1)) ?: return null
+        val thumbnail = item.optString("thumbnail")
+        if (thumbnail.isBlank()) return null
+        val bytes = request(thumbnail, MAX_IMAGE_BYTES, imageOnly = true) ?: return null
+        if (!isDecodableImage(bytes)) return null
+        val metadata = JSONObject()
+            .put("provider", "Openverse")
+            .put("title", item.optString("title"))
+            .put("sourceUrl", item.optString("foreign_landing_url"))
+            .put("license", item.optString("license") + " " + item.optString("license_version"))
+            .put("licenseUrl", item.optString("license_url"))
+            .put("artist", item.optString("creator"))
+            .put("artistUrl", item.optString("creator_url"))
+            .put("credit", item.optString("attribution"))
+        return DownloadedPhoto(bytes, metadata)
+    }
+
+    private fun findAndDownloadCommons(key: String): DownloadedPhoto? {
         val query = WeatherPhotoRules.searchQuery(key)
         val endpoint = "https://commons.wikimedia.org/w/api.php?action=query&generator=search" +
             "&gsrsearch=${encode(query)}&gsrnamespace=6&gsrlimit=8" +
@@ -173,8 +206,8 @@ internal class WeatherPhotoCache(context: Context) {
 
     private fun isAllowedHost(host: String, imageOnly: Boolean): Boolean {
         val normalized = host.lowercase()
-        return if (imageOnly) normalized == "upload.wikimedia.org"
-        else normalized == "commons.wikimedia.org"
+        return if (imageOnly) normalized == "upload.wikimedia.org" || normalized == "api.openverse.org"
+        else normalized == "commons.wikimedia.org" || normalized == "api.openverse.org"
     }
 
     private fun isDecodableImage(bytes: ByteArray): Boolean = runCatching {
@@ -221,5 +254,6 @@ internal class WeatherPhotoCache(context: Context) {
         private const val MAX_IMAGE_BYTES = 3 * 1024 * 1024
         private const val MAX_METADATA_BYTES = 16 * 1024
         private const val MAX_CACHE_BYTES = 8L * 1024 * 1024
+        private val OPENVERSE_LICENSES = setOf("cc0", "pdm", "by", "by-sa")
     }
 }
