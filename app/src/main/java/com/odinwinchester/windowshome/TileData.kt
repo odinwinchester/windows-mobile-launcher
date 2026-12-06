@@ -90,6 +90,7 @@ class TileData(private val context: Context, private val changed: () -> Unit) {
     }
     private val pending = mutableSetOf<String>()
     private val missing = mutableSetOf<String>()
+    private val weatherPhotos = WeatherPhotoCache(context)
     private var observing = false
     private var closed = false
     private var generation = 0
@@ -209,28 +210,33 @@ class TileData(private val context: Context, private val changed: () -> Unit) {
     }
 
 
-    /** Loads bundled weather artwork off the main thread and reuses the shared bitmap cache. */
+    /** Loads a cached weather photo immediately, then refreshes it remotely when older than 24 hours. */
     fun weatherPhoto(name: String, pixels: Int): Bitmap? {
         if (closed || name.isBlank()) return null
         val edge = pixels.coerceIn(80, 1200)
         val key = "weather:$name:$edge"
         images.get(key)?.let { return it }
-        if (key in missing || !pending.add(key)) return null
+        if (!pending.add(key)) return null
         executor.execute {
-            val bitmap = runCatching {
-                val resource = context.resources.getIdentifier(name, "drawable", context.packageName)
-                if (resource == 0) null else ImageDecoder.decodeBitmap(
-                    ImageDecoder.createSource(context.resources, resource)
-                ) { decoder, info, _ ->
-                    val sample = (maxOf(info.size.width, info.size.height) / edge).coerceAtLeast(1)
-                    decoder.setTargetSampleSize(sample)
-                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            var bitmap = weatherPhotos.cached(name, edge)
+            if (bitmap != null) {
+                val cached = bitmap
+                main.post {
+                    if (!closed) {
+                        images.put(key, cached)
+                        changed()
+                    }
                 }
-            }.getOrNull()
+            }
+            if (weatherPhotos.needsRefresh(name)) {
+                weatherPhotos.refresh(name)
+                bitmap = weatherPhotos.cached(name, edge) ?: bitmap
+            }
+            val result = bitmap
             main.post {
                 pending.remove(key)
-                if (!closed) {
-                    if (bitmap != null) images.put(key, bitmap) else missing += key
+                if (!closed && result != null) {
+                    images.put(key, result)
                     changed()
                 }
             }
