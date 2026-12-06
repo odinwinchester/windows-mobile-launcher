@@ -212,6 +212,31 @@ class TileData(private val context: Context, private val changed: () -> Unit) {
     }
 
 
+    /** Prepares up to two images for each of the forecast's most frequent weather conditions. */
+    fun prepareWeatherPhotos(plan: List<WeatherPhotoConditionPlan>) {
+        if (closed || plan.isEmpty()) return
+        weatherExecutor.execute {
+            var searches = 0
+            for (condition in plan) {
+                for (key in condition.imageKeys) {
+                    if (closed) return@execute
+                    if (weatherPhotos.needsRefresh(key)) {
+                        if (searches > 0) {
+                            try {
+                                Thread.sleep(1_500)
+                            } catch (_: InterruptedException) {
+                                Thread.currentThread().interrupt()
+                                return@execute
+                            }
+                        }
+                        weatherPhotos.refresh(key)
+                        searches++
+                    }
+                }
+            }
+        }
+    }
+
     /** Loads a cached weather photo immediately, then refreshes it remotely when older than 24 hours. */
     fun weatherPhoto(name: String, pixels: Int): Bitmap? {
         if (closed || name.isBlank()) return null
