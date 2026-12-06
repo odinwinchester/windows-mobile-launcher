@@ -33,6 +33,10 @@ object WeatherPhotoPlanner {
         val nowLocal = now.atZone(zone)
         val end = nowLocal.plusHours(HORIZON_HOURS.toLong())
         val counts = linkedMapOf<String, Int>()
+        response.optJSONObject("current")?.optInt("weather_code", -1)?.takeIf { it >= 0 }?.let { code ->
+            val category = WeatherPhotoRules.category(code)
+            counts[category] = 1
+        }
 
         val length = minOf(times.length(), codes.length())
         for (index in 0 until length) {
