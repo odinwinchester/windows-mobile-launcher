@@ -32,7 +32,7 @@ internal class WeatherPhotoCache(context: Context) {
     }
 
     fun cached(key: String, pixels: Int): Bitmap? {
-        val file = imageFile(key)
+        val file = existingImageFile(key)
         if (!file.isFile || file.length() <= 0L) return null
         val decoded = runCatching {
             ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
@@ -52,15 +52,15 @@ internal class WeatherPhotoCache(context: Context) {
 
     /** Attribution/source details are retained beside the cached image for later display. */
     fun sourceMetadata(key: String): JSONObject? = runCatching {
-        val file = metadataFile(key)
+        val file = existingMetadataFile(key)
         if (file.isFile && file.length() <= MAX_METADATA_BYTES) JSONObject(file.readText()) else null
     }.getOrNull()
 
     fun needsRefresh(key: String, now: Long = System.currentTimeMillis()): Boolean {
-        val file = imageFile(key)
+        val file = existingImageFile(key)
         // Age schedules a refresh; it never makes a usable local photo unavailable.
         if (file.isFile && WeatherPhotoRules.isRefreshFresh(file.lastModified(), now)) return false
-        val attempt = attemptFile(key)
+        val attempt = existingAttemptFile(key)
         return !attempt.exists() || WeatherPhotoRules.isRetryReady(attempt.lastModified(), now)
     }
 
@@ -253,7 +253,7 @@ internal class WeatherPhotoCache(context: Context) {
             val bytes = file.length()
             if (file.delete()) {
                 total -= bytes
-                metadataFile(file.nameWithoutExtension).delete()
+                File(file.parentFile, "${file.nameWithoutExtension}.json").delete()
                 remainingByFamily[family] = remaining - 1
             }
         }
@@ -265,6 +265,22 @@ internal class WeatherPhotoCache(context: Context) {
     private fun imageFile(key: String) = File(categoryDirectory(key), "${safeKey(key)}.img")
     private fun metadataFile(key: String) = File(categoryDirectory(key), "${safeKey(key)}.json")
     private fun attemptFile(key: String) = File(categoryDirectory(key), "${safeKey(key)}.attempt")
+
+    // New keys include a period (rain_night_1), while the previous library used
+    // category_slot (rain_1). Read the old location before scheduling a download.
+    private fun legacyFile(key: String, extension: String): File? =
+        WeatherPhotoRules.legacyKeyForLocalLookup(key)?.let { legacyKey ->
+            File(categoryDirectory(legacyKey), "${safeKey(legacyKey)}.$extension")
+        }
+
+    private fun existingImageFile(key: String): File =
+        imageFile(key).takeIf(File::isFile) ?: legacyFile(key, "img") ?: imageFile(key)
+
+    private fun existingMetadataFile(key: String): File =
+        metadataFile(key).takeIf(File::isFile) ?: legacyFile(key, "json") ?: metadataFile(key)
+
+    private fun existingAttemptFile(key: String): File =
+        attemptFile(key).takeIf(File::isFile) ?: legacyFile(key, "attempt") ?: attemptFile(key)
     private fun safeKey(key: String) = key.lowercase().replace(Regex("[^a-z0-9_-]"), "_")
     private fun encode(value: String) = URLEncoder.encode(value, Charsets.UTF_8.name())
 
