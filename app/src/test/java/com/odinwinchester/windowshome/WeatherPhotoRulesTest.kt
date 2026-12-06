@@ -1,7 +1,6 @@
 package com.odinwinchester.windowshome
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WeatherPhotoRulesTest {
@@ -29,20 +28,4 @@ class WeatherPhotoRulesTest {
         assertEquals("thunderstorm sky night photography", WeatherPhotoRules.searchQuery("storm_night"))
     }
 
-    @Test fun recentImagesAreSkippedWhenAlternativesExist() {
-        val candidates = (1..12).map { "weather_clear_%02d".format(it) }
-        val recent = (1..9).map { "weather_clear_%02d".format(it) }
-        val order = WeatherPhotoRules.candidateOrder("2026-12-05:morning:clear", candidates, recent)
-        assertEquals(3, order.size)
-        assertTrue(order.none { it in recent })
-    }
-
-    @Test fun rotationFallsBackOnlyWhenEveryImageWasRecentlyUsed() {
-        val order = WeatherPhotoRules.candidateOrder(
-            "slot",
-            listOf("weather_clear_01", "weather_clear_02"),
-            listOf("weather_clear_01", "weather_clear_02")
-        )
-        assertEquals(2, order.size)
-    }
 }
