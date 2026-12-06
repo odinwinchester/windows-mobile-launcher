@@ -62,7 +62,7 @@ object WeatherPhotoRules {
     fun isRetryReady(lastAttempt: Long, now: Long): Boolean =
         now >= lastAttempt && now - lastAttempt >= 30 * 60_000L
 
-    fun isImageWithinLimit(byteCount: Long): Boolean = byteCount in 1..(3L * 1024 * 1024)
+    fun isImageWithinLimit(byteCount: Long): Boolean = byteCount in 1..(2L * 1024 * 1024)
 
     fun searchQuery(key: String): String {
         val parts = key.split('_', limit = 2)
