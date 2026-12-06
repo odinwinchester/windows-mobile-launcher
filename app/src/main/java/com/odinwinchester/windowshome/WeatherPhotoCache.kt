@@ -15,7 +15,15 @@ import org.json.JSONObject
 /** Persistent, quota-bounded local photo library for the WEATHER tile. */
 internal class WeatherPhotoCache(context: Context) {
     // filesDir survives cache eviction and ordinary offline periods; weather photos are a small local library.
-    private val directory = File(context.filesDir, "weather_photos").apply { mkdirs() }
+    private val directory = File(context.filesDir, "weather_photos").apply {
+        mkdirs()
+        // Preserve any images downloaded by the earlier cache-based implementation.
+        val legacy = File(context.cacheDir, "weather_photos")
+        legacy.listFiles()?.filter { it.isFile }?.forEach { old ->
+            val target = File(this, old.name)
+            if (!target.exists()) runCatching { old.copyTo(target, overwrite = false) }
+        }
+    }
 
     fun cached(key: String, pixels: Int): Bitmap? {
         val file = imageFile(key)
