@@ -237,7 +237,7 @@ class TileData(private val context: Context, private val changed: () -> Unit) {
         }
     }
 
-    /** Loads a cached weather photo immediately, then refreshes it remotely when older than 24 hours. */
+    /** Loads the persistent local photo immediately, then refreshes it in the background when due. */
     fun weatherPhoto(name: String, pixels: Int): Bitmap? {
         if (closed || name.isBlank()) return null
         val edge = pixels.coerceIn(80, 1200)
