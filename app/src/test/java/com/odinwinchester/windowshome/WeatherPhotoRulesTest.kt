@@ -22,6 +22,15 @@ class WeatherPhotoRulesTest {
         assertEquals("night", WeatherPhotoRules.period(22))
     }
 
+    @Test fun acceptsOpenverseLicensesThatAllowModification() {
+        assertEquals(true, WeatherPhotoRules.isOpenverseLicense("cc0"))
+        assertEquals(true, WeatherPhotoRules.isOpenverseLicense("pdm"))
+        assertEquals(true, WeatherPhotoRules.isOpenverseLicense("by"))
+        assertEquals(true, WeatherPhotoRules.isOpenverseLicense("by-sa"))
+        assertEquals(false, WeatherPhotoRules.isOpenverseLicense("by-nc"))
+        assertEquals(false, WeatherPhotoRules.isOpenverseLicense("all-rights-reserved"))
+    }
+
     @Test fun acceptsOnlyCc0AndPublicDomainLicenses() {
         assertEquals(true, WeatherPhotoRules.isReusableLicense("CC0 1.0"))
         assertEquals(true, WeatherPhotoRules.isReusableLicense("Public domain"))
