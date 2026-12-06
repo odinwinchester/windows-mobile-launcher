@@ -4,30 +4,30 @@ import android.content.SharedPreferences
 import java.time.Instant
 import java.time.ZoneId
 
-/** Persists a stable remote-photo key for the current weather category and local day period. */
+/** Persists a stable photo key for the current weather family and local day period. */
 class WeatherPhotoRotation(private val prefs: SharedPreferences) {
     fun select(code: Int, now: Long): String {
         val category = WeatherPhotoRules.category(code)
         val local = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault())
-        val period = if (local.hour < 12) "first_half" else "second_half"
-        val slot = "${local.toLocalDate()}:$period:$category"
-        val savedSlot = prefs.getString("weather_photo_slot", null)
-        val savedName = prefs.getString("weather_photo_name", null)
+        val period = WeatherPhotoRules.period(local.hour)
         val imageSlot = if (local.hour < 12) 1 else 2
-        if (savedSlot == slot && savedName == "${category}_$imageSlot") return "${category}_$imageSlot"
-
-        // Use one of the two images preloaded for this weather family.
-        val selected = "${category}_$imageSlot"
-        prefs.edit()
-            .putString("weather_photo_slot", slot)
-            .putString("weather_photo_name", selected)
-            .apply()
+        val selected = "${category}_${period}_${imageSlot}"
+        val slot = "${local.toLocalDate()}:${period}:${category}"
+        if (prefs.getString("weather_photo_slot", null) != slot ||
+            prefs.getString("weather_photo_name", null) != selected
+        ) {
+            prefs.edit()
+                .putString("weather_photo_slot", slot)
+                .putString("weather_photo_name", selected)
+                .apply()
+        }
         return selected
     }
 }
 
 object WeatherPhotoRules {
     const val PHOTO_REFRESH_INTERVAL = 7 * 24 * 60 * 60_000L
+
     fun category(code: Int): String = when (code) {
         0 -> "clear"
         1, 2 -> "partly"
@@ -54,7 +54,6 @@ object WeatherPhotoRules {
             value.contains("public domain", ignoreCase = true) ||
             value.trim().equals("PD", ignoreCase = true)
 
-    /** A photo stays usable forever; this interval only decides when to look for a better copy. */
     fun isRefreshFresh(lastModified: Long, now: Long): Boolean =
         lastModified > 0L && now >= lastModified && now - lastModified < PHOTO_REFRESH_INTERVAL
 
@@ -65,10 +64,13 @@ object WeatherPhotoRules {
 
     fun isImageWithinLimit(byteCount: Long): Boolean = byteCount in 1..(2L * 1024 * 1024)
 
+    /** Keys support both legacy category_slot and new category_period_slot formats. */
     fun searchQuery(key: String): String {
-        val parts = key.split('_', limit = 2)
-        val condition = when (parts.firstOrNull()) {
-            "clear" -> "sunny sky"
+        val parts = key.split('_')
+        val category = parts.firstOrNull()
+        val period = parts.getOrNull(1)?.takeIf { it in setOf("morning", "day", "sunset", "night") }
+        val condition = when (category) {
+            "clear" -> "clear sunny sky"
             "partly" -> "partly cloudy sky"
             "cloudy" -> "overcast cloudy sky"
             "fog" -> "foggy landscape"
@@ -77,14 +79,13 @@ object WeatherPhotoRules {
             "storm" -> "thunderstorm sky"
             else -> "weather landscape"
         }
-        val period = when (parts.getOrNull(1)) {
+        val time = when (period) {
             "morning" -> "morning"
             "day" -> "daylight"
             "sunset" -> "sunset"
             "night" -> "night"
             else -> ""
         }
-        return listOf(condition, period, "photography").filter(String::isNotBlank).joinToString(" ")
+        return listOf(condition, time, "photography").filter(String::isNotBlank).joinToString(" ")
     }
-
 }
