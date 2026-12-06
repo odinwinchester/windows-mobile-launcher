@@ -7,8 +7,9 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 /**
- * Builds a compact image-preparation plan from the next 24 hours of Open-Meteo hourly data.
- * It selects weather families by forecast frequency, not one download per forecast hour.
+ * Builds a compact image-preparation plan from the next 24 hours of hourly data.
+ * Weather family and local day period are both part of the key, so rain at night
+ * cannot accidentally reuse a daytime rain photograph.
  */
 data class WeatherPhotoConditionPlan(
     val category: String,
@@ -33,9 +34,15 @@ object WeatherPhotoPlanner {
         val nowLocal = now.atZone(zone)
         val end = nowLocal.plusHours(HORIZON_HOURS.toLong())
         val counts = linkedMapOf<String, Int>()
-        response.optJSONObject("current")?.optInt("weather_code", -1)?.takeIf { it >= 0 }?.let { code ->
-            val category = WeatherPhotoRules.category(code)
-            counts[category] = 1
+
+        fun add(code: Int, hour: Int) {
+            if (code < 0) return
+            val key = "${WeatherPhotoRules.category(code)}_${WeatherPhotoRules.period(hour)}"
+            counts[key] = (counts[key] ?: 0) + 1
+        }
+
+        response.optJSONObject("current")?.optInt("weather_code", -1)?.let {
+            add(it, nowLocal.hour)
         }
 
         val length = minOf(times.length(), codes.length())
@@ -44,20 +51,17 @@ object WeatherPhotoPlanner {
                 LocalDateTime.parse(times.optString(index), formatter).atZone(zone)
             }.getOrNull() ?: continue
             if (localTime.isBefore(nowLocal) || !localTime.isBefore(end)) continue
-            val code = codes.optInt(index, -1)
-            if (code < 0) continue
-            val category = WeatherPhotoRules.category(code)
-            counts[category] = (counts[category] ?: 0) + 1
+            add(codes.optInt(index, -1), localTime.hour)
         }
 
         return counts.entries
             .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
             .take(MAX_CONDITIONS)
-            .map { (category, occurrences) ->
+            .map { (familyPeriod, occurrences) ->
                 WeatherPhotoConditionPlan(
-                    category = category,
+                    category = familyPeriod,
                     occurrences = occurrences,
-                    imageKeys = (1..IMAGES_PER_CONDITION).map { slot -> "${category}_${slot}" }
+                    imageKeys = (1..IMAGES_PER_CONDITION).map { slot -> "${familyPeriod}_${slot}" }
                 )
             }
     }

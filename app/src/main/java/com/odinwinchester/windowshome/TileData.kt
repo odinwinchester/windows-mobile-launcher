@@ -85,7 +85,10 @@ object TilePresentation {
 class TileData(private val context: Context, private val changed: () -> Unit) {
     private val executor = Executors.newSingleThreadExecutor()
     // Weather network work must never queue behind contacts, calendar, or photo decoding.
+    // Keep network downloads separate from local image decoding so a slow request
+    // can never hold up a cached weather photo that is ready to display.
     private val weatherExecutor = Executors.newSingleThreadExecutor()
+    private val weatherImageExecutor = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private val images = object : LruCache<String, Bitmap>(12 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
@@ -229,41 +232,30 @@ class TileData(private val context: Context, private val changed: () -> Unit) {
                                 return@execute
                             }
                         }
-                        weatherPhotos.refresh(key)
+                        val downloaded = weatherPhotos.refresh(key)
                         searches++
+                        if (downloaded) main.post {
+                            if (!closed) changed()
+                        }
                     }
                 }
             }
         }
     }
 
-    /** Loads the persistent local photo immediately, then refreshes it in the background when due. */
+    /** Decodes only the local library entry; network refreshes run independently. */
     fun weatherPhoto(name: String, pixels: Int): Bitmap? {
         if (closed || name.isBlank()) return null
-        val edge = pixels.coerceIn(80, 1200)
+        val edge = pixels.coerceIn(80, 800)
         val key = "weather:$name:$edge"
         images.get(key)?.let { return it }
         if (!pending.add(key)) return null
-        weatherExecutor.execute {
-            var bitmap = weatherPhotos.cached(name, edge)
-            if (bitmap != null) {
-                val cached = bitmap
-                main.post {
-                    if (!closed) {
-                        images.put(key, cached)
-                        changed()
-                    }
-                }
-            }
-            if (weatherPhotos.needsRefresh(name)) {
-                weatherPhotos.refresh(name)
-                bitmap = weatherPhotos.cached(name, edge) ?: bitmap
-            }
-            val result = bitmap
+        weatherImageExecutor.execute {
+            val bitmap = weatherPhotos.cached(name, edge)
             main.post {
                 pending.remove(key)
-                if (!closed && result != null) {
-                    images.put(key, result)
+                if (!closed && bitmap != null) {
+                    images.put(key, bitmap)
                     changed()
                 }
             }
@@ -285,6 +277,7 @@ class TileData(private val context: Context, private val changed: () -> Unit) {
         stop()
         executor.shutdownNow()
         weatherExecutor.shutdownNow()
+        weatherImageExecutor.shutdownNow()
         images.evictAll()
     }
 }

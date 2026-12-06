@@ -22,6 +22,13 @@ class WeatherPhotoRulesTest {
         assertEquals("night", WeatherPhotoRules.period(22))
     }
 
+    @Test fun mapsNewWeatherPhotoKeysToLegacyLocalCacheKeys() {
+        assertEquals("rain_1", WeatherPhotoRules.legacyKeyForLocalLookup("rain_night_1"))
+        assertEquals("clear_2", WeatherPhotoRules.legacyKeyForLocalLookup("clear_morning_2"))
+        assertEquals(null, WeatherPhotoRules.legacyKeyForLocalLookup("rain_1"))
+        assertEquals(null, WeatherPhotoRules.legacyKeyForLocalLookup("rain_unknown_1"))
+    }
+
     @Test fun acceptsOpenverseLicensesThatAllowModification() {
         assertEquals(true, WeatherPhotoRules.isOpenverseLicense("cc0"))
         assertEquals(true, WeatherPhotoRules.isOpenverseLicense("pdm"))
@@ -66,9 +73,8 @@ class WeatherPhotoRulesTest {
     }
 
     @Test fun buildsExternalPhotoQueriesFromWeatherAndDayPeriod() {
-        assertEquals("sunny sky morning photography", WeatherPhotoRules.searchQuery("clear_morning"))
+        assertEquals("clear sunny sky morning photography", WeatherPhotoRules.searchQuery("clear_morning"))
         assertEquals("rainy landscape sunset photography", WeatherPhotoRules.searchQuery("rain_sunset"))
         assertEquals("thunderstorm sky night photography", WeatherPhotoRules.searchQuery("storm_night"))
     }
-
 }
