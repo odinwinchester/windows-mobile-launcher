@@ -82,7 +82,7 @@ class Weather(private val prefs: SharedPreferences, private val changed: () -> U
         val saved = Forecast(prefs.getInt("weather_temp", 0), prefs.getInt("weather_code", 0),
             prefs.getInt("weather_lo", 0), prefs.getInt("weather_hi", 0), prefs.getLong("weather_time", 0L))
         cachedKey = key
-        cycle = ForecastCycle(saved, next = saved.fetched + WeatherRules.period)
+        cycle = ForecastCycle(saved, next = if (saved.photoPlan.isEmpty()) 0L else saved.fetched + WeatherRules.period)
     }
 
     fun select(new: WeatherPlace) {
