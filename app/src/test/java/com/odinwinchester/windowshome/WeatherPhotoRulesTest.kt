@@ -41,7 +41,8 @@ class WeatherPhotoRulesTest {
     }
 
     @Test fun keepsPhotosUsableBeyondRefreshIntervalAndRetriesAfterThirtyMinutes() {
-        val now = 10_000_000L
+        // Use a realistic positive epoch timestamp so dates several days earlier stay valid.
+        val now = 1_000_000_000_000L
         assertEquals(true, WeatherPhotoRules.isRefreshFresh(now - 1, now))
         assertEquals(true, WeatherPhotoRules.isRefreshFresh(now - 6 * 24 * 60 * 60_000L, now))
         assertEquals(false, WeatherPhotoRules.isRefreshFresh(now - 7 * 24 * 60 * 60_000L, now))
