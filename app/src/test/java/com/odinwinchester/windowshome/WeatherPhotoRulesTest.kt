@@ -66,9 +66,8 @@ class WeatherPhotoRulesTest {
     }
 
     @Test fun buildsExternalPhotoQueriesFromWeatherAndDayPeriod() {
-        assertEquals("sunny sky morning photography", WeatherPhotoRules.searchQuery("clear_morning"))
+        assertEquals("clear sunny sky morning photography", WeatherPhotoRules.searchQuery("clear_morning"))
         assertEquals("rainy landscape sunset photography", WeatherPhotoRules.searchQuery("rain_sunset"))
         assertEquals("thunderstorm sky night photography", WeatherPhotoRules.searchQuery("storm_night"))
     }
-
 }
