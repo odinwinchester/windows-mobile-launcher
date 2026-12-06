@@ -242,7 +242,7 @@ internal class WeatherPhotoCache(context: Context) {
             if (total <= MAX_CACHE_BYTES) break
             val family = file.nameWithoutExtension.substringBeforeLast('_')
             val remaining = remainingByFamily[family] ?: 0
-            if (remaining <= 1) continue
+            if (!WeatherPhotoRules.canEvictFamilyCopy(remaining)) continue
             val bytes = file.length()
             if (file.delete()) {
                 total -= bytes
