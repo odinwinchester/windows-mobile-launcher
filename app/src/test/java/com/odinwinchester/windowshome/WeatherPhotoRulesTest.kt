@@ -50,6 +50,13 @@ class WeatherPhotoRulesTest {
         assertEquals(false, WeatherPhotoRules.isRetryReady(now - 29 * 60_000L, now))
     }
 
+    @Test fun libraryCleanupNeverEvictsTheLastPhotoInAWeatherFamily() {
+        assertEquals(false, WeatherPhotoRules.canEvictFamilyCopy(0))
+        assertEquals(false, WeatherPhotoRules.canEvictFamilyCopy(1))
+        assertEquals(true, WeatherPhotoRules.canEvictFamilyCopy(2))
+        assertEquals(true, WeatherPhotoRules.canEvictFamilyCopy(3))
+    }
+
     @Test fun enforcesThreeMegabyteImageLimit() {
         assertEquals(true, WeatherPhotoRules.isImageWithinLimit(1L))
         assertEquals(true, WeatherPhotoRules.isImageWithinLimit(3L * 1024 * 1024))
