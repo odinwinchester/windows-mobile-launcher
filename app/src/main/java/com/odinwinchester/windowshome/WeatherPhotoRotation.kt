@@ -67,11 +67,4 @@ object WeatherPhotoRules {
         return listOf(condition, period, "photography").filter(String::isNotBlank).joinToString(" ")
     }
 
-    fun candidateOrder(slot: String, candidates: List<String>, recent: List<String>): List<String> {
-        if (candidates.isEmpty()) return emptyList()
-        val start = Math.floorMod(slot.hashCode(), candidates.size)
-        val all = candidates.indices.map { candidates[(start + it) % candidates.size] }
-        val available = all.filterNot { it in recent }
-        return available.ifEmpty { all }
-    }
 }
