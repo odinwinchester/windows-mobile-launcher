@@ -79,7 +79,7 @@ def build():
                 "credit":plain((ext.get("Credit") or {}).get("value")) or plain((ext.get("Attribution") or {}).get("value")),
                 "originalSha1":digest, "seedPackVersion":data.get("packVersion",1)
             }
-            metadata_path.write_text(json.dumps(metadata,ensure_ascii=False,indent=2)+"\\n",encoding="utf-8")
+            metadata_path.write_text(json.dumps(metadata,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
             total += size
             print(f"OK {key}: {size} bytes — {license_name}")
     if total > 16 * 1024 * 1024:
