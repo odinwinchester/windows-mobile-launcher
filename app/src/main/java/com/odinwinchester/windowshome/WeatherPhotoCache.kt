@@ -92,7 +92,7 @@ internal class WeatherPhotoCache(context: Context) {
         val eligible = (0 until results.length()).mapNotNull { index ->
             val item = results.optJSONObject(index) ?: return@mapNotNull null
             val license = item.optString("license").lowercase()
-            if (license !in OPENVERSE_LICENSES || item.optBoolean("mature", false)) return@mapNotNull null
+            if (!WeatherPhotoRules.isOpenverseLicense(license) || item.optBoolean("mature", false)) return@mapNotNull null
             item
         }
         val slot = key.substringAfterLast("_").toIntOrNull()?.minus(1) ?: 0
@@ -203,7 +203,7 @@ internal class WeatherPhotoCache(context: Context) {
 
     private fun isAllowedHost(host: String, imageOnly: Boolean): Boolean {
         val normalized = host.lowercase()
-        return if (imageOnly) normalized == "upload.wikimedia.org" || normalized == "api.openverse.org"
+        return if (imageOnly) normalized == "upload.wikimedia.org" || normalized == "api.openverse.org" || normalized == "images.openverse.org"
         else normalized == "commons.wikimedia.org" || normalized == "api.openverse.org"
     }
 
@@ -250,6 +250,5 @@ internal class WeatherPhotoCache(context: Context) {
         private const val MAX_IMAGE_BYTES = 3 * 1024 * 1024
         private const val MAX_METADATA_BYTES = 16 * 1024
         private const val MAX_CACHE_BYTES = 8L * 1024 * 1024
-        private val OPENVERSE_LICENSES = setOf("cc0", "pdm", "by", "by-sa")
     }
 }
