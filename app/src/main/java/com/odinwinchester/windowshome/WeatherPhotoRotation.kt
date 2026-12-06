@@ -9,15 +9,15 @@ class WeatherPhotoRotation(private val prefs: SharedPreferences) {
     fun select(code: Int, now: Long): String {
         val category = WeatherPhotoRules.category(code)
         val local = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault())
-        val period = WeatherPhotoRules.period(local.hour)
+        val period = if (local.hour < 12) "first_half" else "second_half"
         val slot = "${local.toLocalDate()}:$period:$category"
         val savedSlot = prefs.getString("weather_photo_slot", null)
         val savedName = prefs.getString("weather_photo_name", null)
-        if (savedSlot == slot && savedName == "${category}_$period") return savedName
+        val imageSlot = if (local.hour < 12) 1 else 2
+        if (savedSlot == slot && savedName == "${category}_$imageSlot") return savedName
 
-        // A stable category/period key lets the disk cache reuse one remote photo
-        // for 24 hours without embedding a photo catalog in the APK.
-        val selected = "${category}_$period"
+        // Use one of the two images preloaded for this weather family.
+        val selected = "${category}_$imageSlot"
         prefs.edit()
             .putString("weather_photo_slot", slot)
             .putString("weather_photo_name", selected)
