@@ -18,24 +18,29 @@ internal class WeatherPhotoCache(context: Context) {
     // filesDir survives cache eviction and ordinary offline periods; weather photos are a small local library.
     // One app-private library shared by all Limiar features; weather is its first collection.
     private val appContext = context.applicationContext
-    private val directory = File(appContext.filesDir, "Limiar/Biblioteca/Clima").apply {
-        mkdirs()
+    private val directory = File(appContext.filesDir, "Limiar/Biblioteca/Clima").apply { mkdirs() }
+    @Volatile private var prepared = false
+
+    /**
+     * Migrate/copy the starter pack off the main thread. Multiple workers may
+     * request it, but the operation runs once and is safe against races.
+     */
+    @Synchronized
+    fun prepare() {
+        if (prepared) return
         // Migrate both historical cache locations without deleting the originals.
         listOf(File(appContext.filesDir, "weather_photos"), File(appContext.cacheDir, "weather_photos"))
             .forEach { legacy ->
                 legacy.listFiles()?.filter { it.isFile }?.forEach { old ->
                     val key = old.nameWithoutExtension
                     val family = key.substringBeforeLast('_', "outros")
-                    val targetDir = File(this, family).apply { mkdirs() }
+                    val targetDir = File(directory, family).apply { mkdirs() }
                     val target = File(targetDir, old.name)
                     if (!target.exists()) runCatching { old.copyTo(target, overwrite = false) }
                 }
             }
-    }
-
-
-    init {
         copyBundledPhotoPack()
+        prepared = true
     }
 
     /** Copies the APK starter pack once; existing user-downloaded photos are never overwritten. */
