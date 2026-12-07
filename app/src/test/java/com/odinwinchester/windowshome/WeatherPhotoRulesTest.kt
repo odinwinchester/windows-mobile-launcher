@@ -22,6 +22,18 @@ class WeatherPhotoRulesTest {
         assertEquals("night", WeatherPhotoRules.period(22))
     }
 
+    @Test fun prefersDaylightPhotoForNightAndReusesSameWeatherFamily() {
+        assertEquals(
+            listOf("clear_day_1", "clear_sunset_1", "clear_morning_1"),
+            WeatherPhotoRules.periodFallbackKeys("clear_night_1")
+        )
+        assertEquals(
+            listOf("rain_day_2", "rain_sunset_2", "rain_night_2"),
+            WeatherPhotoRules.periodFallbackKeys("rain_morning_2")
+        )
+        assertEquals(emptyList<String>(), WeatherPhotoRules.periodFallbackKeys("rain_1"))
+    }
+
     @Test fun mapsNewWeatherPhotoKeysToLegacyLocalCacheKeys() {
         assertEquals("rain_1", WeatherPhotoRules.legacyKeyForLocalLookup("rain_night_1"))
         assertEquals("clear_2", WeatherPhotoRules.legacyKeyForLocalLookup("clear_morning_2"))
