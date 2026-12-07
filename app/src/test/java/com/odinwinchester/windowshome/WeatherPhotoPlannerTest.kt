@@ -22,6 +22,20 @@ class WeatherPhotoPlannerTest {
         assertTrue(result.all { it.imageKeys.size == 2 })
     }
 
+    @Test fun alwaysPreparesCurrentWeatherFamilyBeforeMoreFrequentForecastFamilies() {
+        val raw = """{
+          "timezone":"UTC",
+          "current":{"weather_code":0},
+          "hourly":{
+            "time":["2026-12-06T10:00","2026-12-06T11:00","2026-12-06T12:00","2026-12-06T13:00"],
+            "weather_code":[61,61,61,3]
+          }
+        }"""
+        val result = WeatherPhotoPlanner.plan(raw, Instant.parse("2026-12-06T10:00:00Z"))
+        assertEquals("clear_day", result.first().category)
+        assertEquals("rain_day", result[1].category)
+    }
+
     @Test fun ignoresHoursOutsideTheNextTwentyFourHours() {
         val raw = """{
           "timezone":"UTC",
