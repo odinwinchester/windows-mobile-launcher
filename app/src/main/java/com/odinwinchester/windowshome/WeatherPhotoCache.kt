@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.text.Html
+import android.system.Os
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.URL
@@ -73,7 +74,7 @@ internal class WeatherPhotoCache(context: Context) {
         if (decoded == null) {
             // A corrupt entry is removed so it can be replaced on the next allowed attempt.
             file.delete()
-            metadataFile(key).delete()
+            existingMetadataFile(key).delete()
         }
         return decoded
     }
@@ -85,9 +86,10 @@ internal class WeatherPhotoCache(context: Context) {
     }.getOrNull()
 
     fun needsRefresh(key: String, now: Long = System.currentTimeMillis()): Boolean {
-        val file = existingImageFile(key)
-        // Age schedules a refresh; it never makes a usable local photo unavailable.
-        if (file.isFile && WeatherPhotoRules.isRefreshFresh(file.lastModified(), now)) return false
+        // A compatible fallback keeps the tile populated, but it must not stop
+        // the exact condition/period image from being downloaded later.
+        val exact = imageFile(key)
+        if (exact.isFile && WeatherPhotoRules.isRefreshFresh(exact.lastModified(), now)) return false
         val attempt = existingAttemptFile(key)
         return !attempt.exists() || WeatherPhotoRules.isRetryReady(attempt.lastModified(), now)
     }
@@ -106,11 +108,11 @@ internal class WeatherPhotoCache(context: Context) {
             check(temporary.length() in 1..MAX_IMAGE_BYTES)
             metadataTemp.writeText(downloaded.metadata.toString())
             check(metadataTemp.length() <= MAX_METADATA_BYTES)
-            if (target.exists()) check(target.delete())
-            check(temporary.renameTo(target))
+            // POSIX rename replaces an existing destination atomically. Never
+            // delete the visible file first: readers must always see old or new.
+            Os.rename(temporary.absolutePath, target.absolutePath)
             val metadataTarget = metadataFile(key)
-            if (metadataTarget.exists()) metadataTarget.delete()
-            check(metadataTemp.renameTo(metadataTarget))
+            Os.rename(metadataTemp.absolutePath, metadataTarget.absolutePath)
             target.setLastModified(now)
             attemptFile(key).delete()
             trimCache()
@@ -301,11 +303,36 @@ internal class WeatherPhotoCache(context: Context) {
             File(categoryDirectory(legacyKey), "${safeKey(legacyKey)}.$extension")
         }
 
+    /**
+     * Reuse a photo from the same weather family when the exact period is not
+     * available. Night deliberately prefers daylight photography, as the
+     * darker-compatible daytime image is more useful than an unrelated family.
+     */
+    private fun periodFallbackFiles(key: String, extension: String): List<File> {
+        val parts = key.split('_')
+        if (parts.size != 3 || parts[1] !in setOf("morning", "day", "sunset", "night")) return emptyList()
+        val category = parts[0]
+        val slot = parts[2]
+        val preferredPeriods = if (parts[1] == "night") {
+            listOf("day", "sunset", "morning")
+        } else {
+            listOf("day", "sunset", "morning", "night")
+        }
+        return preferredPeriods.distinct().filter { it != parts[1] }.map { period ->
+            val fallbackKey = "${category}_${period}_${slot}"
+            File(File(directory, "${category}_${period}"), "${safeKey(fallbackKey)}.$extension")
+        }
+    }
+
     private fun existingImageFile(key: String): File =
-        imageFile(key).takeIf(File::isFile) ?: legacyFile(key, "img") ?: imageFile(key)
+        imageFile(key).takeIf(File::isFile)
+            ?: periodFallbackFiles(key, "img").firstOrNull(File::isFile)
+            ?: legacyFile(key, "img") ?: imageFile(key)
 
     private fun existingMetadataFile(key: String): File =
-        metadataFile(key).takeIf(File::isFile) ?: legacyFile(key, "json") ?: metadataFile(key)
+        metadataFile(key).takeIf(File::isFile)
+            ?: periodFallbackFiles(key, "json").firstOrNull(File::isFile)
+            ?: legacyFile(key, "json") ?: metadataFile(key)
 
     private fun existingAttemptFile(key: String): File =
         attemptFile(key).takeIf(File::isFile) ?: legacyFile(key, "attempt") ?: attemptFile(key)
