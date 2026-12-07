@@ -202,7 +202,6 @@ class TileData(private val context: Context, private val changed: () -> Unit) {
         val key = "${if (person) "person:" else "image:"}$uri:$edge"
         images.get(key)?.let { return it }
         if (key in missing || !pending.add(key)) return null
-        val version = generation
         executor.execute {
             val bitmap = runCatching {
                 ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
@@ -213,7 +212,9 @@ class TileData(private val context: Context, private val changed: () -> Unit) {
             }.getOrNull()
             main.post {
                 pending.remove(key)
-                if (version == generation) {
+                // Image decoding remains valid across Activity pause/resume;
+                // the shared data generation only guards contact/calendar loads.
+                if (!closed) {
                     if (bitmap != null) images.put(key, bitmap) else missing += key
                     changed()
                 }
