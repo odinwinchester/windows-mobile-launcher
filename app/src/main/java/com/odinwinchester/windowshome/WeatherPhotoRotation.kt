@@ -8,7 +8,9 @@ import java.time.ZoneId
 class WeatherPhotoRotation(private val prefs: SharedPreferences) {
     fun select(code: Int, now: Long, timezone: String? = null): String {
         val category = WeatherPhotoRules.category(code)
-        val zone = runCatching { ZoneId.of(timezone) }.getOrElse { ZoneId.systemDefault() }
+        val zone = timezone?.takeIf(String::isNotBlank)?.let { value ->
+            runCatching { ZoneId.of(value) }.getOrNull()
+        } ?: ZoneId.systemDefault()
         val local = Instant.ofEpochMilli(now).atZone(zone)
         val period = WeatherPhotoRules.period(local.hour)
         val imageSlot = if (local.hour < 12) 1 else 2
