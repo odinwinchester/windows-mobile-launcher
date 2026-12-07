@@ -100,6 +100,7 @@ class TileData(private val context: Context, private val changed: () -> Unit) {
     }
     private val pending = mutableSetOf<String>()
     private val missing = mutableSetOf<String>()
+    private val weatherMissing = mutableSetOf<String>()
     private val weatherPhotos = WeatherPhotoCache(context)
     private var observing = false
     private var closed = false
@@ -242,7 +243,10 @@ class TileData(private val context: Context, private val changed: () -> Unit) {
                         val downloaded = weatherPhotos.refresh(key)
                         searches++
                         if (downloaded) main.post {
-                            if (!closed) changed()
+                            if (!closed) {
+                                weatherMissing.removeAll { it.startsWith("weather:$key:") }
+                                changed()
+                            }
                         }
                     }
                 }
@@ -256,13 +260,13 @@ class TileData(private val context: Context, private val changed: () -> Unit) {
         val edge = pixels.coerceIn(80, 800)
         val key = "weather:$name:$edge"
         weatherImages.get(key)?.let { return it }
-        if (!pending.add(key)) return null
+        if (key in weatherMissing || !pending.add(key)) return null
         weatherImageExecutor.execute {
             val bitmap = weatherPhotos.cached(name, edge)
             main.post {
                 pending.remove(key)
-                if (!closed && bitmap != null) {
-                    weatherImages.put(key, bitmap)
+                if (!closed) {
+                    if (bitmap != null) weatherImages.put(key, bitmap) else weatherMissing += key
                     changed()
                 }
             }
@@ -288,6 +292,7 @@ class TileData(private val context: Context, private val changed: () -> Unit) {
         weatherImageExecutor.shutdownNow()
         images.evictAll()
         weatherImages.evictAll()
+        weatherMissing.clear()
     }
 }
 
