@@ -46,6 +46,19 @@ object WeatherPhotoRules {
         else -> "night"
     }
 
+    /** Preferred same-family period keys when the exact photo is unavailable. */
+    fun periodFallbackKeys(key: String): List<String> {
+        val parts = key.split('_')
+        if (parts.size != 3 || parts[1] !in setOf("morning", "day", "sunset", "night")) return emptyList()
+        val preferred = if (parts[1] == "night") {
+            listOf("day", "sunset", "morning")
+        } else {
+            listOf("day", "sunset", "morning", "night")
+        }
+        return preferred.distinct().filter { it != parts[1] }
+            .map { period -> "${parts[0]}_${period}_${parts[2]}" }
+    }
+
     /** Maps a new category_period_slot key to its pre-period category_slot cache key. */
     fun legacyKeyForLocalLookup(key: String): String? {
         val parts = key.split('_')
