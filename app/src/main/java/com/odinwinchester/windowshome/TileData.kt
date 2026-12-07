@@ -227,6 +227,7 @@ class TileData(private val context: Context, private val changed: () -> Unit) {
     fun prepareWeatherPhotos(plan: List<WeatherPhotoConditionPlan>) {
         if (closed || plan.isEmpty()) return
         weatherExecutor.execute {
+            weatherPhotos.prepare()
             var searches = 0
             for (condition in plan) {
                 for (key in condition.imageKeys) {
@@ -262,6 +263,7 @@ class TileData(private val context: Context, private val changed: () -> Unit) {
         weatherImages.get(key)?.let { return it }
         if (key in weatherMissing || !pending.add(key)) return null
         weatherImageExecutor.execute {
+            weatherPhotos.prepare()
             val bitmap = weatherPhotos.cached(name, edge)
             main.post {
                 pending.remove(key)
