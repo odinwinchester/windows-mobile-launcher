@@ -34,6 +34,7 @@ object WeatherPhotoPlanner {
         val nowLocal = now.atZone(zone)
         val end = nowLocal.plusHours(HORIZON_HOURS.toLong())
         val counts = linkedMapOf<String, Int>()
+        var currentFamilyPeriod: String? = null
 
         fun add(code: Int, hour: Int) {
             if (code < 0) return
@@ -41,7 +42,8 @@ object WeatherPhotoPlanner {
             counts[key] = (counts[key] ?: 0) + 1
         }
 
-        response.optJSONObject("current")?.optInt("weather_code", -1)?.let {
+        response.optJSONObject("current")?.optInt("weather_code", -1)?.takeIf { it >= 0 }?.let {
+            currentFamilyPeriod = "${WeatherPhotoRules.category(it)}_${WeatherPhotoRules.period(nowLocal.hour)}"
             add(it, nowLocal.hour)
         }
 
@@ -55,7 +57,13 @@ object WeatherPhotoPlanner {
         }
 
         return counts.entries
-            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+            // The live condition is always prepared first; forecast frequency
+            // must never crowd the image currently needed by the weather tile.
+            .sortedWith(
+                compareBy<Map.Entry<String, Int>> { if (it.key == currentFamilyPeriod) 0 else 1 }
+                    .thenByDescending { it.value }
+                    .thenBy { it.key }
+            )
             .take(MAX_CONDITIONS)
             .map { (familyPeriod, occurrences) ->
                 WeatherPhotoConditionPlan(
