@@ -245,7 +245,10 @@ class TileData(private val context: Context, private val changed: () -> Unit) {
                         searches++
                         if (downloaded) main.post {
                             if (!closed) {
-                                weatherMissing.removeAll { it.startsWith("weather:$key:") }
+                                val prefix = "weather:$key:"
+                                weatherImages.snapshot().keys.filter { it.startsWith(prefix) }
+                                    .forEach(weatherImages::remove)
+                                weatherMissing.removeAll { it.startsWith(prefix) }
                                 changed()
                             }
                         }
