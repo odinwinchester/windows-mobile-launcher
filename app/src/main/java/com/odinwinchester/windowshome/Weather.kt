@@ -15,7 +15,15 @@ data class WeatherPlace(val label: String, val latitude: Double, val longitude: 
     fun key() = "$latitude,$longitude"
 }
 
-data class Forecast(val temperature: Int, val code: Int, val low: Int, val high: Int, val fetched: Long, val photoPlan: List<WeatherPhotoConditionPlan> = emptyList())
+data class Forecast(
+    val temperature: Int,
+    val code: Int,
+    val low: Int,
+    val high: Int,
+    val fetched: Long,
+    val photoPlan: List<WeatherPhotoConditionPlan> = emptyList(),
+    val timezone: String = "UTC"
+)
 
 data class ForecastCycle(val value: Forecast? = null, val failed: Boolean = false, val next: Long = 0L) {
     fun finish(result: Forecast?, now: Long) =
@@ -38,7 +46,8 @@ object WeatherRules {
         return Forecast(degrees(current.getDouble("temperature_2m")), current.getInt("weather_code"),
             degrees(daily.getJSONArray("temperature_2m_min").getDouble(0)),
             degrees(daily.getJSONArray("temperature_2m_max").getDouble(0)), now,
-            WeatherPhotoPlanner.plan(raw, Instant.ofEpochMilli(now)))
+            WeatherPhotoPlanner.plan(raw, Instant.ofEpochMilli(now)),
+            response.optString("timezone").takeIf(String::isNotBlank) ?: "UTC")
     }
 
     fun description(code: Int): String = when (code) {
@@ -67,7 +76,7 @@ class Weather(private val prefs: SharedPreferences, private val changed: () -> U
     val failed get() = cycle.failed
     val photoPlan get() = cycle.value?.photoPlan.orEmpty()
     fun photoName(now: Long = System.currentTimeMillis()): String? =
-        value?.let { photoRotation.select(it.code, now) }
+        value?.let { photoRotation.select(it.code, now, it.timezone) }
 
     init { restore() }
 
@@ -79,8 +88,12 @@ class Weather(private val prefs: SharedPreferences, private val changed: () -> U
     private fun restore() {
         val key = place?.key() ?: return
         if (key != prefs.getString("weather_key", null)) return
-        val saved = Forecast(prefs.getInt("weather_temp", 0), prefs.getInt("weather_code", 0),
-            prefs.getInt("weather_lo", 0), prefs.getInt("weather_hi", 0), prefs.getLong("weather_time", 0L))
+        val saved = Forecast(
+            prefs.getInt("weather_temp", 0), prefs.getInt("weather_code", 0),
+            prefs.getInt("weather_lo", 0), prefs.getInt("weather_hi", 0),
+            prefs.getLong("weather_time", 0L),
+            timezone = prefs.getString("weather_timezone", "UTC") ?: "UTC"
+        )
         cachedKey = key
         cycle = ForecastCycle(saved, next = if (saved.photoPlan.isEmpty()) 0L else saved.fetched + WeatherRules.period)
     }
@@ -111,7 +124,8 @@ class Weather(private val prefs: SharedPreferences, private val changed: () -> U
                     cachedKey = key
                     prefs.edit().putString("weather_key", key).putInt("weather_temp", result.temperature)
                         .putInt("weather_code", result.code).putInt("weather_lo", result.low)
-                        .putInt("weather_hi", result.high).putLong("weather_time", result.fetched).apply()
+                        .putInt("weather_hi", result.high).putLong("weather_time", result.fetched)
+                        .putString("weather_timezone", result.timezone).apply()
                 }
                 changed()
             }
