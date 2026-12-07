@@ -308,21 +308,10 @@ internal class WeatherPhotoCache(context: Context) {
      * available. Night deliberately prefers daylight photography, as the
      * darker-compatible daytime image is more useful than an unrelated family.
      */
-    private fun periodFallbackFiles(key: String, extension: String): List<File> {
-        val parts = key.split('_')
-        if (parts.size != 3 || parts[1] !in setOf("morning", "day", "sunset", "night")) return emptyList()
-        val category = parts[0]
-        val slot = parts[2]
-        val preferredPeriods = if (parts[1] == "night") {
-            listOf("day", "sunset", "morning")
-        } else {
-            listOf("day", "sunset", "morning", "night")
+    private fun periodFallbackFiles(key: String, extension: String): List<File> =
+        WeatherPhotoRules.periodFallbackKeys(key).map { fallbackKey ->
+            File(categoryDirectory(fallbackKey), "${safeKey(fallbackKey)}.$extension")
         }
-        return preferredPeriods.distinct().filter { it != parts[1] }.map { period ->
-            val fallbackKey = "${category}_${period}_${slot}"
-            File(File(directory, "${category}_${period}"), "${safeKey(fallbackKey)}.$extension")
-        }
-    }
 
     private fun existingImageFile(key: String): File =
         imageFile(key).takeIf(File::isFile)
