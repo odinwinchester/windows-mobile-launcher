@@ -276,13 +276,14 @@ internal class WeatherPhotoCache(context: Context) {
         var total = files.sumOf(File::length)
         if (total <= MAX_CACHE_BYTES) return
 
-        // Keep at least one usable photo for every weather family. Prefer evicting
-        // the older alternate slot; never remove a family's final local image.
-        val remainingByFamily = files.groupingBy { it.nameWithoutExtension.substringBeforeLast('_') }
-            .eachCount().toMutableMap()
+        // Keep at least one usable photo for every weather family, regardless
+        // of the legacy day/night folder in which the starter image was stored.
+        val remainingByFamily = files.groupingBy {
+            WeatherPhotoRules.storedPhotoFamily(it.nameWithoutExtension)
+        }.eachCount().toMutableMap()
         for (file in files.sortedBy(File::lastModified)) {
             if (total <= MAX_CACHE_BYTES) break
-            val family = file.nameWithoutExtension.substringBeforeLast('_')
+            val family = WeatherPhotoRules.storedPhotoFamily(file.nameWithoutExtension)
             val remaining = remainingByFamily[family] ?: 0
             if (!WeatherPhotoRules.canEvictFamilyCopy(remaining)) continue
             val bytes = file.length()
@@ -309,24 +310,42 @@ internal class WeatherPhotoCache(context: Context) {
         }
 
     /**
-     * Reuse a photo from the same weather family when the exact period is not
-     * available. Night deliberately prefers daylight photography, as the
-     * darker-compatible daytime image is more useful than an unrelated family.
+     * The bundled pack predates condition-only keys and stores images in folders
+     * such as clear_day/clear_day_1.img. Search every period folder so the same
+     * weather family can be reused at any hour without duplicating the images.
      */
-    private fun periodFallbackFiles(key: String, extension: String): List<File> =
-        WeatherPhotoRules.periodFallbackKeys(key).map { fallbackKey ->
-            File(categoryDirectory(fallbackKey), "${safeKey(fallbackKey)}.$extension")
+    private fun findFamilyImage(category: String, slot: Int): File? {
+        val exactName = "${category}_${slot}"
+        val legacyPeriodName = Regex("^${Regex.escape(category)}_(morning|day|sunset|night)_${slot}$")
+        return directory.walkTopDown().firstOrNull { file ->
+            file.isFile && file.extension == "img" &&
+                (file.nameWithoutExtension == exactName || legacyPeriodName.matches(file.nameWithoutExtension))
         }
+    }
+
+    private fun compatibleFallbackFiles(key: String): List<File> {
+        val category = WeatherPhotoRules.categoryFromKey(key)
+        val slot = WeatherPhotoRules.slotFromKey(key)
+        val candidates = buildList {
+            addAll(WeatherPhotoRules.compatibleCategories(category).mapNotNull { findFamilyImage(it, slot) })
+            addAll(WeatherPhotoRules.compatibleCategories(category).mapNotNull { findFamilyImage(it, if (slot == 1) 2 else 1) })
+            addAll(directory.walkTopDown().filter { it.isFile && it.extension == "img" }.toList())
+        }
+        return candidates.distinct()
+    }
 
     private fun existingImageFile(key: String): File =
         imageFile(key).takeIf(File::isFile)
-            ?: periodFallbackFiles(key, "img").firstOrNull(File::isFile)
+            ?: findFamilyImage(WeatherPhotoRules.categoryFromKey(key), WeatherPhotoRules.slotFromKey(key))
+            ?: findFamilyImage(WeatherPhotoRules.categoryFromKey(key), if (WeatherPhotoRules.slotFromKey(key) == 1) 2 else 1)
+            ?: compatibleFallbackFiles(key).firstOrNull(File::isFile)
             ?: legacyFile(key, "img") ?: imageFile(key)
 
-    private fun existingMetadataFile(key: String): File =
-        metadataFile(key).takeIf(File::isFile)
-            ?: periodFallbackFiles(key, "json").firstOrNull(File::isFile)
-            ?: legacyFile(key, "json") ?: metadataFile(key)
+    private fun existingMetadataFile(key: String): File {
+        val image = existingImageFile(key)
+        val sibling = File(image.parentFile, image.nameWithoutExtension + ".json")
+        return sibling.takeIf(File::isFile) ?: metadataFile(key)
+    }
 
     private fun existingAttemptFile(key: String): File =
         attemptFile(key).takeIf(File::isFile) ?: legacyFile(key, "attempt") ?: attemptFile(key)
