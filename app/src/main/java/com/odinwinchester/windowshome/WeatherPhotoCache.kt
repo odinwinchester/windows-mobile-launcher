@@ -43,6 +43,9 @@ internal class WeatherPhotoCache(context: Context) {
                 }
             }
         copyBundledPhotoPack()
+        // Apply the same two-per-condition/per-period cap to the bundled and
+        // migrated library before the first weather forecast uses it.
+        trimCache()
         prepared = true
     }
 
@@ -362,17 +365,16 @@ internal class WeatherPhotoCache(context: Context) {
     private fun metadataFile(key: String) = File(categoryDirectory(key), "${safeKey(key)}.json")
     private fun attemptFile(key: String) = File(categoryDirectory(key), "${safeKey(key)}.attempt")
 
-    // New keys include a period (rain_night_1), while the previous library used
-    // category_slot (rain_1). Read the old location before scheduling a download.
+    // New keys are scoped to a period (rain_day_1 / rain_night_1).
+    // Legacy period-specific starter-pack names are resolved within that period only.
     private fun legacyFile(key: String, extension: String): File? =
         WeatherPhotoRules.legacyKeyForLocalLookup(key)?.let { legacyKey ->
             File(categoryDirectory(legacyKey), "${safeKey(legacyKey)}.$extension")
         }
 
     /**
-     * The bundled pack predates condition-only keys and stores images in folders
-     * such as clear_day/clear_day_1.img. Search every period folder so the same
-     * weather family can be reused at any hour without duplicating the images.
+     * Resolve older morning/day/sunset assets only inside the daytime pool;
+     * nighttime lookups are restricted to night assets.
      */
     private fun findFamilyImage(category: String, period: String, slot: Int): File? {
         val exactName = "${category}_${period}_${slot}"
