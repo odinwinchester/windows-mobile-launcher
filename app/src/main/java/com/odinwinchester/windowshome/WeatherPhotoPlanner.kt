@@ -31,11 +31,12 @@ object WeatherPhotoPlanner {
         val nowLocal = now.atZone(zone)
         val end = nowLocal.plusHours(HORIZON_HOURS.toLong())
         val counts = linkedMapOf<String, Int>()
+        var currentKey: String? = null
         val current = response.optJSONObject("current")
         current?.optInt("weather_code", -1)?.takeIf { it >= 0 }?.let { code ->
             val period = if (current.optInt("is_day", 1) == 1) "day" else "night"
-            val key = "${WeatherPhotoRules.category(code)}_${period}"
-            counts[key] = (counts[key] ?: 0) + 1
+            currentKey = "${WeatherPhotoRules.category(code)}_${period}"
+            counts[currentKey!!] = (counts[currentKey!!] ?: 0) + 1
         }
 
         val length = minOf(times.length(), codes.length(), daylight.length())
@@ -54,7 +55,11 @@ object WeatherPhotoPlanner {
         return listOf("day", "night").flatMap { period ->
             counts.entries
                 .filter { it.key.endsWith("_$period") }
-                .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+                .sortedWith(
+                    compareBy<Map.Entry<String, Int>> { if (it.key == currentKey) 0 else 1 }
+                        .thenByDescending { it.value }
+                        .thenBy { it.key }
+                )
                 .take(MAX_CONDITIONS_PER_PERIOD)
                 .map { (key, occurrences) ->
                     WeatherPhotoConditionPlan(
