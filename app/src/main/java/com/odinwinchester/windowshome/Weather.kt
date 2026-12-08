@@ -138,7 +138,7 @@ class Weather(private val prefs: SharedPreferences, private val changed: () -> U
 
     private fun fetch(selected: WeatherPlace): Forecast {
         val coordinates = String.format(Locale.ROOT, "latitude=%.4f&longitude=%.4f", selected.latitude, selected.longitude)
-        val uri = "https://api.open-meteo.com/v1/forecast?$coordinates&current=temperature_2m,weather_code" +
+        val uri = "https://api.open-meteo.com/v1/forecast?$coordinates&current=temperature_2m,weather_code,is_day" +
             "&daily=temperature_2m_max,temperature_2m_min&hourly=weather_code,is_day&forecast_hours=25&forecast_days=2&timezone=auto"
         val connection = URL(uri).openConnection() as HttpsURLConnection
         return try {
