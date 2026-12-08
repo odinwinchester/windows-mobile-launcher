@@ -8,8 +8,8 @@ import java.time.format.DateTimeFormatter
 
 /**
  * Builds a compact image-preparation plan from the next 24 hours of hourly data.
- * Weather family and local day period are both part of the key, so rain at night
- * cannot accidentally reuse a daytime rain photograph.
+ * Photos are keyed only by weather family: time of day never creates a new
+ * image requirement or a duplicate copy of an existing condition.
  */
 data class WeatherPhotoConditionPlan(
     val category: String,
@@ -34,16 +34,16 @@ object WeatherPhotoPlanner {
         val nowLocal = now.atZone(zone)
         val end = nowLocal.plusHours(HORIZON_HOURS.toLong())
         val counts = linkedMapOf<String, Int>()
-        var currentFamilyPeriod: String? = null
+        var currentFamily: String? = null
 
         fun add(code: Int, hour: Int) {
             if (code < 0) return
-            val key = "${WeatherPhotoRules.category(code)}_${WeatherPhotoRules.period(hour)}"
+            val key = WeatherPhotoRules.category(code)
             counts[key] = (counts[key] ?: 0) + 1
         }
 
         response.optJSONObject("current")?.optInt("weather_code", -1)?.takeIf { it >= 0 }?.let {
-            currentFamilyPeriod = "${WeatherPhotoRules.category(it)}_${WeatherPhotoRules.period(nowLocal.hour)}"
+            currentFamily = WeatherPhotoRules.category(it)
             add(it, nowLocal.hour)
         }
 
@@ -65,11 +65,11 @@ object WeatherPhotoPlanner {
                     .thenBy { it.key }
             )
             .take(MAX_CONDITIONS)
-            .map { (familyPeriod, occurrences) ->
+            .map { (category, occurrences) ->
                 WeatherPhotoConditionPlan(
-                    category = familyPeriod,
+                    category = category,
                     occurrences = occurrences,
-                    imageKeys = (1..IMAGES_PER_CONDITION).map { slot -> "${familyPeriod}_${slot}" }
+                    imageKeys = (1..IMAGES_PER_CONDITION).map { slot -> "${category}_${slot}" }
                 )
             }
     }
