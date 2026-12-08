@@ -198,9 +198,9 @@ class TileFace internal constructor(
     private var cachedPeekSummary: String? = null
     private var appointments: List<Appointment>? = null
     private var cachedCycle = emptyList<Appointment>()
-    // Keep the last weather photograph on screen while a new condition/period
-    // image is decoded from the local library.
-    private var lastWeatherBitmap: Bitmap? = null
+    // Keep one last-known photo per period; a daytime image must never be
+    // shown as the fallback after the tile switches to its nighttime pool.
+    private val lastWeatherBitmaps = mutableMapOf<String, Bitmap>()
 
     // Null keeps the legacy renderer untouched until the shared-photo controller
     // explicitly supplies a frame for this tile.
@@ -703,9 +703,10 @@ class TileFace internal constructor(
         val now = System.currentTimeMillis()
         val stale = WeatherRules.isStale(state, now) || weather.failed
         weather.photoName(now)?.let { name ->
+            val period = WeatherPhotoRules.periodFromKey(name)
             val loaded = data.weatherPhoto(name, max(w, h).roundToInt())
-            if (loaded != null) lastWeatherBitmap = loaded
-            (loaded ?: lastWeatherBitmap)?.let { bitmap ->
+            if (loaded != null) lastWeatherBitmaps[period] = loaded
+            (loaded ?: lastWeatherBitmaps[period])?.let { bitmap ->
                 photo(canvas, bitmap, bounds, 1f, 255)
                 ink.color = 0x66000000
                 canvas.drawRect(bounds, ink)
