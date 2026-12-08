@@ -156,7 +156,7 @@ internal class WeatherPhotoCache(context: Context) {
             val thumbnail = item.optString("thumbnail")
             if (thumbnail.isBlank()) continue
             val bytes = request(thumbnail, MAX_IMAGE_BYTES, imageOnly = true) ?: continue
-            if (!isDecodableImage(bytes) || isHashBlocked(bytes)) continue
+            if (!isDecodableImage(bytes) || isHashBlocked(bytes) || isSameAsCurrent(key, bytes)) continue
             val metadata = JSONObject()
                 .put("provider", "Openverse")
                 .put("title", item.optString("title"))
@@ -311,6 +311,11 @@ internal class WeatherPhotoCache(context: Context) {
                 remainingByGroup[group] = remaining - 1
             }
         }
+    }
+
+    private fun isSameAsCurrent(key: String, bytes: ByteArray): Boolean {
+        val current = imageFile(key)
+        return current.isFile && runCatching { sha256(current.readBytes()) == sha256(bytes) }.getOrDefault(false)
     }
 
     private fun sha256(bytes: ByteArray): String =
