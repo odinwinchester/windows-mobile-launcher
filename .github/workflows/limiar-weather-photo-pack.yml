@@ -51,7 +51,19 @@ jobs:
           export PATH="$JAVA_HOME/bin:$PATH"
           for attempt in 1 2 3; do
             echo "Validação Gradle — tentativa $attempt/3"
-            if ./gradlew --no-daemon --max-workers=2 :app:testDebugUnitTest :app:lintRelease; then
+            if ./gradlew --no-daemon --max-workers=2 :app:testDebugUnitTest :app:lintRelease :app:assembleDebug; then
+              python3 - <<'PY'
+          import zipfile
+          from pathlib import Path
+          apk = Path('app/build/outputs/apk/debug/app-debug.apk')
+          assert apk.is_file(), 'APK de validação não foi gerado'
+          with zipfile.ZipFile(apk) as z:
+              photos = [n for n in z.namelist() if n.startswith('assets/weather_photos/') and n.endswith('.img')]
+              metadata = [n for n in z.namelist() if n.startswith('assets/weather_photos/') and n.endswith('.json')]
+          assert len(photos) == 28, f'Esperadas 28 fotos dentro do APK; encontradas {len(photos)}'
+          assert len(metadata) == 28, f'Esperados 28 metadados dentro do APK; encontrados {len(metadata)}'
+          print(f'APK validado: {len(photos)} fotos e {len(metadata)} metadados empacotados.')
+          PY
               exit 0
             fi
             if [[ "$attempt" -lt 3 ]]; then
