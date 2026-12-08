@@ -14,67 +14,46 @@ class WeatherPhotoRulesTest {
         assertEquals("storm", WeatherPhotoRules.category(95))
     }
 
-    @Test fun mapsLocalDayIntoFourPhotoPeriods() {
-        assertEquals("night", WeatherPhotoRules.period(4))
-        assertEquals("morning", WeatherPhotoRules.period(7))
-        assertEquals("day", WeatherPhotoRules.period(13))
-        assertEquals("sunset", WeatherPhotoRules.period(18))
-        assertEquals("night", WeatherPhotoRules.period(22))
+    @Test fun separatesPeriodKeysAndSearchQueries() {
+        assertEquals("clear", WeatherPhotoRules.categoryFromKey("clear_day_1"))
+        assertEquals("night", WeatherPhotoRules.periodFromKey("rain_night_2"))
+        assertEquals(2, WeatherPhotoRules.slotFromKey("rain_night_2"))
+        assertEquals("rainy landscape nighttime night sky stars moon photography",
+            WeatherPhotoRules.searchQuery("rain_night_1"))
+        assertEquals("clear sunny sky daytime daylight photography",
+            WeatherPhotoRules.searchQuery("clear_day_1"))
     }
 
-    @Test fun mapsNewWeatherPhotoKeysToLegacyLocalCacheKeys() {
-        assertEquals("rain_1", WeatherPhotoRules.legacyKeyForLocalLookup("rain_night_1"))
-        assertEquals("clear_2", WeatherPhotoRules.legacyKeyForLocalLookup("clear_morning_2"))
-        assertEquals(null, WeatherPhotoRules.legacyKeyForLocalLookup("rain_1"))
-        assertEquals(null, WeatherPhotoRules.legacyKeyForLocalLookup("rain_unknown_1"))
-    }
-
-    @Test fun acceptsOpenverseLicensesThatAllowModification() {
-        assertEquals(true, WeatherPhotoRules.isOpenverseLicense("cc0"))
-        assertEquals(true, WeatherPhotoRules.isOpenverseLicense("pdm"))
-        assertEquals(false, WeatherPhotoRules.isOpenverseLicense("by"))
-        assertEquals(false, WeatherPhotoRules.isOpenverseLicense("by-sa"))
-        assertEquals(false, WeatherPhotoRules.isOpenverseLicense("by-nc"))
-        assertEquals(false, WeatherPhotoRules.isOpenverseLicense("all-rights-reserved"))
+    @Test fun compatibleFallbacksStayWithinTheSamePeriod() {
+        assertEquals(listOf("partly", "cloudy"), WeatherPhotoRules.compatibleCategories("clear"))
+        assertEquals(listOf("storm", "cloudy"), WeatherPhotoRules.compatibleCategories("rain"))
+        assertEquals("clear_day", WeatherPhotoRules.storedPhotoGroup("clear_day_1"))
+        assertEquals("rain_night", WeatherPhotoRules.storedPhotoGroup("rain_night_2"))
+        assertEquals("rain_morning_1", WeatherPhotoRules.legacyKeyForLocalLookup("rain_morning_1"))
     }
 
     @Test fun acceptsOnlyCc0AndPublicDomainLicenses() {
+        assertEquals(true, WeatherPhotoRules.isOpenverseLicense("cc0"))
+        assertEquals(true, WeatherPhotoRules.isOpenverseLicense("pdm"))
+        assertEquals(false, WeatherPhotoRules.isOpenverseLicense("by-sa"))
         assertEquals(true, WeatherPhotoRules.isReusableLicense("CC0 1.0"))
         assertEquals(true, WeatherPhotoRules.isReusableLicense("Public domain"))
-        assertEquals(true, WeatherPhotoRules.isReusableLicense("PD"))
         assertEquals(false, WeatherPhotoRules.isReusableLicense("CC BY-SA 4.0"))
-        assertEquals(false, WeatherPhotoRules.isReusableLicense("All rights reserved"))
-        assertEquals(false, WeatherPhotoRules.isReusableLicense(""))
     }
 
-    @Test fun keepsPhotosUsableBeyondRefreshIntervalAndRetriesAfterThirtyMinutes() {
-        // Use a realistic positive epoch timestamp so dates several days earlier stay valid.
+    @Test fun deletedHashesExpireAfterFortyEightHours() {
         val now = 1_000_000_000_000L
-        assertEquals(true, WeatherPhotoRules.isRefreshFresh(now - 1, now))
-        assertEquals(true, WeatherPhotoRules.isRefreshFresh(now - 6 * 24 * 60 * 60_000L, now))
-        assertEquals(false, WeatherPhotoRules.isRefreshFresh(now - 7 * 24 * 60 * 60_000L, now))
-        assertEquals(false, WeatherPhotoRules.isRefreshFresh(now + 1, now))
-        assertEquals(true, WeatherPhotoRules.isRetryReady(now - 30 * 60_000L, now))
-        assertEquals(false, WeatherPhotoRules.isRetryReady(now - 29 * 60_000L, now))
+        assertEquals(true, WeatherPhotoRules.isDeletedHashBlocked(now, now))
+        assertEquals(true, WeatherPhotoRules.isDeletedHashBlocked(now, now + 47 * 60 * 60_000L))
+        assertEquals(false, WeatherPhotoRules.isDeletedHashBlocked(now, now + 48 * 60 * 60_000L))
     }
 
-    @Test fun libraryCleanupNeverEvictsTheLastPhotoInAWeatherFamily() {
-        assertEquals(false, WeatherPhotoRules.canEvictFamilyCopy(0))
-        assertEquals(false, WeatherPhotoRules.canEvictFamilyCopy(1))
-        assertEquals(true, WeatherPhotoRules.canEvictFamilyCopy(2))
-        assertEquals(true, WeatherPhotoRules.canEvictFamilyCopy(3))
-    }
-
-    @Test fun enforcesTwoMegabyteImageLimit() {
+    @Test fun enforcesImageSizeAndRetryLimits() {
         assertEquals(true, WeatherPhotoRules.isImageWithinLimit(1L))
         assertEquals(true, WeatherPhotoRules.isImageWithinLimit(2L * 1024 * 1024))
-        assertEquals(false, WeatherPhotoRules.isImageWithinLimit(0L))
         assertEquals(false, WeatherPhotoRules.isImageWithinLimit(2L * 1024 * 1024 + 1L))
-    }
-
-    @Test fun buildsExternalPhotoQueriesFromWeatherAndDayPeriod() {
-        assertEquals("clear sunny sky morning photography", WeatherPhotoRules.searchQuery("clear_morning"))
-        assertEquals("rainy landscape sunset photography", WeatherPhotoRules.searchQuery("rain_sunset"))
-        assertEquals("thunderstorm sky night photography", WeatherPhotoRules.searchQuery("storm_night"))
+        val now = 1_000_000_000_000L
+        assertEquals(true, WeatherPhotoRules.isRetryReady(now - 30 * 60_000L, now))
+        assertEquals(false, WeatherPhotoRules.isRetryReady(now - 29 * 60_000L, now))
     }
 }

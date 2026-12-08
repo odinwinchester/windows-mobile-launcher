@@ -55,6 +55,8 @@ internal class SharedPhotoLayer(
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val windowsPath = Path()
     private var photoUri: Uri? = null
+    // Retain the last successfully decoded photo while the next URI is loading.
+    private var displayedBitmap: Bitmap? = null
     private var boardWidth = 0
     private var boardHeight = 0
     private var boardInset = 0
@@ -106,7 +108,11 @@ internal class SharedPhotoLayer(
         super.onDraw(canvas)
         if (!active) return
         val uri = photoUri ?: return
-        val bitmap = loadBitmap(uri, maxOf(boardWidth, boardHeight).coerceAtLeast(80)) ?: return
+        val loaded = loadBitmap(uri, maxOf(boardWidth, boardHeight).coerceAtLeast(80))
+        if (loaded != null && loaded.width > 0 && loaded.height > 0) {
+            displayedBitmap = loaded
+        }
+        val bitmap = displayedBitmap ?: return
         if (bitmap.width <= 0 || bitmap.height <= 0) return
 
         val crop = photoFrame(bitmap.width, bitmap.height, boardWidth, boardHeight)

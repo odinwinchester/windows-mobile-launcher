@@ -90,11 +90,17 @@ class TileData(private val context: Context, private val changed: () -> Unit) {
     private val weatherExecutor = Executors.newSingleThreadExecutor()
     private val weatherImageExecutor = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
+    // Keep personal/contact imagery separate from the weather library: gallery
+    // churn must not evict the weather tile's currently displayed photograph.
     private val images = object : LruCache<String, Bitmap>(12 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
+    }
+    private val weatherImages = object : LruCache<String, Bitmap>(12 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }
     private val pending = mutableSetOf<String>()
     private val missing = mutableSetOf<String>()
+    private val weatherMissing = mutableSetOf<String>()
     private val weatherPhotos = WeatherPhotoCache(context)
     private var observing = false
     private var closed = false
@@ -104,7 +110,9 @@ class TileData(private val context: Context, private val changed: () -> Unit) {
     private val refreshObserver = Runnable { refresh(requested, selectedPhotos) }
     private val observer = object : ContentObserver(main) {
         override fun onChange(selfChange: Boolean) {
-            images.evictAll()
+            // Do not flush decoded bitmaps on every provider notification. A
+            // refresh may update the data model, but the visible image stays
+            // available while any replacement is decoded.
             missing.clear()
             main.removeCallbacks(refreshObserver)
             main.postDelayed(refreshObserver, 240)
@@ -194,7 +202,6 @@ class TileData(private val context: Context, private val changed: () -> Unit) {
         val key = "${if (person) "person:" else "image:"}$uri:$edge"
         images.get(key)?.let { return it }
         if (key in missing || !pending.add(key)) return null
-        val version = generation
         executor.execute {
             val bitmap = runCatching {
                 ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
@@ -205,7 +212,9 @@ class TileData(private val context: Context, private val changed: () -> Unit) {
             }.getOrNull()
             main.post {
                 pending.remove(key)
-                if (version == generation) {
+                // Image decoding remains valid across Activity pause/resume;
+                // the shared data generation only guards contact/calendar loads.
+                if (!closed) {
                     if (bitmap != null) images.put(key, bitmap) else missing += key
                     changed()
                 }
@@ -219,6 +228,7 @@ class TileData(private val context: Context, private val changed: () -> Unit) {
     fun prepareWeatherPhotos(plan: List<WeatherPhotoConditionPlan>) {
         if (closed || plan.isEmpty()) return
         weatherExecutor.execute {
+            weatherPhotos.prepare()
             var searches = 0
             for (condition in plan) {
                 for (key in condition.imageKeys) {
@@ -235,7 +245,13 @@ class TileData(private val context: Context, private val changed: () -> Unit) {
                         val downloaded = weatherPhotos.refresh(key)
                         searches++
                         if (downloaded) main.post {
-                            if (!closed) changed()
+                            if (!closed) {
+                                val prefix = "weather:$key:"
+                                weatherImages.snapshot().keys.filter { it.startsWith(prefix) }
+                                    .forEach(weatherImages::remove)
+                                weatherMissing.removeAll { it.startsWith(prefix) }
+                                changed()
+                            }
                         }
                     }
                 }
@@ -248,14 +264,15 @@ class TileData(private val context: Context, private val changed: () -> Unit) {
         if (closed || name.isBlank()) return null
         val edge = pixels.coerceIn(80, 800)
         val key = "weather:$name:$edge"
-        images.get(key)?.let { return it }
-        if (!pending.add(key)) return null
+        weatherImages.get(key)?.let { return it }
+        if (key in weatherMissing || !pending.add(key)) return null
         weatherImageExecutor.execute {
+            weatherPhotos.prepare()
             val bitmap = weatherPhotos.cached(name, edge)
             main.post {
                 pending.remove(key)
-                if (!closed && bitmap != null) {
-                    images.put(key, bitmap)
+                if (!closed) {
+                    if (bitmap != null) weatherImages.put(key, bitmap) else weatherMissing += key
                     changed()
                 }
             }
@@ -268,8 +285,9 @@ class TileData(private val context: Context, private val changed: () -> Unit) {
         generation++
         if (observing) context.contentResolver.unregisterContentObserver(observer)
         observing = false
+        // Keep decoded images across Activity pause/resume. Clearing here made
+        // every visible tile briefly fall back to its solid color on return.
         missing.clear()
-        images.evictAll()
     }
 
     fun close() {
@@ -279,6 +297,8 @@ class TileData(private val context: Context, private val changed: () -> Unit) {
         weatherExecutor.shutdownNow()
         weatherImageExecutor.shutdownNow()
         images.evictAll()
+        weatherImages.evictAll()
+        weatherMissing.clear()
     }
 }
 

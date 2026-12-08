@@ -127,13 +127,16 @@ class CoreTest {
     }
 
     @Test fun weatherPhotoPlannerKeepsNightRainSeparateFromDayRain() {
-        val raw = """{"timezone":"UTC","current":{"weather_code":61},"hourly":{"time":["2026-12-06T21:00","2026-12-06T22:00","2026-12-07T12:00"],"weather_code":[61,63,61]}}"""
+        val raw = """{"timezone":"UTC","current":{"weather_code":61,"is_day":0},"hourly":{"time":["2026-12-06T21:00","2026-12-06T22:00","2026-12-07T12:00"],"weather_code":[61,63,61],"is_day":[0,0,1]}}"""
         val plan = WeatherPhotoPlanner.plan(raw, Instant.parse("2026-12-06T21:00:00Z"))
-        assertTrue(plan.any { it.category == "rain_night" })
-        assertTrue(plan.first { it.category == "rain_night" }.imageKeys.contains("rain_night_1"))
+        val nightRain = plan.first { it.category == "rain" && it.imageKeys.first().startsWith("rain_night_") }
+        val dayRain = plan.first { it.category == "rain" && it.imageKeys.first().startsWith("rain_day_") }
+        assertTrue(nightRain.imageKeys.contains("rain_night_1"))
+        assertTrue(dayRain.imageKeys.contains("rain_day_1"))
         assertTrue(WeatherPhotoRules.searchQuery("rain_night_1").contains("night"))
         assertEquals("rain", WeatherPhotoRules.category(61))
-        assertEquals("night", WeatherPhotoRules.period(22))
+        assertEquals("night", WeatherPhotoRules.periodFromKey("rain_night_1"))
+        assertEquals("day", WeatherPhotoRules.periodFromKey("rain_day_1"))
     }
 
     @Test fun weatherKeepsCacheAcrossOutageAndRecovers() {

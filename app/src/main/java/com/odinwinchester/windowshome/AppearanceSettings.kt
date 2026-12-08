@@ -297,7 +297,8 @@ internal class AppearanceSettings(
                 category("▦", "Tela inicial", "Fundo, blocos e widgets") { open(Section.START) }
                 category("▣", "Live Tiles", "Configurar conteúdo dos blocos") { open(Section.LIVE_TILES) }
                 category("▤", "Notificações", "Configurar o acesso às notificações") { dismiss(); notifications() }
-                category("⚙", "Sistema", "Tela inicial padrão e ajustes do Android") { open(Section.SYSTEM) }
+                category("⚙", "Sistema", "Tela inicial padrão") { open(Section.SYSTEM) }
+                action("Configurações do Android") { openAndroidSettings() }
                 category("↥", "Backup", "Exportar e importar preferências") { dismiss(); backup() }
                 category("↻", "Atualizações", "Verificar a versão do Limiar") { dismiss(); checkUpdates() }
                 category("ⓘ", "Sobre o Limiar", "Informações e créditos") { dismiss(); about() }
@@ -315,13 +316,6 @@ internal class AppearanceSettings(
             }
             Section.SYSTEM -> {
                 action("Usar como tela inicial") { dismiss(); requestHome() }
-                action("Configurações do Android") {
-                    try {
-                        activity.startActivity(Intent(Settings.ACTION_SETTINGS))
-                    } catch (_: android.content.ActivityNotFoundException) {
-                        Toast.makeText(context, "Ajustes do Android indisponíveis.", Toast.LENGTH_SHORT).show()
-                    }
-                }
             }
             Section.COLORS -> showColors()
             Section.ICONS -> {
@@ -336,6 +330,14 @@ internal class AppearanceSettings(
                 description("No modo Personalizado, escolha o ícone pelo menu individual do aplicativo.")
             }
             Section.LIVE_TILES -> action("Configurar conteúdo") { dismiss(); configureLiveTile() }
+        }
+    }
+
+    private fun openAndroidSettings() {
+        try {
+            activity.startActivity(Intent(Settings.ACTION_SETTINGS))
+        } catch (_: android.content.ActivityNotFoundException) {
+            Toast.makeText(context, "Ajustes do Android indisponíveis.", Toast.LENGTH_SHORT).show()
         }
     }
 

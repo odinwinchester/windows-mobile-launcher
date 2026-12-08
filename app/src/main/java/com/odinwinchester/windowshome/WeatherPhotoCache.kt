@@ -4,11 +4,13 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.text.Html
+import android.system.Os
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.URL
 import java.net.URLEncoder
 import java.nio.ByteBuffer
+import java.security.MessageDigest
 import javax.net.ssl.HttpsURLConnection
 import org.json.JSONObject
 
@@ -17,24 +19,34 @@ internal class WeatherPhotoCache(context: Context) {
     // filesDir survives cache eviction and ordinary offline periods; weather photos are a small local library.
     // One app-private library shared by all Limiar features; weather is its first collection.
     private val appContext = context.applicationContext
-    private val directory = File(appContext.filesDir, "Limiar/Biblioteca/Clima").apply {
-        mkdirs()
+    private val directory = File(appContext.filesDir, "Limiar/Biblioteca/Clima").apply { mkdirs() }
+    private val deletedHashesFile = File(directory, "deleted-image-hashes.json")
+    @Volatile private var prepared = false
+
+    /**
+     * Migrate/copy the starter pack off the main thread. Multiple workers may
+     * request it, but the operation runs once and is safe against races.
+     */
+    @Synchronized
+    fun prepare() {
+        if (prepared) return
+        purgeDeletedHashes(System.currentTimeMillis())
         // Migrate both historical cache locations without deleting the originals.
         listOf(File(appContext.filesDir, "weather_photos"), File(appContext.cacheDir, "weather_photos"))
             .forEach { legacy ->
                 legacy.listFiles()?.filter { it.isFile }?.forEach { old ->
                     val key = old.nameWithoutExtension
                     val family = key.substringBeforeLast('_', "outros")
-                    val targetDir = File(this, family).apply { mkdirs() }
+                    val targetDir = File(directory, family).apply { mkdirs() }
                     val target = File(targetDir, old.name)
                     if (!target.exists()) runCatching { old.copyTo(target, overwrite = false) }
                 }
             }
-    }
-
-
-    init {
         copyBundledPhotoPack()
+        // Apply the same two-per-condition/per-period cap to the bundled and
+        // migrated library before the first weather forecast uses it.
+        trimCache()
+        prepared = true
     }
 
     /** Copies the APK starter pack once; existing user-downloaded photos are never overwritten. */
@@ -73,7 +85,7 @@ internal class WeatherPhotoCache(context: Context) {
         if (decoded == null) {
             // A corrupt entry is removed so it can be replaced on the next allowed attempt.
             file.delete()
-            metadataFile(key).delete()
+            existingMetadataFile(key).delete()
         }
         return decoded
     }
@@ -85,9 +97,10 @@ internal class WeatherPhotoCache(context: Context) {
     }.getOrNull()
 
     fun needsRefresh(key: String, now: Long = System.currentTimeMillis()): Boolean {
-        val file = existingImageFile(key)
-        // Age schedules a refresh; it never makes a usable local photo unavailable.
-        if (file.isFile && WeatherPhotoRules.isRefreshFresh(file.lastModified(), now)) return false
+        // A compatible fallback keeps the tile populated, but it must not stop
+        // the exact condition/period image from being downloaded later.
+        val exact = imageFile(key)
+        if (exact.isFile && WeatherPhotoRules.isRefreshFresh(exact.lastModified(), now)) return false
         val attempt = existingAttemptFile(key)
         return !attempt.exists() || WeatherPhotoRules.isRetryReady(attempt.lastModified(), now)
     }
@@ -104,13 +117,16 @@ internal class WeatherPhotoCache(context: Context) {
             check(isDecodableImage(downloaded.bytes))
             temporary.writeBytes(downloaded.bytes)
             check(temporary.length() in 1..MAX_IMAGE_BYTES)
+            check(!isHashBlocked(downloaded.bytes, now))
+            val replacedBytes = target.takeIf(File::isFile)?.readBytes()
             metadataTemp.writeText(downloaded.metadata.toString())
             check(metadataTemp.length() <= MAX_METADATA_BYTES)
-            if (target.exists()) check(target.delete())
-            check(temporary.renameTo(target))
+            // POSIX rename replaces an existing destination atomically. Never
+            // delete the visible file first: readers must always see old or new.
+            Os.rename(temporary.absolutePath, target.absolutePath)
+            replacedBytes?.let { recordDeletedHash(it, now) }
             val metadataTarget = metadataFile(key)
-            if (metadataTarget.exists()) metadataTarget.delete()
-            check(metadataTemp.renameTo(metadataTarget))
+            Os.rename(metadataTemp.absolutePath, metadataTarget.absolutePath)
             target.setLastModified(now)
             attemptFile(key).delete()
             trimCache()
@@ -140,22 +156,25 @@ internal class WeatherPhotoCache(context: Context) {
             if (!WeatherPhotoRules.isOpenverseLicense(license) || item.optBoolean("mature", false)) return@mapNotNull null
             item
         }
-        val slot = key.substringAfterLast("_").toIntOrNull()?.minus(1) ?: 0
-        val item = eligible.getOrNull(slot.coerceIn(0, 1)) ?: return null
-        val thumbnail = item.optString("thumbnail")
-        if (thumbnail.isBlank()) return null
-        val bytes = request(thumbnail, MAX_IMAGE_BYTES, imageOnly = true) ?: return null
-        if (!isDecodableImage(bytes)) return null
-        val metadata = JSONObject()
-            .put("provider", "Openverse")
-            .put("title", item.optString("title"))
-            .put("sourceUrl", item.optString("foreign_landing_url"))
-            .put("license", item.optString("license") + " " + item.optString("license_version"))
-            .put("licenseUrl", item.optString("license_url"))
-            .put("artist", item.optString("creator"))
-            .put("artistUrl", item.optString("creator_url"))
-            .put("credit", item.optString("attribution"))
-        return DownloadedPhoto(bytes, metadata)
+        var checked = 0
+        for (item in eligible) {
+            val thumbnail = item.optString("thumbnail")
+            if (thumbnail.isBlank()) continue
+            if (checked++ >= MAX_CANDIDATES) break
+            val bytes = request(thumbnail, MAX_IMAGE_BYTES, imageOnly = true) ?: continue
+            if (!isDecodableImage(bytes) || isHashBlocked(bytes) || isAlreadyInLibrary(bytes)) continue
+            val metadata = JSONObject()
+                .put("provider", "Openverse")
+                .put("title", item.optString("title"))
+                .put("sourceUrl", item.optString("foreign_landing_url"))
+                .put("license", item.optString("license") + " " + item.optString("license_version"))
+                .put("licenseUrl", item.optString("license_url"))
+                .put("artist", item.optString("creator"))
+                .put("artistUrl", item.optString("creator_url"))
+                .put("credit", item.optString("attribution"))
+            return DownloadedPhoto(bytes, metadata)
+        }
+        return null
     }
 
     private fun findAndDownloadCommons(key: String): DownloadedPhoto? {
@@ -180,7 +199,7 @@ internal class WeatherPhotoCache(context: Context) {
             if (imageUrl.isBlank()) continue
             checked++
             val bytes = request(imageUrl, MAX_IMAGE_BYTES, imageOnly = true) ?: continue
-            if (!isDecodableImage(bytes)) continue
+            if (!isDecodableImage(bytes) || isHashBlocked(bytes) || isAlreadyInLibrary(bytes)) continue
 
             val title = page.optString("title").removePrefix("File:")
             val descriptionUrl = info.optString("descriptionurl").ifBlank {
@@ -267,24 +286,76 @@ internal class WeatherPhotoCache(context: Context) {
     private fun trimCache() {
         val files = directory.walkTopDown().filter { it.isFile && it.extension == "img" }.toList()
         var total = files.sumOf(File::length)
+        val byGroup = files.groupBy { WeatherPhotoRules.storedPhotoGroup(it.nameWithoutExtension) }
+        // Enforce at most two retained images for each condition in each period.
+        byGroup.values.forEach { group ->
+            group.sortedByDescending(File::lastModified).drop(2).forEach { file ->
+                if (file.isFile) {
+                    val bytes = file.length()
+                    recordDeletedHash(file.readBytes(), System.currentTimeMillis())
+                    if (file.delete()) {
+                        total -= bytes
+                        File(file.parentFile, "${file.nameWithoutExtension}.json").delete()
+                    }
+                }
+            }
+        }
         if (total <= MAX_CACHE_BYTES) return
-
-        // Keep at least one usable photo for every weather family. Prefer evicting
-        // the older alternate slot; never remove a family's final local image.
-        val remainingByFamily = files.groupingBy { it.nameWithoutExtension.substringBeforeLast('_') }
+        val remainingByGroup = directory.walkTopDown()
+            .filter { it.isFile && it.extension == "img" }
+            .groupingBy { WeatherPhotoRules.storedPhotoGroup(it.nameWithoutExtension) }
             .eachCount().toMutableMap()
-        for (file in files.sortedBy(File::lastModified)) {
+        for (file in directory.walkTopDown().filter { it.isFile && it.extension == "img" }.toList().sortedBy(File::lastModified)) {
             if (total <= MAX_CACHE_BYTES) break
-            val family = file.nameWithoutExtension.substringBeforeLast('_')
-            val remaining = remainingByFamily[family] ?: 0
+            val group = WeatherPhotoRules.storedPhotoGroup(file.nameWithoutExtension)
+            val remaining = remainingByGroup[group] ?: 0
             if (!WeatherPhotoRules.canEvictFamilyCopy(remaining)) continue
             val bytes = file.length()
+            recordDeletedHash(file.readBytes(), System.currentTimeMillis())
             if (file.delete()) {
                 total -= bytes
                 File(file.parentFile, "${file.nameWithoutExtension}.json").delete()
-                remainingByFamily[family] = remaining - 1
+                remainingByGroup[group] = remaining - 1
             }
         }
+    }
+
+    private fun isAlreadyInLibrary(bytes: ByteArray): Boolean {
+        val candidateHash = sha256(bytes)
+        return directory.walkTopDown()
+            .filter { it.isFile && it.extension == "img" }
+            .any { file -> runCatching { sha256(file.readBytes()) == candidateHash }.getOrDefault(false) }
+    }
+
+    private fun sha256(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+    @Synchronized
+    private fun purgeDeletedHashes(now: Long) {
+        val ledger = runCatching { JSONObject(deletedHashesFile.readText()) }.getOrElse { JSONObject() }
+        val iterator = ledger.keys()
+        val keep = JSONObject()
+        while (iterator.hasNext()) {
+            val hash = iterator.next()
+            val deletedAt = ledger.optLong(hash, 0L)
+            if (WeatherPhotoRules.isDeletedHashBlocked(deletedAt, now)) keep.put(hash, deletedAt)
+        }
+        deletedHashesFile.parentFile?.mkdirs()
+        deletedHashesFile.writeText(keep.toString())
+    }
+
+    private fun isHashBlocked(bytes: ByteArray, now: Long = System.currentTimeMillis()): Boolean {
+        purgeDeletedHashes(now)
+        val ledger = runCatching { JSONObject(deletedHashesFile.readText()) }.getOrElse { JSONObject() }
+        return WeatherPhotoRules.isDeletedHashBlocked(ledger.optLong(sha256(bytes), 0L), now)
+    }
+
+    @Synchronized
+    private fun recordDeletedHash(bytes: ByteArray, now: Long) {
+        purgeDeletedHashes(now)
+        val ledger = runCatching { JSONObject(deletedHashesFile.readText()) }.getOrElse { JSONObject() }
+        ledger.put(sha256(bytes), now)
+        deletedHashesFile.writeText(ledger.toString())
     }
 
     private fun categoryDirectory(key: String): File =
@@ -294,18 +365,52 @@ internal class WeatherPhotoCache(context: Context) {
     private fun metadataFile(key: String) = File(categoryDirectory(key), "${safeKey(key)}.json")
     private fun attemptFile(key: String) = File(categoryDirectory(key), "${safeKey(key)}.attempt")
 
-    // New keys include a period (rain_night_1), while the previous library used
-    // category_slot (rain_1). Read the old location before scheduling a download.
+    // New keys are scoped to a period (rain_day_1 / rain_night_1).
+    // Legacy period-specific starter-pack names are resolved within that period only.
     private fun legacyFile(key: String, extension: String): File? =
         WeatherPhotoRules.legacyKeyForLocalLookup(key)?.let { legacyKey ->
             File(categoryDirectory(legacyKey), "${safeKey(legacyKey)}.$extension")
         }
 
-    private fun existingImageFile(key: String): File =
-        imageFile(key).takeIf(File::isFile) ?: legacyFile(key, "img") ?: imageFile(key)
+    /**
+     * Resolve older morning/day/sunset assets only inside the daytime pool;
+     * nighttime lookups are restricted to night assets.
+     */
+    private fun findFamilyImage(category: String, period: String, slot: Int): File? {
+        val exactName = "${category}_${period}_${slot}"
+        val allowedPeriods = if (period == "night") setOf("night") else setOf("morning", "day", "sunset")
+        return directory.walkTopDown().firstOrNull { file ->
+            if (!file.isFile || file.extension != "img") return@firstOrNull false
+            val parts = file.nameWithoutExtension.split('_')
+            parts.firstOrNull() == category &&
+                (file.nameWithoutExtension == exactName || (parts.size >= 3 && parts[1] in allowedPeriods && parts.last() == slot.toString()))
+        }
+    }
 
-    private fun existingMetadataFile(key: String): File =
-        metadataFile(key).takeIf(File::isFile) ?: legacyFile(key, "json") ?: metadataFile(key)
+    private fun compatibleFallbackFiles(key: String): List<File> {
+        val category = WeatherPhotoRules.categoryFromKey(key)
+        val period = WeatherPhotoRules.periodFromKey(key)
+        val slot = WeatherPhotoRules.slotFromKey(key)
+        return buildList {
+            WeatherPhotoRules.compatibleCategories(category).forEach { family ->
+                findFamilyImage(family, period, slot)?.let(::add)
+                findFamilyImage(family, period, if (slot == 1) 2 else 1)?.let(::add)
+            }
+        }.distinct()
+    }
+
+    private fun existingImageFile(key: String): File =
+        imageFile(key).takeIf(File::isFile)
+            ?: findFamilyImage(WeatherPhotoRules.categoryFromKey(key), WeatherPhotoRules.periodFromKey(key), WeatherPhotoRules.slotFromKey(key))
+            ?: findFamilyImage(WeatherPhotoRules.categoryFromKey(key), WeatherPhotoRules.periodFromKey(key), if (WeatherPhotoRules.slotFromKey(key) == 1) 2 else 1)
+            ?: compatibleFallbackFiles(key).firstOrNull(File::isFile)
+            ?: legacyFile(key, "img") ?: imageFile(key)
+
+    private fun existingMetadataFile(key: String): File {
+        val image = existingImageFile(key)
+        val sibling = File(image.parentFile, image.nameWithoutExtension + ".json")
+        return sibling.takeIf(File::isFile) ?: metadataFile(key)
+    }
 
     private fun existingAttemptFile(key: String): File =
         attemptFile(key).takeIf(File::isFile) ?: legacyFile(key, "attempt") ?: attemptFile(key)

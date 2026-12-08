@@ -68,7 +68,7 @@ def commons_file(title):
 def build():
     data = json.loads(MANIFEST.read_text(encoding="utf-8"))
     photos = data.get("photos", [])
-    if len(photos) != 16 or len({p["key"] for p in photos}) != 16:
+    if len(photos) != 28 or len({p["key"] for p in photos}) != 28:
         raise RuntimeError("O pacote inicial deve conter exatamente 16 chaves únicas.")
     OUTPUT.mkdir(parents=True, exist_ok=True)
     total = 0
@@ -105,7 +105,7 @@ def build():
             print(f"OK {key}: {size} bytes — {license_name}", flush=True)
     if total > 16 * 1024 * 1024:
         raise RuntimeError(f"Pacote WebP excede 16 MiB: {total} bytes")
-    print(f"Pacote preparado: 16 fotos, {total} bytes WebP.")
+    print(f"Pacote preparado: 28 fotos, {total} bytes WebP.")
 
 if __name__ == "__main__":
     build()

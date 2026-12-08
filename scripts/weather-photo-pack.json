@@ -1,5 +1,5 @@
 {
-  "packVersion": 1,
+  "packVersion": 2,
   "provider": "Wikimedia Commons",
   "licensePolicy": [
     "CC0",
@@ -70,6 +70,54 @@
     {
       "key": "snow_day_2",
       "file": "Landscape-3773899 1280.jpg"
+    },
+    {
+      "key": "clear_night_1",
+      "file": "Moon in dark sky.jpg"
+    },
+    {
+      "key": "clear_night_2",
+      "file": "Full moon on night sky.jpg"
+    },
+    {
+      "key": "partly_night_1",
+      "file": "Moon on a cloudy night.jpg"
+    },
+    {
+      "key": "partly_night_2",
+      "file": "20200309 Night sky.jpg"
+    },
+    {
+      "key": "cloudy_night_1",
+      "file": "Moon surrounded by clouds.jpg"
+    },
+    {
+      "key": "cloudy_night_2",
+      "file": "Night,clouds,moon and the trees.jpg"
+    },
+    {
+      "key": "fog_night_1",
+      "file": "Bright Light Trees 1.jpg"
+    },
+    {
+      "key": "fog_night_2",
+      "file": "Railway signals beaming through ground fog at night.jpg"
+    },
+    {
+      "key": "snow_night_1",
+      "file": "Snow at night (1).jpg"
+    },
+    {
+      "key": "snow_night_2",
+      "file": "Snowy Night on the Dunes from Montville Trail (51877137765).jpg"
+    },
+    {
+      "key": "storm_night_1",
+      "file": "Lightning Storm01.webp"
+    },
+    {
+      "key": "storm_night_2",
+      "file": "Thunderstorm (lightning).jpg"
     }
   ]
 }
