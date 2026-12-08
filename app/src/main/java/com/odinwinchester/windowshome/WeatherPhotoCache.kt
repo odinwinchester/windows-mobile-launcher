@@ -115,12 +115,13 @@ internal class WeatherPhotoCache(context: Context) {
             temporary.writeBytes(downloaded.bytes)
             check(temporary.length() in 1..MAX_IMAGE_BYTES)
             check(!isHashBlocked(downloaded.bytes, now))
-            if (target.isFile) recordDeletedHash(target.readBytes(), now)
+            val replacedBytes = target.takeIf(File::isFile)?.readBytes()
             metadataTemp.writeText(downloaded.metadata.toString())
             check(metadataTemp.length() <= MAX_METADATA_BYTES)
             // POSIX rename replaces an existing destination atomically. Never
             // delete the visible file first: readers must always see old or new.
             Os.rename(temporary.absolutePath, target.absolutePath)
+            replacedBytes?.let { recordDeletedHash(it, now) }
             val metadataTarget = metadataFile(key)
             Os.rename(metadataTemp.absolutePath, metadataTarget.absolutePath)
             target.setLastModified(now)
@@ -152,11 +153,13 @@ internal class WeatherPhotoCache(context: Context) {
             if (!WeatherPhotoRules.isOpenverseLicense(license) || item.optBoolean("mature", false)) return@mapNotNull null
             item
         }
+        var checked = 0
         for (item in eligible) {
             val thumbnail = item.optString("thumbnail")
             if (thumbnail.isBlank()) continue
+            if (checked++ >= MAX_CANDIDATES) break
             val bytes = request(thumbnail, MAX_IMAGE_BYTES, imageOnly = true) ?: continue
-            if (!isDecodableImage(bytes) || isHashBlocked(bytes) || isSameAsCurrent(key, bytes)) continue
+            if (!isDecodableImage(bytes) || isHashBlocked(bytes) || isAlreadyInLibrary(bytes)) continue
             val metadata = JSONObject()
                 .put("provider", "Openverse")
                 .put("title", item.optString("title"))
@@ -193,7 +196,7 @@ internal class WeatherPhotoCache(context: Context) {
             if (imageUrl.isBlank()) continue
             checked++
             val bytes = request(imageUrl, MAX_IMAGE_BYTES, imageOnly = true) ?: continue
-            if (!isDecodableImage(bytes) || isHashBlocked(bytes)) continue
+            if (!isDecodableImage(bytes) || isHashBlocked(bytes) || isAlreadyInLibrary(bytes)) continue
 
             val title = page.optString("title").removePrefix("File:")
             val descriptionUrl = info.optString("descriptionurl").ifBlank {
@@ -314,9 +317,11 @@ internal class WeatherPhotoCache(context: Context) {
         }
     }
 
-    private fun isSameAsCurrent(key: String, bytes: ByteArray): Boolean {
-        val current = imageFile(key)
-        return current.isFile && runCatching { sha256(current.readBytes()) == sha256(bytes) }.getOrDefault(false)
+    private fun isAlreadyInLibrary(bytes: ByteArray): Boolean {
+        val candidateHash = sha256(bytes)
+        return directory.walkTopDown()
+            .filter { it.isFile && it.extension == "img" }
+            .any { file -> runCatching { sha256(file.readBytes()) == candidateHash }.getOrDefault(false) }
     }
 
     private fun sha256(bytes: ByteArray): String =
