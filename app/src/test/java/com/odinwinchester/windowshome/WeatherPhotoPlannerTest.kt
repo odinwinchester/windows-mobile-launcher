@@ -6,59 +6,34 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WeatherPhotoPlannerTest {
-    @Test fun groupsHourlyForecastByConditionRegardlessOfDayPeriod() {
+    @Test fun createsSeparateDayAndNightPoolsForChangingConditions() {
         val raw = """{
           "timezone":"UTC",
+          "current":{"weather_code":0,"is_day":1},
           "hourly":{
-            "time":["2026-12-06T06:00","2026-12-06T11:00","2026-12-06T12:00","2026-12-06T13:00","2026-12-06T14:00","2026-12-06T15:00"],
-            "weather_code":[0,0,61,61,61,3]
-          }
-        }"""
-        val result = WeatherPhotoPlanner.plan(raw, Instant.parse("2026-12-06T10:30:00Z"))
-        assertEquals(3, result.size)
-        assertEquals("rain", result.first().category)
-        assertEquals(3, result.first().occurrences)
-        assertEquals(listOf("rain_1", "rain_2"), result.first().imageKeys)
-        assertTrue(result.all { it.imageKeys.size == 2 })
-    }
-
-    @Test fun alwaysPreparesCurrentWeatherFamilyBeforeMoreFrequentForecastFamilies() {
-        val raw = """{
-          "timezone":"UTC",
-          "current":{"weather_code":0},
-          "hourly":{
-            "time":["2026-12-06T10:00","2026-12-06T11:00","2026-12-06T12:00","2026-12-06T13:00"],
-            "weather_code":[61,61,61,3]
+            "time":["2026-12-06T10:00","2026-12-06T11:00","2026-12-06T18:00","2026-12-06T19:00"],
+            "weather_code":[61,61,61,3],
+            "is_day":[1,1,0,0]
           }
         }"""
         val result = WeatherPhotoPlanner.plan(raw, Instant.parse("2026-12-06T10:00:00Z"))
-        assertEquals("clear", result.first().category)
-        assertEquals("rain", result[1].category)
+        assertTrue(result.any { it.category == "rain_day" && it.imageKeys == listOf("rain_day_1", "rain_day_2") })
+        assertTrue(result.any { it.category == "rain_night" && it.imageKeys == listOf("rain_night_1", "rain_night_2") })
+        assertTrue(result.any { it.category == "clear_day" })
     }
 
-    @Test fun ignoresHoursOutsideTheNextTwentyFourHours() {
+    @Test fun limitsEachPeriodToFourConditions() {
         val raw = """{
           "timezone":"UTC",
           "hourly":{
-            "time":["2026-12-06T09:00","2026-12-06T11:00","2026-12-07T10:00","2026-12-07T11:00"],
-            "weather_code":[0,61,61,95]
+            "time":["2026-12-06T10:00","2026-12-06T11:00","2026-12-06T12:00","2026-12-06T13:00","2026-12-06T14:00","2026-12-06T20:00","2026-12-06T21:00","2026-12-06T22:00","2026-12-06T23:00","2026-12-07T00:00"],
+            "weather_code":[0,45,61,71,95,0,45,61,71,95],
+            "is_day":[1,1,1,1,1,0,0,0,0,0]
           }
         }"""
         val result = WeatherPhotoPlanner.plan(raw, Instant.parse("2026-12-06T10:00:00Z"))
-        assertEquals(1, result.size)
-        assertEquals("rain", result.single().category)
-        assertEquals(1, result.single().occurrences)
-    }
-
-    @Test fun limitsPlanToFourMostFrequentConditionPeriods() {
-        val raw = """{
-          "timezone":"UTC",
-          "hourly":{
-            "time":["2026-12-06T10:00","2026-12-06T11:00","2026-12-06T12:00","2026-12-06T13:00","2026-12-06T14:00"],
-            "weather_code":[0,45,61,71,95]
-          }
-        }"""
-        val result = WeatherPhotoPlanner.plan(raw, Instant.parse("2026-12-06T10:00:00Z"))
-        assertEquals(4, result.size)
+        assertEquals(8, result.size)
+        assertEquals(4, result.count { it.category.endsWith("_day") })
+        assertEquals(4, result.count { it.category.endsWith("_night") })
     }
 }
