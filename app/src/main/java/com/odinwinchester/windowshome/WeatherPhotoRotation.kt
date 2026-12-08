@@ -1,29 +1,24 @@
 package com.odinwinchester.windowshome
 
 import android.content.SharedPreferences
-import java.time.Instant
-import java.time.ZoneId
 
-/** Persists a photo key by weather family; day period never changes the family. */
+/** Selects an image from the correct daytime or nighttime pool. */
 class WeatherPhotoRotation(private val prefs: SharedPreferences) {
-    fun select(code: Int, now: Long, timezone: String? = null): String {
+    fun select(code: Int, now: Long, timezone: String? = null, isDay: Boolean = true): String {
         val category = WeatherPhotoRules.category(code)
+        val period = if (isDay) "day" else "night"
         val zone = timezone?.takeIf(String::isNotBlank)?.let { value ->
-            runCatching { ZoneId.of(value) }.getOrNull()
-        } ?: ZoneId.systemDefault()
-        val local = Instant.ofEpochMilli(now).atZone(zone)
-        // Two existing photos may alternate during the day, but both belong to
-        // the same condition family and are reused at every time of day.
-        val imageSlot = if (local.hour < 12) 1 else 2
-        val selected = "${category}_${imageSlot}"
-        val slot = "${local.toLocalDate()}:${category}:${zone.id}:${imageSlot}"
+            runCatching { java.time.ZoneId.of(value) }.getOrNull()
+        } ?: java.time.ZoneId.systemDefault()
+        val local = java.time.Instant.ofEpochMilli(now).atZone(zone)
+        val imageSlot = if (local.toLocalDate().dayOfYear % 2 == 0) 1 else 2
+        val selected = "${category}_${period}_${imageSlot}"
+        val slot = "${local.toLocalDate()}:$period:$category:${zone.id}:$imageSlot"
         if (prefs.getString("weather_photo_slot", null) != slot ||
             prefs.getString("weather_photo_name", null) != selected
         ) {
-            prefs.edit()
-                .putString("weather_photo_slot", slot)
-                .putString("weather_photo_name", selected)
-                .apply()
+            prefs.edit().putString("weather_photo_slot", slot)
+                .putString("weather_photo_name", selected).apply()
         }
         return selected
     }
@@ -31,6 +26,7 @@ class WeatherPhotoRotation(private val prefs: SharedPreferences) {
 
 object WeatherPhotoRules {
     const val PHOTO_REFRESH_INTERVAL = 7 * 24 * 60 * 60_000L
+    const val DELETED_HASH_RETENTION = 48 * 60 * 60_000L
 
     fun category(code: Int): String = when (code) {
         0 -> "clear"
@@ -43,19 +39,12 @@ object WeatherPhotoRules {
         else -> "cloudy"
     }
 
-    fun period(hour: Int): String = when (hour) {
-        in 5..9 -> "morning"
-        in 10..16 -> "day"
-        in 17..19 -> "sunset"
-        else -> "night"
-    }
-
     fun categoryFromKey(key: String): String = key.substringBefore('_').lowercase()
-
+    fun periodFromKey(key: String): String =
+        key.split('_').getOrNull(1)?.takeIf { it == "day" || it == "night" } ?: "day"
     fun slotFromKey(key: String): Int =
         key.substringAfterLast('_').toIntOrNull()?.takeIf { it in 1..2 } ?: 1
 
-    /** Compatible visual families used only when the requested family has no local photo. */
     fun compatibleCategories(category: String): List<String> = when (category.lowercase()) {
         "clear" -> listOf("partly", "cloudy")
         "partly" -> listOf("clear", "cloudy")
@@ -67,26 +56,20 @@ object WeatherPhotoRules {
         else -> listOf("cloudy", "partly")
     }
 
-    /** Identifies the weather family in both new and legacy bundled filenames. */
-    fun storedPhotoFamily(name: String): String {
+    fun storedPhotoFamily(name: String): String = name.substringBefore('_').lowercase()
+    fun storedPhotoGroup(name: String): String {
         val parts = name.lowercase().split('_')
-        return if (parts.size >= 3 && parts[1] in setOf("morning", "day", "sunset", "night")) {
-            parts[0]
-        } else {
-            parts.firstOrNull().orEmpty()
-        }
+        val period = parts.firstOrNull { it == "day" || it == "night" } ?: "day"
+        return "${storedPhotoFamily(name)}_$period"
     }
 
-    /** Retained for compatibility with older period-based cache keys. */
     fun legacyKeyForLocalLookup(key: String): String? {
         val parts = key.split('_')
         if (parts.size != 3 || parts[1] !in setOf("morning", "day", "sunset", "night")) return null
-        return "${parts[0]}_${parts[2]}"
+        return "${parts[0]}_${parts[1]}_${parts[2]}"
     }
 
-    fun isOpenverseLicense(value: String): Boolean =
-        value.trim().lowercase() in setOf("cc0", "pdm")
-
+    fun isOpenverseLicense(value: String): Boolean = value.trim().lowercase() in setOf("cc0", "pdm")
     fun isReusableLicense(value: String): Boolean =
         value.contains("CC0", ignoreCase = true) ||
             value.contains("public domain", ignoreCase = true) ||
@@ -94,18 +77,15 @@ object WeatherPhotoRules {
 
     fun isRefreshFresh(lastModified: Long, now: Long): Boolean =
         lastModified > 0L && now >= lastModified && now - lastModified < PHOTO_REFRESH_INTERVAL
-
     fun canEvictFamilyCopy(remainingImages: Int): Boolean = remainingImages > 1
-
     fun isRetryReady(lastAttempt: Long, now: Long): Boolean =
         now >= lastAttempt && now - lastAttempt >= 30 * 60_000L
-
     fun isImageWithinLimit(byteCount: Long): Boolean = byteCount in 1..(2L * 1024 * 1024)
+    fun isDeletedHashBlocked(deletedAt: Long, now: Long): Boolean =
+        now >= deletedAt && now - deletedAt < DELETED_HASH_RETENTION
 
-    /** Search terms describe the weather family only, never a time of day. */
     fun searchQuery(key: String): String {
-        val category = categoryFromKey(key)
-        val condition = when (category) {
+        val condition = when (categoryFromKey(key)) {
             "clear" -> "clear sunny sky"
             "partly" -> "partly cloudy sky"
             "cloudy" -> "overcast cloudy sky"
@@ -115,6 +95,7 @@ object WeatherPhotoRules {
             "storm" -> "thunderstorm sky"
             else -> "weather landscape"
         }
-        return "$condition photography"
+        val time = if (periodFromKey(key) == "night") "nighttime night sky stars moon" else "daytime daylight"
+        return "$condition $time photography"
     }
 }
