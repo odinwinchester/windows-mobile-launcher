@@ -286,7 +286,7 @@ internal class WeatherPhotoCache(context: Context) {
         val byGroup = files.groupBy { WeatherPhotoRules.storedPhotoGroup(it.nameWithoutExtension) }
         // Enforce at most two retained images for each condition in each period.
         byGroup.values.forEach { group ->
-            group.sortedBy(File::lastModified).drop(2).forEach { file ->
+            group.sortedByDescending(File::lastModified).drop(2).forEach { file ->
                 if (file.isFile) {
                     val bytes = file.length()
                     recordDeletedHash(file.readBytes(), System.currentTimeMillis())
