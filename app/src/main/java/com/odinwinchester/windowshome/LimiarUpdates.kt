@@ -9,6 +9,8 @@ import android.net.NetworkCapabilities
 import android.os.PowerManager
 import android.view.View
 import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
@@ -234,7 +236,7 @@ internal class LimiarUpdates(private val activity: Activity, private val canProm
         panel = dialog
         val list = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.BLACK)
+            setBackgroundColor(Color.TRANSPARENT)
             val inset = (24 * resources.displayMetrics.density).toInt()
             setPadding(inset, inset * 2, inset, inset)
         }
@@ -298,7 +300,23 @@ internal class LimiarUpdates(private val activity: Activity, private val canProm
             install.visibility = if (snapshot is UpdateState.Ready) View.VISIBLE else View.GONE
             install.isEnabled = !busy
         }
-        dialog.setContentView(ScrollView(activity).apply { addView(list) })
+        val background = ImageView(activity).apply {
+            setImageResource(R.drawable.updates_background)
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            contentDescription = null
+        }
+        val shade = View(activity).apply { setBackgroundColor(0x66000000) }
+        val content = ScrollView(activity).apply {
+            isFillViewport = true
+            addView(list)
+            setBackgroundColor(Color.TRANSPARENT)
+        }
+        val root = FrameLayout(activity).apply {
+            addView(background, FrameLayout.LayoutParams(-1, -1))
+            addView(shade, FrameLayout.LayoutParams(-1, -1))
+            addView(content, FrameLayout.LayoutParams(-1, -1))
+        }
+        dialog.setContentView(root)
         dialog.setOnDismissListener { panel = null; renderPanel = null }
         dialog.show()
         dialog.window?.setLayout(-1, -1)
