@@ -14,24 +14,20 @@ class WeatherPhotoRulesTest {
         assertEquals("storm", WeatherPhotoRules.category(95))
     }
 
-    @Test fun mapsLocalDayIntoFourPhotoPeriods() {
-        assertEquals("night", WeatherPhotoRules.period(4))
-        assertEquals("morning", WeatherPhotoRules.period(7))
-        assertEquals("day", WeatherPhotoRules.period(13))
-        assertEquals("sunset", WeatherPhotoRules.period(18))
-        assertEquals("night", WeatherPhotoRules.period(22))
+    @Test fun weatherPhotoKeysIgnoreTheTimeOfDay() {
+        assertEquals("clear", WeatherPhotoRules.categoryFromKey("clear_1"))
+        assertEquals(2, WeatherPhotoRules.slotFromKey("rain_2"))
+        assertEquals("rainy landscape photography", WeatherPhotoRules.searchQuery("rain_1"))
+        assertEquals("clear sunny sky photography", WeatherPhotoRules.searchQuery("clear_night_1"))
     }
 
-    @Test fun prefersDaylightPhotoForNightAndReusesSameWeatherFamily() {
-        assertEquals(
-            listOf("clear_day_1", "clear_sunset_1", "clear_morning_1"),
-            WeatherPhotoRules.periodFallbackKeys("clear_night_1")
-        )
-        assertEquals(
-            listOf("rain_day_2", "rain_sunset_2", "rain_night_2"),
-            WeatherPhotoRules.periodFallbackKeys("rain_morning_2")
-        )
-        assertEquals(emptyList<String>(), WeatherPhotoRules.periodFallbackKeys("rain_1"))
+    @Test fun choosesVisuallyCompatibleFallbackFamilies() {
+        assertEquals(listOf("partly", "cloudy"), WeatherPhotoRules.compatibleCategories("clear"))
+        assertEquals(listOf("storm", "cloudy"), WeatherPhotoRules.compatibleCategories("rain"))
+        assertEquals(listOf("rain", "cloudy"), WeatherPhotoRules.compatibleCategories("storm"))
+        assertEquals("rain", WeatherPhotoRules.storedPhotoFamily("rain_night_2"))
+        assertEquals("clear", WeatherPhotoRules.storedPhotoFamily("clear_day_1"))
+        assertEquals("clear", WeatherPhotoRules.storedPhotoFamily("clear_1"))
     }
 
     @Test fun mapsNewWeatherPhotoKeysToLegacyLocalCacheKeys() {
@@ -84,9 +80,9 @@ class WeatherPhotoRulesTest {
         assertEquals(false, WeatherPhotoRules.isImageWithinLimit(2L * 1024 * 1024 + 1L))
     }
 
-    @Test fun buildsExternalPhotoQueriesFromWeatherAndDayPeriod() {
-        assertEquals("clear sunny sky morning photography", WeatherPhotoRules.searchQuery("clear_morning"))
-        assertEquals("rainy landscape sunset photography", WeatherPhotoRules.searchQuery("rain_sunset"))
-        assertEquals("thunderstorm sky night photography", WeatherPhotoRules.searchQuery("storm_night"))
+    @Test fun buildsExternalPhotoQueriesFromWeatherFamilyOnly() {
+        assertEquals("clear sunny sky photography", WeatherPhotoRules.searchQuery("clear_1"))
+        assertEquals("rainy landscape photography", WeatherPhotoRules.searchQuery("rain_2"))
+        assertEquals("thunderstorm sky photography", WeatherPhotoRules.searchQuery("storm_night_1"))
     }
 }
