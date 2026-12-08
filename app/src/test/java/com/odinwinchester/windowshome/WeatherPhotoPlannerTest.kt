@@ -17,9 +17,9 @@ class WeatherPhotoPlannerTest {
           }
         }"""
         val result = WeatherPhotoPlanner.plan(raw, Instant.parse("2026-12-06T10:00:00Z"))
-        assertTrue(result.any { it.category == "rain_day" && it.imageKeys == listOf("rain_day_1", "rain_day_2") })
-        assertTrue(result.any { it.category == "rain_night" && it.imageKeys == listOf("rain_night_1", "rain_night_2") })
-        assertTrue(result.any { it.category == "clear_day" })
+        assertTrue(result.any { it.imageKeys == listOf("rain_day_1", "rain_day_2") })
+        assertTrue(result.any { it.imageKeys == listOf("rain_night_1", "rain_night_2") })
+        assertTrue(result.any { it.imageKeys == listOf("clear_day_1", "clear_day_2") })
     }
 
     @Test fun limitsEachPeriodToFourConditions() {
@@ -33,7 +33,8 @@ class WeatherPhotoPlannerTest {
         }"""
         val result = WeatherPhotoPlanner.plan(raw, Instant.parse("2026-12-06T10:00:00Z"))
         assertEquals(8, result.size)
-        assertEquals(4, result.count { it.category.endsWith("_day") })
-        assertEquals(4, result.count { it.category.endsWith("_night") })
+        assertEquals(4, result.count { it.imageKeys.first().contains("_day_") })
+        assertEquals(4, result.count { it.imageKeys.first().contains("_night_") })
+        assertTrue(result.all { it.imageKeys.size == WeatherPhotoPlanner.IMAGES_PER_CONDITION })
     }
 }
