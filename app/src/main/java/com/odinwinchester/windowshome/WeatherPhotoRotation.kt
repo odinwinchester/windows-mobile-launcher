@@ -4,7 +4,7 @@ import android.content.SharedPreferences
 import java.time.Instant
 import java.time.ZoneId
 
-/** Persists a stable photo key for the current weather family and local day period. */
+/** Persists a photo key by weather family; day period never changes the family. */
 class WeatherPhotoRotation(private val prefs: SharedPreferences) {
     fun select(code: Int, now: Long, timezone: String? = null): String {
         val category = WeatherPhotoRules.category(code)
@@ -12,10 +12,11 @@ class WeatherPhotoRotation(private val prefs: SharedPreferences) {
             runCatching { ZoneId.of(value) }.getOrNull()
         } ?: ZoneId.systemDefault()
         val local = Instant.ofEpochMilli(now).atZone(zone)
-        val period = WeatherPhotoRules.period(local.hour)
+        // Two existing photos may alternate during the day, but both belong to
+        // the same condition family and are reused at every time of day.
         val imageSlot = if (local.hour < 12) 1 else 2
-        val selected = "${category}_${period}_${imageSlot}"
-        val slot = "${local.toLocalDate()}:${period}:${category}:${zone.id}"
+        val selected = "${category}_${imageSlot}"
+        val slot = "${local.toLocalDate()}:${category}:${zone.id}:${imageSlot}"
         if (prefs.getString("weather_photo_slot", null) != slot ||
             prefs.getString("weather_photo_name", null) != selected
         ) {
@@ -49,20 +50,34 @@ object WeatherPhotoRules {
         else -> "night"
     }
 
-    /** Preferred same-family period keys when the exact photo is unavailable. */
-    fun periodFallbackKeys(key: String): List<String> {
-        val parts = key.split('_')
-        if (parts.size != 3 || parts[1] !in setOf("morning", "day", "sunset", "night")) return emptyList()
-        val preferred = if (parts[1] == "night") {
-            listOf("day", "sunset", "morning")
-        } else {
-            listOf("day", "sunset", "morning", "night")
-        }
-        return preferred.distinct().filter { it != parts[1] }
-            .map { period -> "${parts[0]}_${period}_${parts[2]}" }
+    fun categoryFromKey(key: String): String = key.substringBefore('_').lowercase()
+
+    fun slotFromKey(key: String): Int =
+        key.substringAfterLast('_').toIntOrNull()?.takeIf { it in 1..2 } ?: 1
+
+    /** Compatible visual families used only when the requested family has no local photo. */
+    fun compatibleCategories(category: String): List<String> = when (category.lowercase()) {
+        "clear" -> listOf("partly", "cloudy")
+        "partly" -> listOf("clear", "cloudy")
+        "cloudy" -> listOf("partly", "fog", "clear")
+        "fog" -> listOf("cloudy", "partly")
+        "rain" -> listOf("storm", "cloudy")
+        "storm" -> listOf("rain", "cloudy")
+        "snow" -> listOf("cloudy", "fog")
+        else -> listOf("cloudy", "partly")
     }
 
-    /** Maps a new category_period_slot key to its pre-period category_slot cache key. */
+    /** Identifies the weather family in both new and legacy bundled filenames. */
+    fun storedPhotoFamily(name: String): String {
+        val parts = name.lowercase().split('_')
+        return if (parts.size >= 3 && parts[1] in setOf("morning", "day", "sunset", "night")) {
+            parts[0]
+        } else {
+            parts.firstOrNull().orEmpty()
+        }
+    }
+
+    /** Retained for compatibility with older period-based cache keys. */
     fun legacyKeyForLocalLookup(key: String): String? {
         val parts = key.split('_')
         if (parts.size != 3 || parts[1] !in setOf("morning", "day", "sunset", "night")) return null
@@ -87,11 +102,9 @@ object WeatherPhotoRules {
 
     fun isImageWithinLimit(byteCount: Long): Boolean = byteCount in 1..(2L * 1024 * 1024)
 
-    /** Keys support both legacy category_slot and new category_period_slot formats. */
+    /** Search terms describe the weather family only, never a time of day. */
     fun searchQuery(key: String): String {
-        val parts = key.split('_')
-        val category = parts.firstOrNull()
-        val period = parts.getOrNull(1)?.takeIf { it in setOf("morning", "day", "sunset", "night") }
+        val category = categoryFromKey(key)
         val condition = when (category) {
             "clear" -> "clear sunny sky"
             "partly" -> "partly cloudy sky"
@@ -102,13 +115,6 @@ object WeatherPhotoRules {
             "storm" -> "thunderstorm sky"
             else -> "weather landscape"
         }
-        val time = when (period) {
-            "morning" -> "morning"
-            "day" -> "daylight"
-            "sunset" -> "sunset"
-            "night" -> "night"
-            else -> ""
-        }
-        return listOf(condition, time, "photography").filter(String::isNotBlank).joinToString(" ")
+        return "$condition photography"
     }
 }
