@@ -285,9 +285,10 @@ internal class WeatherPhotoCache(context: Context) {
         byGroup.values.forEach { group ->
             group.sortedBy(File::lastModified).drop(2).forEach { file ->
                 if (file.isFile) {
+                    val bytes = file.length()
                     recordDeletedHash(file.readBytes(), System.currentTimeMillis())
                     if (file.delete()) {
-                        total -= file.length()
+                        total -= bytes
                         File(file.parentFile, "${file.nameWithoutExtension}.json").delete()
                     }
                 }
