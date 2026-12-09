@@ -19,7 +19,7 @@ data class TileMotionConfig(
     val effects: List<TileMotionEffect> = listOf(TileMotionEffect.FLIP),
     val direction: TileMotionDirection = TileMotionDirection.AUTO,
     val durationMillis: Long = 560L,
-    val intervalMillis: Long = 4_800L,
+    val intervalMillis: Long = 5_500L,
     val sharedPhotoHoldMillis: Long = 3_000L,
     val photoExitEffects: List<TileMotionEffect> = listOf(TileMotionEffect.FLIP),
     val sharedPhotoPauseMillis: Long = 8_000L
@@ -60,7 +60,7 @@ data class TileMotionConfig(
                 Size.FULL_WIDE -> 760L
                 Size.FULL_LARGE -> 820L
             }
-            val interval = 4_800L + Math.floorMod(tile.id.hashCode(), 1_001).toLong()
+            val interval = 5_500L + Math.floorMod(tile.id.hashCode(), 1_001).toLong()
             return TileMotionConfig(
                 effects = order,
                 direction = TileMotionDirection.AUTO,
