@@ -129,4 +129,15 @@ class TileMotionConfigTest {
         }
     }
 
+
+    @Test
+    fun legacyMotionConfigKeepsItsCadenceAndGetsIndependentPhotoPause() {
+        val legacy = """[{"id":"tile-1","kind":"APP","title":"App","size":"MEDIUM","x":0,"y":0,"children":[],"motion":{"effects":["FLIP"],"interval_ms":7000}}]"""
+
+        val restored = TileCodec.decode(legacy).single().motion!!
+
+        assertEquals(7_000L, restored.intervalMillis)
+        assertEquals(8_000L, restored.sharedPhotoPauseMillis)
+    }
+    
 }
