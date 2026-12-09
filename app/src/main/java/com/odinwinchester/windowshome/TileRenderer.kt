@@ -270,6 +270,12 @@ class TileFace internal constructor(
             if (admitted) true else admit().also { admitted = it }
         }
         val sharedWait = tickSharedPhoto(now, allowTransition)
+        if (sharedPhotoFrame?.roundActive == true) {
+            // Freeze regular tile motion until every participant has exited the
+            // shared photo. This also keeps hidden transitions out of the budget.
+            visibility(false, now)
+            return sharedWait
+        }
         val contentWait = when {
             tile.kind == Kind.PEOPLE -> tickPeople(now, allowTransition)
             tile.kind != Kind.PHOTOS -> tickHistorical(now, allowTransition)
@@ -448,7 +454,7 @@ class TileFace internal constructor(
         }
         val locked = keyguard?.isDeviceLocked == true
         val configured = configuredMotionSample?.takeIf {
-            tile.kind == Kind.APP && it.isTransitioning &&
+            tile.kind == Kind.APP && it.isTransitioning && sharedFrame?.roundActive != true &&
                 (sharedTransform == null || sharedFrame?.phase == SharedPhotoPhase.WAITING ||
                     sharedFrame?.phase == SharedPhotoPhase.COMPLETE)
         }
@@ -481,10 +487,12 @@ class TileFace internal constructor(
             presenting && !locked && motionAllowed() && (height < 56f * density || peekSummary() == null)
         }
         val flip = historicalFrame.takeIf {
-            tile.kind == Kind.WEATHER && !locked && motionAllowed() &&
+            tile.kind == Kind.WEATHER && !locked && motionAllowed() && sharedFrame?.roundActive != true &&
                 historicalContent != null && historicalContent == weather.value
         }
-        val turning = flip ?: historicalFrame.takeIf { appEffect == HistoricalEffect.FLIP }
+        val turning = flip ?: historicalFrame.takeIf {
+            appEffect == HistoricalEffect.FLIP && sharedFrame?.roundActive != true
+        }
         val fixedBackdrop = fixedConfiguredBackdrop || appEffect == HistoricalEffect.FLIP && backdrop != null
         if (fixedBackdrop && !fixedConfiguredBackdrop) drawSurface(canvas, locked)
         if (turning != null && turning.isTransitioning) {
