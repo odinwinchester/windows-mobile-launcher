@@ -214,9 +214,9 @@ class TileFace internal constructor(
     }
 
     internal fun updateSharedPhotoFrame(frame: SharedPhotoTileFrame?) {
+        sharedPhotoRoundActive = frame?.roundActive == true
         if (sharedPhotoFrame == frame) return
         sharedPhotoFrame = frame
-        sharedPhotoRoundActive = frame?.roundActive == true
         invalidate()
     }
 
