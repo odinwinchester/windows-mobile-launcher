@@ -15,7 +15,8 @@ class TileMotionConfigTest {
             durationMillis = 900L,
             intervalMillis = 8_000L,
             sharedPhotoHoldMillis = 4_000L,
-            photoExitEffects = listOf(TileMotionEffect.SLIDE, TileMotionEffect.FLIP)
+            photoExitEffects = listOf(TileMotionEffect.SLIDE, TileMotionEffect.FLIP),
+            sharedPhotoPauseMillis = 9_000L
         )
         val original = Tile(kind = Kind.APP, title = "Teste", motion = config)
 
@@ -77,6 +78,10 @@ class TileMotionConfigTest {
             profiles.all { it.effects.toSet() == everyEffect && it.effects.size == everyEffect.size })
         assertTrue("Effect order should be stable but vary by tile ID",
             profiles.map { it.effects }.distinct().size > 1)
+        assertTrue("Automatic movement cadence should stay lively but not frantic",
+            profiles.all { it.intervalMillis in 4_800L..5_800L })
+        assertTrue("Shared-photo rest must be independent of movement cadence",
+            profiles.all { it.sharedPhotoPauseMillis == 8_000L })
         assertTrue(profiles.zipWithNext().all { (a, b) -> a.durationMillis < b.durationMillis })
 
         val smallApp = Tile(kind = Kind.APP, title = "Mail", app = "mail", size = Size.SMALL)
