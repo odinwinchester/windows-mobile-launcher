@@ -242,4 +242,34 @@ class SharedPhotoRoundControllerTest {
         assertEquals(1, controller.currentPhotoIndex(firstExitEnd + config.durationMillis))
     }
 
+
+    @Test
+    fun globalPhotoPhaseWaitsForEveryExitThenUsesIndependentRestPause() {
+        val config = TileMotionConfig(
+            durationMillis = 200L,
+            intervalMillis = 1_000L,
+            sharedPhotoHoldMillis = 500L,
+            sharedPhotoPauseMillis = 8_000L
+        )
+        val controller = SharedPhotoRoundController(
+            linkedMapOf("first" to config, "second" to config), 2, 0L
+        )
+        val firstDue = controller.dueAt("first")!!
+        val secondDue = controller.dueAt("second")!!
+        val firstId = if (firstDue <= secondDue) "first" else "second"
+        val secondId = if (firstId == "first") "second" else "first"
+        val entranceEnd = maxOf(firstDue, secondDue) + config.durationMillis
+        val exitStart = entranceEnd + config.sharedPhotoHoldMillis
+        val firstExitEnd = exitStart + config.durationMillis
+        val allExitsEnd = firstExitEnd + config.durationMillis
+
+        assertTrue(controller.frame(firstId, firstDue)!!.roundActive)
+        assertTrue(controller.frame(firstId, firstExitEnd)!!.roundActive)
+        assertEquals(SharedPhotoPhase.COMPLETE, controller.frame(firstId, firstExitEnd)!!.phase)
+        assertEquals(SharedPhotoPhase.EXITING, controller.frame(secondId, firstExitEnd)!!.phase)
+        assertFalse(controller.frame(firstId, allExitsEnd)!!.roundActive)
+        assertEquals(allExitsEnd + config.sharedPhotoPauseMillis +
+            SharedPhotoRoundController.staggerFor(firstId), controller.dueAt(firstId))
+    }
+    
 }
