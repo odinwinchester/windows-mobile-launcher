@@ -133,12 +133,31 @@ internal class SharedPhotoRoundController(
             round = round,
             phase = phase,
             progress = progress,
-            roundActive = time >= participants.minOf { it.second.dueAt } &&
-                time < exitSequenceStart + participants.sumOf { it.second.config.durationMillis },
+            roundActive = isRoundActiveAt(participants, time),
             effects = schedule.config.effects,
             exitEffects = schedule.config.photoExitEffects,
             direction = schedule.config.direction
         )
+    }
+
+    internal fun isRoundActive(now: Long): Boolean {
+        advance(now)
+        return isRoundActiveAt(orderedParticipants(), lastNow)
+    }
+
+    private fun isRoundActiveAt(
+        participants: List<Pair<String, TileSchedule>>,
+        time: Long
+    ): Boolean {
+        if (photoCount == 0 || participants.isEmpty()) return false
+        val firstEntrance = participants.minOf { it.second.dueAt }
+        val compositionComplete = participants.maxOf {
+            it.second.dueAt + it.second.config.durationMillis
+        }
+        val hold = participants.maxOf { it.second.config.sharedPhotoHoldMillis }
+        val allExitsComplete = compositionComplete + hold +
+            participants.sumOf { it.second.config.durationMillis }
+        return time >= firstEntrance && time < allExitsComplete
     }
 
     fun currentPhotoIndex(now: Long): Int {
