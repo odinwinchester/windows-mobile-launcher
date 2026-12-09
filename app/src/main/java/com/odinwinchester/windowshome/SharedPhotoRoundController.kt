@@ -9,10 +9,10 @@ data class SharedPhotoTileFrame(
     val round: Long,
     val phase: SharedPhotoPhase,
     val progress: Float,
-    val roundActive: Boolean,
     val effects: List<TileMotionEffect>,
     val exitEffects: List<TileMotionEffect>,
-    val direction: TileMotionDirection
+    val direction: TileMotionDirection,
+    val roundActive: Boolean = false
 )
 
 /**
