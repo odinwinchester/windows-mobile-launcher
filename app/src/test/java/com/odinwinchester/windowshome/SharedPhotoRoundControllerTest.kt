@@ -1,6 +1,7 @@
 package com.odinwinchester.windowshome
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -152,8 +153,8 @@ class SharedPhotoRoundControllerTest {
         assertEquals(2L, controller.currentRound(roundOneEnd))
         assertNotNull(controller.frame("offscreen", roundOneEnd))
         val roundTwoDue = maxOf(
-            roundOneEnd + config.intervalMillis + SharedPhotoRoundController.staggerFor("visible"),
-            roundOneEnd + config.intervalMillis + SharedPhotoRoundController.staggerFor("offscreen")
+            roundOneEnd + config.sharedPhotoPauseMillis + SharedPhotoRoundController.staggerFor("visible"),
+            roundOneEnd + config.sharedPhotoPauseMillis + SharedPhotoRoundController.staggerFor("offscreen")
         )
         val secondRoundEnd = roundTwoDue + config.durationMillis + config.sharedPhotoHoldMillis +
             config.durationMillis * 2
