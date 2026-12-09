@@ -205,6 +205,7 @@ class TileFace internal constructor(
     // Null keeps the legacy renderer untouched until the shared-photo controller
     // explicitly supplies a frame for this tile.
     private var sharedPhotoFrame: SharedPhotoTileFrame? = null
+    private var sharedPhotoRoundActive = false
     private var sharedPhotoFrameProvider: ((Long) -> SharedPhotoTileFrame?)? = null
 
     internal fun setSharedPhotoFrameProvider(provider: ((Long) -> SharedPhotoTileFrame?)?) {
@@ -215,6 +216,7 @@ class TileFace internal constructor(
     internal fun updateSharedPhotoFrame(frame: SharedPhotoTileFrame?) {
         if (sharedPhotoFrame == frame) return
         sharedPhotoFrame = frame
+        sharedPhotoRoundActive = frame?.roundActive == true
         invalidate()
     }
 
@@ -270,7 +272,7 @@ class TileFace internal constructor(
             if (admitted) true else admit().also { admitted = it }
         }
         val sharedWait = tickSharedPhoto(now, allowTransition)
-        if (sharedPhotoFrame?.roundActive == true) {
+        if (sharedPhotoRoundActive) {
             // Freeze regular tile motion until every participant has exited the
             // shared photo. This also keeps hidden transitions out of the budget.
             visibility(false, now)
@@ -309,12 +311,18 @@ class TileFace internal constructor(
     }
 
     private fun tickSharedPhoto(now: Long, admit: () -> Boolean): Long {
-        val provider = sharedPhotoFrameProvider ?: return Long.MAX_VALUE
+        val provider = sharedPhotoFrameProvider ?: run {
+            sharedPhotoRoundActive = false
+            return Long.MAX_VALUE
+        }
         val next = provider(now)
         if (next == null) {
             updateSharedPhotoFrame(null)
             return Long.MAX_VALUE
         }
+        // Keep the global barrier current even when this tile must wait for
+        // an animation slot; do not advance its visual frame until admitted.
+        sharedPhotoRoundActive = next.roundActive
         val transitioning = next.phase == SharedPhotoPhase.ENTERING ||
             next.phase == SharedPhotoPhase.EXITING
         if (transitioning && !admit()) return 80L
@@ -454,7 +462,7 @@ class TileFace internal constructor(
         }
         val locked = keyguard?.isDeviceLocked == true
         val configured = configuredMotionSample?.takeIf {
-            tile.kind == Kind.APP && it.isTransitioning && sharedFrame?.roundActive != true &&
+            tile.kind == Kind.APP && it.isTransitioning && !sharedPhotoRoundActive &&
                 (sharedTransform == null || sharedFrame?.phase == SharedPhotoPhase.WAITING ||
                     sharedFrame?.phase == SharedPhotoPhase.COMPLETE)
         }
@@ -487,11 +495,11 @@ class TileFace internal constructor(
             presenting && !locked && motionAllowed() && (height < 56f * density || peekSummary() == null)
         }
         val flip = historicalFrame.takeIf {
-            tile.kind == Kind.WEATHER && !locked && motionAllowed() && sharedFrame?.roundActive != true &&
+            tile.kind == Kind.WEATHER && !locked && motionAllowed() && !sharedPhotoRoundActive &&
                 historicalContent != null && historicalContent == weather.value
         }
         val turning = flip ?: historicalFrame.takeIf {
-            appEffect == HistoricalEffect.FLIP && sharedFrame?.roundActive != true
+            appEffect == HistoricalEffect.FLIP && !sharedPhotoRoundActive
         }
         val fixedBackdrop = fixedConfiguredBackdrop || appEffect == HistoricalEffect.FLIP && backdrop != null
         if (fixedBackdrop && !fixedConfiguredBackdrop) drawSurface(canvas, locked)
