@@ -596,7 +596,7 @@ class LauncherActivity : Activity() {
                             sharedPhotoUris.getOrNull(frame.photoIndex), gridWidth, gridHeight, inset, photoWindows
                         )
                         photoLayer.showPhoto()
-                    } else if (frame?.roundActive != true && activeSharedPhotoIndex >= 0) {
+                    } else if (!roundActive && activeSharedPhotoIndex >= 0) {
                         // Hide only after the final participant has completed its exit.
                         // The next image is not exposed until the next entrance begins.
                         photoLayer.hidePhoto()
