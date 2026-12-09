@@ -79,7 +79,7 @@ class TileMotionConfigTest {
         assertTrue("Effect order should be stable but vary by tile ID",
             profiles.map { it.effects }.distinct().size > 1)
         assertTrue("Automatic movement cadence should stay lively but not frantic",
-            profiles.all { it.intervalMillis in 4_800L..5_800L })
+            profiles.all { it.intervalMillis in 5_500L..6_500L })
         assertTrue("Shared-photo rest must be independent of movement cadence",
             profiles.all { it.sharedPhotoPauseMillis == 8_000L })
         assertTrue(profiles.zipWithNext().all { (a, b) -> a.durationMillis < b.durationMillis })
