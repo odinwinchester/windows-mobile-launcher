@@ -587,7 +587,9 @@ class LauncherActivity : Activity() {
             faces.forEach { face ->
                 face.setSharedPhotoFrameProvider { now ->
                     val frame = sharedPhotoController?.frame(face.tile.id, now)
-                    if (frame?.roundActive == true && frame.phase == SharedPhotoPhase.ENTERING &&
+                    val roundActive = frame?.roundActive
+                        ?: (sharedPhotoController?.isRoundActive(now) == true)
+                    if (roundActive && frame?.phase == SharedPhotoPhase.ENTERING &&
                         frame.photoIndex != activeSharedPhotoIndex) {
                         activeSharedPhotoIndex = frame.photoIndex
                         photoLayer.configure(
