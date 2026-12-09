@@ -19,9 +19,10 @@ data class TileMotionConfig(
     val effects: List<TileMotionEffect> = listOf(TileMotionEffect.FLIP),
     val direction: TileMotionDirection = TileMotionDirection.AUTO,
     val durationMillis: Long = 560L,
-    val intervalMillis: Long = 6_500L,
+    val intervalMillis: Long = 4_800L,
     val sharedPhotoHoldMillis: Long = 3_000L,
-    val photoExitEffects: List<TileMotionEffect> = listOf(TileMotionEffect.FLIP)
+    val photoExitEffects: List<TileMotionEffect> = listOf(TileMotionEffect.FLIP),
+    val sharedPhotoPauseMillis: Long = 8_000L
 ) {
     init {
         require(effects.isNotEmpty() && effects.distinct().size == effects.size)
@@ -29,6 +30,7 @@ data class TileMotionConfig(
         require(durationMillis in MIN_DURATION..MAX_DURATION)
         require(intervalMillis in MIN_INTERVAL..MAX_INTERVAL)
         require(sharedPhotoHoldMillis in MIN_PHOTO_HOLD..MAX_PHOTO_HOLD)
+        require(sharedPhotoPauseMillis in MIN_PHOTO_PAUSE..MAX_PHOTO_PAUSE)
     }
 
     internal fun toJson(): JSONObject = JSONObject()
@@ -38,6 +40,7 @@ data class TileMotionConfig(
         .put("interval_ms", intervalMillis)
         .put("shared_photo_hold_ms", sharedPhotoHoldMillis)
         .put("photo_exit_effects", JSONArray().apply { photoExitEffects.forEach { put(it.name) } })
+        .put("shared_photo_pause_ms", sharedPhotoPauseMillis)
 
     companion object {
         /** Stable, size-aware automatic motion profile; no user configuration is required. */
@@ -57,7 +60,7 @@ data class TileMotionConfig(
                 Size.FULL_WIDE -> 760L
                 Size.FULL_LARGE -> 820L
             }
-            val interval = 6_500L + Math.floorMod(tile.id.hashCode(), 1_501).toLong()
+            val interval = 4_800L + Math.floorMod(tile.id.hashCode(), 1_001).toLong()
             return TileMotionConfig(
                 effects = order,
                 direction = TileMotionDirection.AUTO,
@@ -72,6 +75,8 @@ data class TileMotionConfig(
         const val MAX_INTERVAL = 120_000L
         const val MIN_PHOTO_HOLD = 500L
         const val MAX_PHOTO_HOLD = 15_000L
+        const val MIN_PHOTO_PAUSE = 1_000L
+        const val MAX_PHOTO_PAUSE = 30_000L
 
         internal fun fromJson(json: JSONObject): TileMotionConfig {
             fun effects(key: String, fallback: List<TileMotionEffect>): List<TileMotionEffect> {
@@ -87,7 +92,8 @@ data class TileMotionConfig(
                 durationMillis = json.optLong("duration_ms", 560L),
                 intervalMillis = json.optLong("interval_ms", 6_500L),
                 sharedPhotoHoldMillis = json.optLong("shared_photo_hold_ms", 3_000L),
-                photoExitEffects = effects("photo_exit_effects", listOf(TileMotionEffect.FLIP))
+                photoExitEffects = effects("photo_exit_effects", listOf(TileMotionEffect.FLIP)),
+                sharedPhotoPauseMillis = json.optLong("shared_photo_pause_ms", 8_000L)
             )
         }
     }
