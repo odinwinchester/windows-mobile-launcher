@@ -9,6 +9,7 @@ data class SharedPhotoTileFrame(
     val round: Long,
     val phase: SharedPhotoPhase,
     val progress: Float,
+    val roundActive: Boolean,
     val effects: List<TileMotionEffect>,
     val exitEffects: List<TileMotionEffect>,
     val direction: TileMotionDirection
@@ -132,6 +133,8 @@ internal class SharedPhotoRoundController(
             round = round,
             phase = phase,
             progress = progress,
+            roundActive = time >= participants.minOf { it.second.dueAt } &&
+                time < exitSequenceStart + participants.sumOf { it.second.config.durationMillis },
             effects = schedule.config.effects,
             exitEffects = schedule.config.photoExitEffects,
             direction = schedule.config.direction
@@ -189,7 +192,7 @@ internal class SharedPhotoRoundController(
             roundParticipants.clear()
             roundParticipants.addAll(visibleTiles)
             tiles.forEach { (id, schedule) ->
-                schedule.dueAt = nextRoundAt + schedule.config.intervalMillis + staggerFor(id)
+                schedule.dueAt = nextRoundAt + schedule.config.sharedPhotoPauseMillis + staggerFor(id)
             }
             if (roundParticipants.isEmpty()) return
             catchUpRounds++
