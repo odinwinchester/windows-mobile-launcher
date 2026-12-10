@@ -95,6 +95,7 @@ class LauncherActivity : Activity() {
     private var pendingHomeBackgroundMode: BackdropMode? = null
     private var pendingHomeBackgroundPhoto: Uri? = null
     private var pendingHomeBackgroundOpacity: Int? = null
+    private var homeBackgroundPreview: HomeBackgroundPreviewView? = null
     private var homeScroll = 0
     private val tileVisualStates = mutableMapOf<String, TileVisualState>()
     private var photoForTile: String? = null
@@ -222,6 +223,7 @@ class LauncherActivity : Activity() {
             if (running) {
                 coordinator.redraw()
                 sharedPhotoLayer?.invalidate()
+                homeBackgroundPreview?.invalidate()
                 root.invalidate()
             }
         }
@@ -1260,7 +1262,7 @@ class LauncherActivity : Activity() {
         }
         val preview = HomeBackgroundPreviewView(this, selectedMode, {
             (pendingHomeBackgroundPhoto ?: boardPhotoUri)?.let { data.image(it, 900) }
-        }, selectedOpacity, selectedColor)
+        }, selectedOpacity, selectedColor).also { homeBackgroundPreview = it }
         panel.addView(preview, LinearLayout.LayoutParams(-1, dp(190)))
         panel.addView(label("Escolher estilo", 17f).apply {
             setPadding(0, dp(14), 0, dp(4))
@@ -1338,6 +1340,14 @@ class LauncherActivity : Activity() {
                 pendingHomeBackgroundOpacity = null
             }
             .create()
+        dialog.setOnCancelListener {
+            pendingHomeBackgroundMode = null
+            pendingHomeBackgroundPhoto = null
+            pendingHomeBackgroundOpacity = null
+        }
+        dialog.setOnDismissListener {
+            if (homeBackgroundPreview === preview) homeBackgroundPreview = null
+        }
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val photo = pendingHomeBackgroundPhoto ?: boardPhotoUri
