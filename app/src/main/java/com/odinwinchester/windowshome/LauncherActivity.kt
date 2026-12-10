@@ -1392,31 +1392,31 @@ class LauncherActivity : Activity() {
                 appearance.backgroundColor) { color ->
                 appearance.backgroundColor = color ?: Color.BLACK
                 appearance.showSystemWallpaper = false
-                appearance.setHomeBackdrop(BackdropMode.SOLID)
+                appearance.applyHomeBackdrop(BackdropMode.SOLID)
                 refreshWindowWallpaper()
             }
         }
         if (appearance.boardPhoto != null) actions += "Remover fotografia salva" to {
             appearance.boardPhoto = null
-            appearance.setHomeBackdrop(BackdropMode.SOLID)
+            appearance.applyHomeBackdrop(BackdropMode.SOLID)
             releaseUnusedImageAccess()
             refreshBackdrops()
         }
         actions += "Remover papel de parede" to {
             appearance.removeWallpaper()
-            appearance.setHomeBackdrop(BackdropMode.SOLID)
+            appearance.applyHomeBackdrop(BackdropMode.SOLID)
             releaseUnusedImageAccess()
             refreshBackdrops()
         }
         actions += "Restaurar fundo preto" to {
             appearance.backgroundColor = Color.BLACK
             appearance.showSystemWallpaper = false
-            appearance.setHomeBackdrop(BackdropMode.SOLID)
+            appearance.applyHomeBackdrop(BackdropMode.SOLID)
             refreshBackdrops()
         }
         actions += "Usar plano de fundo do Android" to {
             appearance.showSystemWallpaper = true
-            appearance.setHomeBackdrop(BackdropMode.TRANSPARENT)
+            appearance.applyHomeBackdrop(BackdropMode.TRANSPARENT)
             refreshWindowWallpaper()
             runCatching { startActivity(Intent(Intent.ACTION_SET_WALLPAPER)) }
                 .onFailure { toast("Seletor de papel de parede indisponível") }
