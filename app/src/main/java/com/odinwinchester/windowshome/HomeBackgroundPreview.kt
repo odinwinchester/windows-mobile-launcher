@@ -16,6 +16,7 @@ internal class HomePhotoDrawable(private val photo: () -> Bitmap?) : Drawable() 
     private val destination = RectF()
 
     override fun draw(canvas: Canvas) {
+        canvas.drawColor(Color.BLACK)
         val bitmap = photo() ?: return
         val area = bounds
         if (area.width() <= 0 || area.height() <= 0) return
