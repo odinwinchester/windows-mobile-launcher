@@ -1291,6 +1291,7 @@ class LauncherActivity : Activity() {
                 pendingHomeBackgroundMode = null
                 pendingHomeBackgroundPhoto = null
                 pendingHomeBackgroundOpacity = null
+                releaseUnusedImageAccess()
                 dialog?.dismiss()
                 showAdvancedHomeBackdropOptions()
             }
@@ -2004,6 +2005,7 @@ class LauncherActivity : Activity() {
         val used = photoSelection.mapTo(mutableSetOf(), Uri::toString)
         tiles.mapNotNullTo(used, Tile::image)
         appearance.boardPhoto?.let(used::add)
+        pendingHomeBackgroundPhoto?.toString()?.let(used::add)
         appearance.sharedPhotos.forEach(used::add)
         val permissions = contentResolver.persistedUriPermissions
         val readable = permissions.asSequence().filter { it.isReadPermission }.map { it.uri }.toSet()
