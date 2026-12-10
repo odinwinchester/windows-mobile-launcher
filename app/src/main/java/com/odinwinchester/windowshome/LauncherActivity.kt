@@ -1214,7 +1214,7 @@ class LauncherActivity : Activity() {
         }
         actions += "Escolher imagem de fundo" to { pickBoardPhoto(tileId, true) }
         // Animated shared-photo sequences are managed in Configurações > Blocos dinâmicos > Fotos > Mosaico.
-        if (appearance.boardPhoto != null) actions += "Remover imagem contínua de fundo" to {
+        if (appearance.boardPhoto != null) actions += "Remover fotografia de fundo" to {
             appearance.boardPhoto = null
             refreshBackdrops()
         }
@@ -1764,7 +1764,7 @@ class LauncherActivity : Activity() {
         "Padrão do Limiar" to { applyThemePreset(null, Color.BLACK, BackdropMode.SOLID, 55, true) },
         "Lumia cobalto" to { applyThemePreset(0xff0050ef.toInt(), Color.BLACK, BackdropMode.SOLID, 55, false) },
         "Violeta translúcido" to { applyThemePreset(0xffaa00ff.toInt(), 0xff211631.toInt(), BackdropMode.TRANSPARENT, 55, false) },
-        "Imagem contínua de fundo" to {
+        "Imagem nos blocos" to {
             if (boardPhotoUri == null) pickBoardPhoto(null, true)
             else applyThemePreset(appearance.tileColor, Color.BLACK, BackdropMode.PARTITIONED, 55, false)
         }
