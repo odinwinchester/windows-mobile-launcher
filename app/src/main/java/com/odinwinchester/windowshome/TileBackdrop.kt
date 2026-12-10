@@ -10,6 +10,16 @@ internal enum class BackdropMode(val label: String) {
     FULL_SCREEN("Imagem em tela inteira")
 }
 
+internal val homeBackdropChoices = listOf(
+    BackdropMode.SOLID to "Nenhuma",
+    BackdropMode.TRANSPARENT to "Plano de fundo do Android",
+    BackdropMode.PARTITIONED to "Imagem nos blocos",
+    BackdropMode.FULL_SCREEN to "Imagem em tela inteira"
+)
+
+internal fun usesSystemWallpaper(mode: BackdropMode): Boolean =
+    mode == BackdropMode.TRANSPARENT
+
 internal fun backdropMode(global: BackdropMode, override: String?): BackdropMode =
     BackdropMode.entries.firstOrNull { it.name == override } ?: global
 

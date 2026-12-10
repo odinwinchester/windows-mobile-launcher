@@ -1267,11 +1267,7 @@ class LauncherActivity : Activity() {
         panel.addView(label("Escolher estilo", 17f).apply {
             setPadding(0, dp(14), 0, dp(4))
         })
-        val choices = listOf(
-            BackdropMode.SOLID to "Nenhuma",
-            BackdropMode.PARTITIONED to "Imagem nos blocos",
-            BackdropMode.FULL_SCREEN to "Imagem em tela inteira"
-        )
+        val choices = homeBackdropChoices
         val group = android.widget.RadioGroup(this).apply {
             orientation = android.widget.RadioGroup.VERTICAL
         }
@@ -1372,6 +1368,7 @@ class LauncherActivity : Activity() {
                     return@setOnClickListener
                 }
                 pendingHomeBackgroundPhoto?.let { appearance.boardPhoto = it.toString() }
+                appearance.showSystemWallpaper = usesSystemWallpaper(selectedMode)
                 appearance.applyHomeBackdrop(selectedMode)
                 appearance.setOpacity(null, selectedOpacity)
                 pendingHomeBackgroundMode = null

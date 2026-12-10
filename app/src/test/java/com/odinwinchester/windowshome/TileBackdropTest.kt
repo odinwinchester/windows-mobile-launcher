@@ -18,6 +18,23 @@ class TileBackdropTest {
         assertEquals(BackdropMode.SOLID, backdropMode(BackdropMode.SOLID, "invalid"))
     }
 
+    @Test fun homeBackgroundChoicesIncludeAndroidWallpaperAndBothPhotoModes() {
+        assertEquals(
+            listOf(
+                BackdropMode.SOLID,
+                BackdropMode.TRANSPARENT,
+                BackdropMode.PARTITIONED,
+                BackdropMode.FULL_SCREEN
+            ),
+            homeBackdropChoices.map { it.first }
+        )
+        assertEquals("Plano de fundo do Android", homeBackdropChoices[1].second)
+        assertEquals(true, usesSystemWallpaper(BackdropMode.TRANSPARENT))
+        assertEquals(false, usesSystemWallpaper(BackdropMode.SOLID))
+        assertEquals(false, usesSystemWallpaper(BackdropMode.PARTITIONED))
+        assertEquals(false, usesSystemWallpaper(BackdropMode.FULL_SCREEN))
+    }
+
     @Test fun photoUsesOneUndistortedCropForEveryTile() {
         val wide = photoFrame(800, 400, 600, 900)
         assertEquals(PhotoFrame(-600f, 0f, 1200f, 900f), wide)
