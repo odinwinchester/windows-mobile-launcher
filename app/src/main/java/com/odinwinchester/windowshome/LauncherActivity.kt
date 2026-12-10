@@ -1288,8 +1288,9 @@ class LauncherActivity : Activity() {
             text = "Mais opções de fundo"
             isAllCaps = false
             setOnClickListener {
-                pendingHomeBackgroundMode = selectedMode
-                pendingHomeBackgroundOpacity = selectedOpacity
+                pendingHomeBackgroundMode = null
+                pendingHomeBackgroundPhoto = null
+                pendingHomeBackgroundOpacity = null
                 dialog.dismiss()
                 showAdvancedHomeBackdropOptions()
             }
