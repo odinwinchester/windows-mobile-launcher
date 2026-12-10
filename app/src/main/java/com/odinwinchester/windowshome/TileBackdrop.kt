@@ -50,6 +50,7 @@ internal class TileBackdrop(
                     val crop = photoFrame(sourceWidth, sourceHeight, boardWidth, boardHeight)
                     destination.set(crop.left - x, crop.top - y, crop.right - x, crop.bottom - y)
                 }
+                paint.color = 0xffffffff.toInt()
                 paint.alpha = 255
                 canvas.drawBitmap(bitmap, null, destination, paint)
                 // The tile color acts as the Lumia-style translucent tint over
