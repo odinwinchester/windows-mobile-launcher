@@ -1247,7 +1247,7 @@ class LauncherActivity : Activity() {
     }
 
     private fun showHomeBackgroundSettings() {
-        lateinit var dialog: AlertDialog
+        var dialog: AlertDialog? = null
         if (pendingHomeBackgroundMode == null) pendingHomeBackgroundMode = appearance.homeBackdrop
         if (pendingHomeBackgroundPhoto == null) pendingHomeBackgroundPhoto = boardPhotoUri
         if (pendingHomeBackgroundOpacity == null) pendingHomeBackgroundOpacity = appearance.opacity()
@@ -1291,7 +1291,7 @@ class LauncherActivity : Activity() {
                 pendingHomeBackgroundMode = null
                 pendingHomeBackgroundPhoto = null
                 pendingHomeBackgroundOpacity = null
-                dialog.dismiss()
+                dialog?.dismiss()
                 showAdvancedHomeBackdropOptions()
             }
         })
@@ -1301,7 +1301,7 @@ class LauncherActivity : Activity() {
             setOnClickListener {
                 pendingHomeBackgroundMode = selectedMode
                 pendingHomeBackgroundOpacity = selectedOpacity
-                dialog.dismiss()
+                dialog?.dismiss()
                 pickHomeBackgroundPhoto()
             }
         })
@@ -1337,7 +1337,7 @@ class LauncherActivity : Activity() {
         choices.indexOfFirst { it.first == selectedMode }.takeIf { it >= 0 }?.let { group.check(radios[it].id) }
         panel.addView(slider)
         val scroll = ScrollView(this).apply { addView(panel) }
-        dialog = AlertDialog.Builder(this)
+        val dialogInstance = AlertDialog.Builder(this)
             .setTitle("Plano de fundo")
             .setView(scroll)
             .setPositiveButton("Aplicar", null)
@@ -1348,16 +1348,17 @@ class LauncherActivity : Activity() {
                 releaseUnusedImageAccess()
             }
             .create()
-        dialog.setOnCancelListener {
+        dialog = dialogInstance
+        dialogInstance.setOnCancelListener {
             pendingHomeBackgroundMode = null
             pendingHomeBackgroundPhoto = null
             pendingHomeBackgroundOpacity = null
             releaseUnusedImageAccess()
         }
-        dialog.setOnDismissListener {
+        dialogInstance.setOnDismissListener {
             if (homeBackgroundPreview === preview) homeBackgroundPreview = null
         }
-        dialog.setOnShowListener {
+        dialogInstance.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val photo = pendingHomeBackgroundPhoto ?: boardPhotoUri
                 if (selectedMode in setOf(BackdropMode.PARTITIONED, BackdropMode.FULL_SCREEN) && photo == null) {
@@ -1365,7 +1366,7 @@ class LauncherActivity : Activity() {
                     pendingHomeBackgroundMode = selectedMode
                     pendingHomeBackgroundOpacity = selectedOpacity
                     pickHomeBackgroundPhoto()
-                    dialog.dismiss()
+                    dialogInstance.dismiss()
                     return@setOnClickListener
                 }
                 if (pendingHomeBackgroundPhoto != null) appearance.boardPhoto = pendingHomeBackgroundPhoto.toString()
@@ -1377,10 +1378,10 @@ class LauncherActivity : Activity() {
                 releaseUnusedImageAccess()
                 refreshBackdrops()
                 coordinator.redraw()
-                dialog.dismiss()
+                dialogInstance.dismiss()
             }
         }
-        dialog.show()
+        dialogInstance.show()
     }
 
     private fun showAdvancedHomeBackdropOptions() {
