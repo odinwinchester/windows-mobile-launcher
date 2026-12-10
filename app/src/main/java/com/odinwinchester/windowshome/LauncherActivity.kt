@@ -1360,6 +1360,7 @@ class LauncherActivity : Activity() {
             if (homeBackgroundPreview === preview) homeBackgroundPreview = null
         }
         dialogInstance.setOnShowListener {
+            dialogInstance.window?.setLayout(-1, -1)
             dialogInstance.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val photo = pendingHomeBackgroundPhoto ?: boardPhotoUri
                 if (selectedMode in setOf(BackdropMode.PARTITIONED, BackdropMode.FULL_SCREEN) && photo == null) {
