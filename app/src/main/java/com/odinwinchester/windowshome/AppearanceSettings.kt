@@ -159,8 +159,9 @@ internal class AppearancePreferences(private val store: SharedPreferences) {
     }
 
     var iconStyle: AppIconStyle
-        get() = AppIconStyle.entries.firstOrNull { it.name == store.getString("icon_style", null) }
-            ?: AppIconStyle.default
+        get() = AppIconStyle.entries.firstOrNull {
+            it != AppIconStyle.MINIMAL && it.name == store.getString("icon_style", null)
+        } ?: AppIconStyle.default
         set(value) { store.edit().putString("icon_style", value.name).apply() }
 
     fun customIcon(appKey: String): String? = store.getString("icon_for:$appKey", null)
@@ -208,17 +209,21 @@ internal class AppearanceSettings(
     private val pinSettings: () -> Unit,
     private val requestHome: () -> Unit,
     private val about: () -> Unit,
-    private val configureLiveTile: () -> Unit,
+    private val configureTile: (Kind) -> Unit,
     private val onIconsChanged: () -> Unit,
     private val onWallpaper: () -> Unit,
     private val checkUpdates: () -> Unit,
     private val backup: () -> Unit,
     private val presets: () -> Unit,
-    private val notifications: () -> Unit
+    private val openMosaic: () -> Unit,
+    private val clearMosaic: () -> Unit,
+    private val hasMosaic: () -> Boolean
 ) : Dialog(activity, R.style.AppTheme) {
     private enum class Section(val title: String) {
         SETTINGS("configurações"), PERSONALIZATION("personalização"), START("início"),
-        COLORS("cores"), ICONS("ícones"), LIVE_TILES("live tiles"), SYSTEM("sistema")
+        COLORS("cor de destaque"), ICONS("ícones"), LIVE_TILES("blocos dinâmicos"),
+        PHOTOS("fotos"), SYSTEM("sistema"), MAINTENANCE("cópia de segurança e atualização"),
+        ABOUT("sobre")
     }
 
     private val screenColor = Color.BLACK
@@ -293,33 +298,50 @@ internal class AppearanceSettings(
 
         when (section) {
             Section.SETTINGS -> {
-                category("◈", "Personalização", "Cores, ícones e temas") { open(Section.PERSONALIZATION) }
-                category("▦", "Tela inicial", "Fundo, blocos e widgets") { open(Section.START) }
-                category("▣", "Live Tiles", "Configurar conteúdo dos blocos") { open(Section.LIVE_TILES) }
-                category("▤", "Notificações", "Configurar o acesso às notificações") { dismiss(); notifications() }
-                category("⚙", "Sistema", "Tela inicial padrão") { open(Section.SYSTEM) }
-                action("Configurações do Android") { openAndroidSettings() }
-                category("↥", "Backup", "Exportar e importar preferências") { dismiss(); backup() }
-                category("↻", "Atualizações", "Verificar a versão do Limiar") { dismiss(); checkUpdates() }
-                category("ⓘ", "Sobre o Limiar", "Informações e créditos") { dismiss(); about() }
+                category("◈", "Personalização", "Cor de destaque, ícones e temas") { open(Section.PERSONALIZATION) }
+                category("▦", "Início", "Plano de fundo e organização dos blocos") { open(Section.START) }
+                category("▣", "Blocos dinâmicos", "Fotos, pessoas, calendário, clima e mais") { open(Section.LIVE_TILES) }
+                category("⚙", "Sistema", "Launcher padrão e integração Android") { open(Section.SYSTEM) }
+                category("↻", "Cópia de segurança e atualização", "Exportar, importar e atualizar") { open(Section.MAINTENANCE) }
+                category("ⓘ", "Sobre", "Versão, créditos e informações") { open(Section.ABOUT) }
             }
             Section.PERSONALIZATION -> {
-                action("Cores") { open(Section.COLORS) }
+                action("Cor de destaque") { open(Section.COLORS) }
                 action("Ícones") { open(Section.ICONS) }
-                action("Temas predefinidos") { dismiss(); presets() }
+                action("Temas") { dismiss(); presets() }
             }
             Section.START -> {
-                action("Papel de parede e blocos") { dismiss(); onWallpaper() }
-                action("Editar blocos") { dismiss(); editHome() }
+                action("Plano de fundo") { dismiss(); onWallpaper() }
+                action("Organizar início") { dismiss(); editHome() }
                 action("Adicionar blocos") { dismiss(); addTiles() }
                 action("Fixar Configurações do Limiar") { dismiss(); pinSettings() }
             }
+            Section.LIVE_TILES -> {
+                category("▧", "Fotos", "Galeria e Mosaico") { open(Section.PHOTOS) }
+                category("♙", "Pessoas", "Retratos dos contatos") { dismiss(); configureTile(Kind.PEOPLE) }
+                category("▦", "Calendário", "Próximos compromissos") { dismiss(); configureTile(Kind.CALENDAR) }
+                category("☼", "Clima", "Condições e previsão") { dismiss(); configureTile(Kind.WEATHER) }
+                category("◷", "Relógio", "Hora e alarmes") { dismiss(); configureTile(Kind.CLOCK) }
+                category("▤", "Notificações", "Acesso e conteúdo das notificações") { dismiss(); configureTile(Kind.NOTIFICATIONS) }
+            }
+            Section.PHOTOS -> {
+                action("Fotos da galeria") { dismiss(); configureTile(Kind.PHOTOS) }
+                action("Mosaico") { dismiss(); openMosaic() }
+                if (hasMosaic()) action("Limpar Mosaico") { dismiss(); clearMosaic() }
+                description("O Mosaico revela uma fotografia contínua através dos blocos da tela inicial.")
+            }
             Section.SYSTEM -> {
                 action("Usar como tela inicial") { dismiss(); requestHome() }
+                action("Configurações do Android") { openAndroidSettings() }
             }
+            Section.MAINTENANCE -> {
+                action("Cópia de segurança") { dismiss(); backup() }
+                action("Atualizações") { dismiss(); checkUpdates() }
+            }
+            Section.ABOUT -> action("Informações e créditos") { dismiss(); about() }
             Section.COLORS -> showColors()
             Section.ICONS -> {
-                for (style in AppIconStyle.entries) {
+                for (style in AppIconStyle.entries.filterNot { it == AppIconStyle.MINIMAL }) {
                     val checked = style == preferences.iconStyle
                     action(if (checked) "✓  ${style.label}" else style.label) {
                         preferences.iconStyle = style
@@ -329,7 +351,6 @@ internal class AppearanceSettings(
                 }
                 description("No modo Personalizado, escolha o ícone pelo menu individual do aplicativo.")
             }
-            Section.LIVE_TILES -> action("Configurar conteúdo") { dismiss(); configureLiveTile() }
         }
     }
 

@@ -1190,14 +1190,7 @@ class LauncherActivity : Activity() {
         }
         if (tileId == null) actions += "Opacidade global dos blocos" to { chooseOpacity(null) }
         actions += "Escolher fotografia compartilhada" to { pickBoardPhoto(tileId, true) }
-        if (tileId == null) {
-            actions += "Fotografias animadas compartilhadas" to ::pickSharedPhotos
-            if (appearance.sharedPhotos.isNotEmpty()) actions += "Limpar sequência de fotos animadas" to {
-                appearance.sharedPhotos = emptyList()
-                releaseUnusedImageAccess()
-                render()
-            }
-        }
+        // Animated shared-photo sequences are managed in Configurações > Blocos dinâmicos > Fotos > Mosaico.
         if (appearance.boardPhoto != null) actions += "Remover fotografia compartilhada" to {
             appearance.boardPhoto = null
             refreshBackdrops()
@@ -1403,9 +1396,16 @@ class LauncherActivity : Activity() {
 
     private fun options() {
         AppearanceSettings(this, appearance, ::selectAppearanceColor, ::startEditing,
-            ::addOptions, ::pinSettings, ::requestHomeRole, ::aboutLauncher, ::chooseLiveTile, ::refreshIcons,
+            ::addOptions, ::pinSettings, ::requestHomeRole, ::aboutLauncher,
+            { kind -> activate(Tile(kind = kind)) }, ::refreshIcons,
             { showBackdropOptions(null) }, { updates.show() }, ::showBackupOptions, ::showThemePresets,
-            { activate(Tile(kind = Kind.NOTIFICATIONS)) }).show()
+            ::pickSharedPhotos, ::clearSharedPhotos, { appearance.sharedPhotos.isNotEmpty() }).show()
+    }
+
+    private fun clearSharedPhotos() {
+        appearance.sharedPhotos = emptyList()
+        releaseUnusedImageAccess()
+        render()
     }
 
     private fun startEditing() {
