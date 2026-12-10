@@ -1285,6 +1285,16 @@ class LauncherActivity : Activity() {
         }
         panel.addView(group)
         panel.addView(Button(this).apply {
+            text = "Mais opções de fundo"
+            isAllCaps = false
+            setOnClickListener {
+                pendingHomeBackgroundMode = selectedMode
+                pendingHomeBackgroundOpacity = selectedOpacity
+                dialog.dismiss()
+                showAdvancedHomeBackdropOptions()
+            }
+        })
+        panel.addView(Button(this).apply {
             text = "Escolher fotografia"
             isAllCaps = false
             setOnClickListener {
@@ -1370,6 +1380,44 @@ class LauncherActivity : Activity() {
             }
         }
         dialog.show()
+    }
+
+    private fun showAdvancedHomeBackdropOptions() {
+        val actions = mutableListOf<Pair<String, () -> Unit>>()
+        actions += "Cor do fundo" to {
+            showColorGrid("Cor do fundo", solidTileColors.map { it.name to it.argb },
+                appearance.backgroundColor) { color ->
+                appearance.backgroundColor = color ?: Color.BLACK
+                appearance.showSystemWallpaper = false
+                refreshWindowWallpaper()
+            }
+        }
+        if (appearance.boardPhoto != null) actions += "Remover fotografia salva" to {
+            appearance.boardPhoto = null
+            appearance.setHomeBackdrop(BackdropMode.SOLID)
+            releaseUnusedImageAccess()
+            refreshBackdrops()
+        }
+        actions += "Remover papel de parede" to {
+            appearance.removeWallpaper()
+            appearance.setHomeBackdrop(BackdropMode.SOLID)
+            releaseUnusedImageAccess()
+            refreshBackdrops()
+        }
+        actions += "Restaurar fundo preto" to {
+            appearance.backgroundColor = Color.BLACK
+            appearance.showSystemWallpaper = false
+            appearance.setHomeBackdrop(BackdropMode.SOLID)
+            refreshBackdrops()
+        }
+        actions += "Usar plano de fundo do Android" to {
+            appearance.showSystemWallpaper = true
+            appearance.setHomeBackdrop(BackdropMode.TRANSPARENT)
+            refreshWindowWallpaper()
+            runCatching { startActivity(Intent(Intent.ACTION_SET_WALLPAPER)) }
+                .onFailure { toast("Seletor de papel de parede indisponível") }
+        }
+        metroMenu("Outras opções de fundo", actions)
     }
 
     @Suppress("DEPRECATION")
