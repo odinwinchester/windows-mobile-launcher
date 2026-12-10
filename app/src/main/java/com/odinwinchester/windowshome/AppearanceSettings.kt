@@ -152,9 +152,17 @@ internal class AppearancePreferences(private val store: SharedPreferences) {
     }
 
     fun setOpacity(tileId: String?, percentage: Int?) {
-        val key = if (tileId == null) "home_opacity" else "opacity:$tileId"
         val edit = store.edit()
-        if (percentage == null) edit.remove(key) else edit.putInt(key, percentage.coerceIn(0, 100))
+        if (tileId == null) {
+            // A global adjustment takes control back from every previous per-tile override.
+            store.all.keys.filter { it.startsWith("opacity:") }.forEach(edit::remove)
+            if (percentage == null) edit.remove("home_opacity")
+            else edit.putInt("home_opacity", percentage.coerceIn(0, 100))
+        } else {
+            val key = "opacity:$tileId"
+            if (percentage == null) edit.remove(key)
+            else edit.putInt(key, percentage.coerceIn(0, 100))
+        }
         edit.apply()
     }
 

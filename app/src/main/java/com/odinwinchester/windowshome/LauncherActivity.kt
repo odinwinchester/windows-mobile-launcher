@@ -1196,7 +1196,6 @@ class LauncherActivity : Activity() {
             if (mode == BackdropMode.PARTITIONED && boardPhotoUri == null) pickBoardPhoto(tileId, true)
             else setBackdrop(tileId, mode)
         }
-        if (tileId == null) actions += "Opacidade global dos blocos" to { chooseOpacity(null) }
         actions += "Escolher fotografia compartilhada" to { pickBoardPhoto(tileId, true) }
         // Animated shared-photo sequences are managed in Configurações > Blocos dinâmicos > Fotos > Mosaico.
         if (appearance.boardPhoto != null) actions += "Remover fotografia compartilhada" to {
@@ -1247,10 +1246,11 @@ class LauncherActivity : Activity() {
         }
         box.addView(current)
         box.addView(slider)
-        val dialog = AlertDialog.Builder(this).setTitle("Opacidade dos blocos transparentes").setView(box)
+        val title = if (tileId == null) "Transparência global" else "Transparência do bloco"
+        val dialog = AlertDialog.Builder(this).setTitle(title).setView(box)
             .setPositiveButton("Aplicar") { _, _ -> appearance.setOpacity(tileId, slider.progress); refreshBackdrops() }
             .setNegativeButton("Cancelar", null)
-        if (tileId != null) dialog.setNeutralButton("Herdar opacidade") { _, _ ->
+        if (tileId != null) dialog.setNeutralButton("Usar transparência global") { _, _ ->
             appearance.setOpacity(tileId, null)
             refreshBackdrops()
         }
@@ -1585,7 +1585,7 @@ class LauncherActivity : Activity() {
             "Redimensionar" to { chooseTileSize(tile) },
             "Mover por coordenadas" to { moveTile(tile) },
             "Cor do bloco" to { chooseIndividualColor(tile) },
-            "Opacidade do bloco" to { chooseOpacity(tile.id) },
+            "Transparência do bloco" to { chooseOpacity(tile.id) },
             "Aparência do bloco" to { showBackdropOptions(tile.id) },
             "Escolher imagem" to { pickPhotos(tile.id) },
             "Remover imagem" to { replace(tile.copy(image = null)) },
