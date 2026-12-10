@@ -587,12 +587,20 @@ class LauncherActivity : Activity() {
             faces.forEach { face ->
                 face.setSharedPhotoFrameProvider { now ->
                     val frame = sharedPhotoController?.frame(face.tile.id, now)
-                    if (frame != null && frame.photoIndex != activeSharedPhotoIndex) {
+                    val roundActive = frame?.roundActive
+                        ?: (sharedPhotoController?.isRoundActive(now) == true)
+                    if (roundActive && frame != null && frame.phase == SharedPhotoPhase.ENTERING &&
+                        frame.photoIndex != activeSharedPhotoIndex) {
                         activeSharedPhotoIndex = frame.photoIndex
                         photoLayer.configure(
                             sharedPhotoUris.getOrNull(frame.photoIndex), gridWidth, gridHeight, inset, photoWindows
                         )
                         photoLayer.showPhoto()
+                    } else if (!roundActive && activeSharedPhotoIndex >= 0) {
+                        // Hide only after the final participant has completed its exit.
+                        // The next image is not exposed until the next entrance begins.
+                        photoLayer.hidePhoto()
+                        activeSharedPhotoIndex = -1
                     }
                     frame
                 }

@@ -1,6 +1,7 @@
 package com.odinwinchester.windowshome
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -152,8 +153,8 @@ class SharedPhotoRoundControllerTest {
         assertEquals(2L, controller.currentRound(roundOneEnd))
         assertNotNull(controller.frame("offscreen", roundOneEnd))
         val roundTwoDue = maxOf(
-            roundOneEnd + config.intervalMillis + SharedPhotoRoundController.staggerFor("visible"),
-            roundOneEnd + config.intervalMillis + SharedPhotoRoundController.staggerFor("offscreen")
+            roundOneEnd + config.sharedPhotoPauseMillis + SharedPhotoRoundController.staggerFor("visible"),
+            roundOneEnd + config.sharedPhotoPauseMillis + SharedPhotoRoundController.staggerFor("offscreen")
         )
         val secondRoundEnd = roundTwoDue + config.durationMillis + config.sharedPhotoHoldMillis +
             config.durationMillis * 2
@@ -242,4 +243,34 @@ class SharedPhotoRoundControllerTest {
         assertEquals(1, controller.currentPhotoIndex(firstExitEnd + config.durationMillis))
     }
 
+
+    @Test
+    fun globalPhotoPhaseWaitsForEveryExitThenUsesIndependentRestPause() {
+        val config = TileMotionConfig(
+            durationMillis = 200L,
+            intervalMillis = 1_000L,
+            sharedPhotoHoldMillis = 500L,
+            sharedPhotoPauseMillis = 8_000L
+        )
+        val controller = SharedPhotoRoundController(
+            linkedMapOf("first" to config, "second" to config), 2, 0L
+        )
+        val firstDue = controller.dueAt("first")!!
+        val secondDue = controller.dueAt("second")!!
+        val firstId = if (firstDue <= secondDue) "first" else "second"
+        val secondId = if (firstId == "first") "second" else "first"
+        val entranceEnd = maxOf(firstDue, secondDue) + config.durationMillis
+        val exitStart = entranceEnd + config.sharedPhotoHoldMillis
+        val firstExitEnd = exitStart + config.durationMillis
+        val allExitsEnd = firstExitEnd + config.durationMillis
+
+        assertTrue(controller.frame(firstId, firstDue)!!.roundActive)
+        assertTrue(controller.frame(firstId, firstExitEnd)!!.roundActive)
+        assertEquals(SharedPhotoPhase.COMPLETE, controller.frame(firstId, firstExitEnd)!!.phase)
+        assertEquals(SharedPhotoPhase.EXITING, controller.frame(secondId, firstExitEnd)!!.phase)
+        assertFalse(controller.frame(firstId, allExitsEnd)!!.roundActive)
+        assertEquals(allExitsEnd + config.sharedPhotoPauseMillis +
+            SharedPhotoRoundController.staggerFor(firstId), controller.dueAt(firstId))
+    }
+    
 }

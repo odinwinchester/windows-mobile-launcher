@@ -11,7 +11,8 @@ data class SharedPhotoTileFrame(
     val progress: Float,
     val effects: List<TileMotionEffect>,
     val exitEffects: List<TileMotionEffect>,
-    val direction: TileMotionDirection
+    val direction: TileMotionDirection,
+    val roundActive: Boolean = false
 )
 
 /**
@@ -132,10 +133,31 @@ internal class SharedPhotoRoundController(
             round = round,
             phase = phase,
             progress = progress,
+            roundActive = isRoundActiveAt(participants, time),
             effects = schedule.config.effects,
             exitEffects = schedule.config.photoExitEffects,
             direction = schedule.config.direction
         )
+    }
+
+    internal fun isRoundActive(now: Long): Boolean {
+        advance(now)
+        return isRoundActiveAt(orderedParticipants(), lastNow)
+    }
+
+    private fun isRoundActiveAt(
+        participants: List<Pair<String, TileSchedule>>,
+        time: Long
+    ): Boolean {
+        if (photoCount == 0 || participants.isEmpty()) return false
+        val firstEntrance = participants.minOf { it.second.dueAt }
+        val compositionComplete = participants.maxOf {
+            it.second.dueAt + it.second.config.durationMillis
+        }
+        val hold = participants.maxOf { it.second.config.sharedPhotoHoldMillis }
+        val allExitsComplete = compositionComplete + hold +
+            participants.sumOf { it.second.config.durationMillis }
+        return time >= firstEntrance && time < allExitsComplete
     }
 
     fun currentPhotoIndex(now: Long): Int {
@@ -189,7 +211,7 @@ internal class SharedPhotoRoundController(
             roundParticipants.clear()
             roundParticipants.addAll(visibleTiles)
             tiles.forEach { (id, schedule) ->
-                schedule.dueAt = nextRoundAt + schedule.config.intervalMillis + staggerFor(id)
+                schedule.dueAt = nextRoundAt + schedule.config.sharedPhotoPauseMillis + staggerFor(id)
             }
             if (roundParticipants.isEmpty()) return
             catchUpRounds++
