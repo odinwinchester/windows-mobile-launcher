@@ -6,7 +6,8 @@ import android.graphics.Paint
 import android.graphics.RectF
 
 internal enum class BackdropMode(val label: String) {
-    SOLID("Cor sólida"), TRANSPARENT("Transparência"), PARTITIONED("Imagem contínua de fundo")
+    SOLID("Nenhuma"), TRANSPARENT("Transparência"), PARTITIONED("Imagem nos blocos"),
+    FULL_SCREEN("Imagem em tela inteira")
 }
 
 internal fun backdropMode(global: BackdropMode, override: String?): BackdropMode =
@@ -51,13 +52,18 @@ internal class TileBackdrop(
                 }
                 paint.alpha = 255
                 canvas.drawBitmap(bitmap, null, destination, paint)
-                paint.color = 0x44000000
+                // The tile color acts as the Lumia-style translucent tint over
+                // the shared photograph; the same opacity control drives it.
+                paint.color = color
+                paint.alpha = backdropAlpha(opacity)
                 canvas.drawRect(bounds, paint)
                 return
             }
         }
         paint.color = color
-        if (!locked && mode == BackdropMode.TRANSPARENT) paint.alpha = backdropAlpha(opacity)
+        paint.alpha = if (!locked && mode in setOf(
+                BackdropMode.TRANSPARENT, BackdropMode.PARTITIONED, BackdropMode.FULL_SCREEN
+            )) backdropAlpha(opacity) else 255
         canvas.drawRect(bounds, paint)
     }
 }
