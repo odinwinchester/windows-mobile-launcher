@@ -1206,7 +1206,7 @@ class LauncherActivity : Activity() {
         }
         val actions = mutableListOf<Pair<String, () -> Unit>>()
         if (tileId != null) actions += "Herdar aparência global" to { setBackdrop(tileId, null) }
-        for (mode in BackdropMode.entries) actions += mode.label to {
+        for (mode in BackdropMode.entries.filterNot { it == BackdropMode.FULL_SCREEN }) actions += mode.label to {
             if (mode == BackdropMode.PARTITIONED && boardPhotoUri == null) pickBoardPhoto(tileId, true)
             else setBackdrop(tileId, mode)
         }
@@ -1245,6 +1245,7 @@ class LauncherActivity : Activity() {
     }
 
     private fun showHomeBackgroundSettings() {
+        lateinit var dialog: AlertDialog
         if (pendingHomeBackgroundMode == null) pendingHomeBackgroundMode = appearance.homeBackdrop
         if (pendingHomeBackgroundPhoto == null) pendingHomeBackgroundPhoto = boardPhotoUri
         if (pendingHomeBackgroundOpacity == null) pendingHomeBackgroundOpacity = appearance.opacity()
@@ -1292,6 +1293,7 @@ class LauncherActivity : Activity() {
             setOnClickListener {
                 pendingHomeBackgroundMode = selectedMode
                 pendingHomeBackgroundOpacity = selectedOpacity
+                dialog.dismiss()
                 pickHomeBackgroundPhoto()
             }
         })
@@ -1326,7 +1328,7 @@ class LauncherActivity : Activity() {
         }
         panel.addView(slider)
         val scroll = ScrollView(this).apply { addView(panel) }
-        val dialog = AlertDialog.Builder(this)
+        dialog = AlertDialog.Builder(this)
             .setTitle("Plano de fundo")
             .setView(scroll)
             .setPositiveButton("Aplicar", null)
