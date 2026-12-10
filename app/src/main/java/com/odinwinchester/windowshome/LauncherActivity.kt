@@ -1389,6 +1389,7 @@ class LauncherActivity : Activity() {
                 appearance.backgroundColor) { color ->
                 appearance.backgroundColor = color ?: Color.BLACK
                 appearance.showSystemWallpaper = false
+                appearance.setHomeBackdrop(BackdropMode.SOLID)
                 refreshWindowWallpaper()
             }
         }
