@@ -1277,15 +1277,10 @@ class LauncherActivity : Activity() {
         }
         val radios = choices.map { (mode, title) ->
             android.widget.RadioButton(this).apply {
+                id = View.generateViewId()
                 text = title
                 textSize = 15f
                 setTextColor(Color.WHITE)
-                isChecked = mode == selectedMode
-                setOnClickListener {
-                    selectedMode = mode
-                    pendingHomeBackgroundMode = mode
-                    preview.update(mode, selectedOpacity, selectedColor)
-                }
             }.also(group::addView)
         }
         panel.addView(group)
@@ -1328,6 +1323,7 @@ class LauncherActivity : Activity() {
                 preview.update(selectedMode, selectedOpacity, selectedColor)
             }
         }
+        choices.indexOfFirst { it.first == selectedMode }.takeIf { it >= 0 }?.let { group.check(radios[it].id) }
         panel.addView(slider)
         val scroll = ScrollView(this).apply { addView(panel) }
         dialog = AlertDialog.Builder(this)
@@ -1338,12 +1334,14 @@ class LauncherActivity : Activity() {
                 pendingHomeBackgroundMode = null
                 pendingHomeBackgroundPhoto = null
                 pendingHomeBackgroundOpacity = null
+                releaseUnusedImageAccess()
             }
             .create()
         dialog.setOnCancelListener {
             pendingHomeBackgroundMode = null
             pendingHomeBackgroundPhoto = null
             pendingHomeBackgroundOpacity = null
+            releaseUnusedImageAccess()
         }
         dialog.setOnDismissListener {
             if (homeBackgroundPreview === preview) homeBackgroundPreview = null
