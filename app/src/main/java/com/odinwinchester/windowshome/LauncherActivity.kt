@@ -1741,7 +1741,7 @@ class LauncherActivity : Activity() {
                 appearance.sharedPhotos = verified.map(Uri::toString)
                 releaseUnusedImageAccess()
                 render()
-                toast("${verified.size} foto(s) adicionada(s) à sequência animada")
+                toast("${verified.size} foto(s) adicionada(s) ao Mosaico")
             }
             return
         }
