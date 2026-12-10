@@ -1370,7 +1370,7 @@ class LauncherActivity : Activity() {
                     return@setOnClickListener
                 }
                 pendingHomeBackgroundPhoto?.let { appearance.boardPhoto = it.toString() }
-                appearance.setHomeBackdrop(selectedMode)
+                appearance.applyHomeBackdrop(selectedMode)
                 appearance.setOpacity(null, selectedOpacity)
                 pendingHomeBackgroundMode = null
                 pendingHomeBackgroundPhoto = null
