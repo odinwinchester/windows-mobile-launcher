@@ -116,7 +116,7 @@ class AppearancePreferencesTest {
         val values = mutableMapOf<String, Any>()
         val prefs = AppearancePreferences(fakeStore(values))
         prefs.setMode("tile-a", BackdropMode.TRANSPARENT)
-        prefs.setHomeBackdrop(BackdropMode.FULL_SCREEN)
+        prefs.applyHomeBackdrop(BackdropMode.FULL_SCREEN)
 
         val reopened = AppearancePreferences(fakeStore(values))
         assertEquals(BackdropMode.FULL_SCREEN, reopened.homeBackdrop)
