@@ -14,6 +14,7 @@ class TileBackdropTest {
     @Test fun explicitModesOverrideAndUnknownValuesInherit() {
         assertEquals(BackdropMode.SOLID, backdropMode(BackdropMode.TRANSPARENT, "SOLID"))
         assertEquals(BackdropMode.PARTITIONED, backdropMode(BackdropMode.PARTITIONED, null))
+        assertEquals(BackdropMode.FULL_SCREEN, backdropMode(BackdropMode.SOLID, "FULL_SCREEN"))
         assertEquals(BackdropMode.SOLID, backdropMode(BackdropMode.SOLID, "invalid"))
     }
 
