@@ -56,16 +56,22 @@ class AppearancePreferencesTest {
             reset.filter { it.color != null }.map(Tile::kind))
     }
 
-    @Test fun globalOpacityRemainsTheFallbackWhileIndividualOverridesStayIndependent() {
+    @Test fun changingGlobalOpacityClearsOldOverridesAndAllowsNewIndividualValues() {
         val values = mutableMapOf<String, Any>()
         val prefs = AppearancePreferences(fakeStore(values))
         prefs.setOpacity(null, 35)
         prefs.setOpacity("tile-a", 82)
         prefs.setOpacity(null, 48)
+
         val reopened = AppearancePreferences(fakeStore(values))
         assertEquals(48, reopened.opacity())
-        assertEquals(82, reopened.opacity("tile-a"))
+        assertEquals(48, reopened.opacity("tile-a"))
         assertEquals(48, reopened.opacity("tile-b"))
+
+        reopened.setOpacity("tile-a", 82)
+        val customized = AppearancePreferences(fakeStore(values))
+        assertEquals(82, customized.opacity("tile-a"))
+        assertEquals(48, customized.opacity("tile-b"))
     }
 
     @Test fun bothPickersUseTheExactMicrosoftColorsAndKeepTheLimiarColors() {
@@ -104,6 +110,17 @@ class AppearancePreferencesTest {
         assertEquals("content://board", reopened.boardPhoto)
         assertEquals(BackdropMode.TRANSPARENT, reopened.mode(tile.id))
         assertEquals(255, backdropAlpha(reopened.opacity(tile.id)))
+    }
+
+    @Test fun globalHomeBackdropClearsOldPerTileModes() {
+        val values = mutableMapOf<String, Any>()
+        val prefs = AppearancePreferences(fakeStore(values))
+        prefs.setMode("tile-a", BackdropMode.TRANSPARENT)
+        prefs.applyHomeBackdrop(BackdropMode.FULL_SCREEN)
+
+        val reopened = AppearancePreferences(fakeStore(values))
+        assertEquals(BackdropMode.FULL_SCREEN, reopened.homeBackdrop)
+        assertEquals(BackdropMode.FULL_SCREEN, reopened.mode("tile-a"))
     }
 
     @Test fun removingWallpaperPreservesTilePersonalizationAndPersistsBlack() {
@@ -176,6 +193,7 @@ class AppearancePreferencesTest {
         return proxy(SharedPreferences::class.java) { _, method, args ->
             when (method) {
                 "contains" -> values.containsKey(args[0] as String)
+                "getAll" -> values.toMap()
                 "getInt", "getString", "getBoolean" -> values[args[0] as String] ?: args[1]
                 "edit" -> editor
                 else -> error(method)

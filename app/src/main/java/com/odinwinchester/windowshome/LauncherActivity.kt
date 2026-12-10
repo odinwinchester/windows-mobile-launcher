@@ -92,6 +92,10 @@ class LauncherActivity : Activity() {
     private var pendingBoardPhotoTile: String? = null
     private var forcePartitionOnPick = false
     private var boardPhotoUri: Uri? = null
+    private var pendingHomeBackgroundMode: BackdropMode? = null
+    private var pendingHomeBackgroundPhoto: Uri? = null
+    private var pendingHomeBackgroundOpacity: Int? = null
+    private var homeBackgroundPreview: HomeBackgroundPreviewView? = null
     private var homeScroll = 0
     private val tileVisualStates = mutableMapOf<String, TileVisualState>()
     private var photoForTile: String? = null
@@ -219,6 +223,8 @@ class LauncherActivity : Activity() {
             if (running) {
                 coordinator.redraw()
                 sharedPhotoLayer?.invalidate()
+                homeBackgroundPreview?.invalidate()
+                root.invalidate()
             }
         }
         weather = Weather(prefs) {
@@ -263,6 +269,7 @@ class LauncherActivity : Activity() {
         super.onResume()
         running = true
         releaseUnusedImageAccess()
+        refreshWindowWallpaper()
         NoticeFeed.changed = { runOnUiThread { if (running) coordinator.redraw() } }
         refreshApps()
         refreshVisibleData()
@@ -587,12 +594,20 @@ class LauncherActivity : Activity() {
             faces.forEach { face ->
                 face.setSharedPhotoFrameProvider { now ->
                     val frame = sharedPhotoController?.frame(face.tile.id, now)
-                    if (frame != null && frame.photoIndex != activeSharedPhotoIndex) {
+                    val roundActive = frame?.roundActive
+                        ?: (sharedPhotoController?.isRoundActive(now) == true)
+                    if (roundActive && frame != null && frame.phase == SharedPhotoPhase.ENTERING &&
+                        frame.photoIndex != activeSharedPhotoIndex) {
                         activeSharedPhotoIndex = frame.photoIndex
                         photoLayer.configure(
                             sharedPhotoUris.getOrNull(frame.photoIndex), gridWidth, gridHeight, inset, photoWindows
                         )
                         photoLayer.showPhoto()
+                    } else if (!roundActive && activeSharedPhotoIndex >= 0) {
+                        // Hide only after the final participant has completed its exit.
+                        // The next image is not exposed until the next entrance begins.
+                        photoLayer.hidePhoto()
+                        activeSharedPhotoIndex = -1
                     }
                     frame
                 }
@@ -1151,15 +1166,20 @@ class LauncherActivity : Activity() {
         tiles.firstOrNull { it.id == selectedTile }?.let { selected ->
             add("Opções avançadas do bloco" to { editTile(selected) })
         }
-        add("Papel de parede e blocos" to { showBackdropOptions(null) })
+        add("Plano de fundo" to { showHomeBackgroundSettings() })
         add("Preferências do Limiar" to ::options)
         add("Concluir edição" to ::goBack)
     })
 
     private fun refreshWindowWallpaper() {
+        val flag = android.view.WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER
+        if (appearance.homeBackdrop == BackdropMode.FULL_SCREEN && boardPhotoUri != null) {
+            window.clearFlags(flag)
+            root.background = HomePhotoDrawable { boardPhotoUri?.let { data.image(it, 1200) } }
+            return
+        }
         val transparent = appearance.homeBackdrop == BackdropMode.TRANSPARENT ||
             tiles.any { appearance.mode(it.id) == BackdropMode.TRANSPARENT }
-        val flag = android.view.WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER
         if (transparent && appearance.showSystemWallpaper) {
             window.addFlags(flag)
             root.background = wallpaperContrast
@@ -1182,23 +1202,19 @@ class LauncherActivity : Activity() {
     }
 
     private fun showBackdropOptions(tileId: String?) {
+        if (tileId == null) {
+            showHomeBackgroundSettings()
+            return
+        }
         val actions = mutableListOf<Pair<String, () -> Unit>>()
         if (tileId != null) actions += "Herdar aparência global" to { setBackdrop(tileId, null) }
-        for (mode in BackdropMode.entries) actions += mode.label to {
+        for (mode in BackdropMode.entries.filterNot { it == BackdropMode.FULL_SCREEN }) actions += mode.label to {
             if (mode == BackdropMode.PARTITIONED && boardPhotoUri == null) pickBoardPhoto(tileId, true)
             else setBackdrop(tileId, mode)
         }
-        if (tileId == null) actions += "Opacidade global dos blocos" to { chooseOpacity(null) }
-        actions += "Escolher fotografia compartilhada" to { pickBoardPhoto(tileId, true) }
-        if (tileId == null) {
-            actions += "Fotografias animadas compartilhadas" to ::pickSharedPhotos
-            if (appearance.sharedPhotos.isNotEmpty()) actions += "Limpar sequência de fotos animadas" to {
-                appearance.sharedPhotos = emptyList()
-                releaseUnusedImageAccess()
-                render()
-            }
-        }
-        if (appearance.boardPhoto != null) actions += "Remover fotografia compartilhada" to {
+        actions += "Escolher imagem de fundo" to { pickBoardPhoto(tileId, true) }
+        // Animated shared-photo sequences are managed in Configurações > Blocos dinâmicos > Fotos > Mosaico.
+        if (appearance.boardPhoto != null) actions += "Remover fotografia de fundo" to {
             appearance.boardPhoto = null
             refreshBackdrops()
         }
@@ -1220,14 +1236,202 @@ class LauncherActivity : Activity() {
                 appearance.showSystemWallpaper = false
                 refreshWindowWallpaper()
             }
-            actions += "Usar papel de parede do Android" to {
+            actions += "Usar plano de fundo do Android" to {
                 appearance.showSystemWallpaper = true
                 refreshWindowWallpaper()
                 runCatching { startActivity(Intent(Intent.ACTION_SET_WALLPAPER)) }
                     .onFailure { toast("Seletor de papel de parede indisponível") }
             }
         }
-        metroMenu(if (tileId == null) "Papel de parede e blocos" else "Aparência do bloco", actions)
+        metroMenu(if (tileId == null) "Plano de fundo" else "Aparência do bloco", actions)
+    }
+
+    private fun showHomeBackgroundSettings() {
+        var dialog: AlertDialog? = null
+        if (pendingHomeBackgroundMode == null) pendingHomeBackgroundMode = appearance.homeBackdrop
+        if (pendingHomeBackgroundPhoto == null) pendingHomeBackgroundPhoto = boardPhotoUri
+        if (pendingHomeBackgroundOpacity == null) pendingHomeBackgroundOpacity = appearance.opacity()
+
+        var selectedMode = pendingHomeBackgroundMode ?: BackdropMode.SOLID
+        var selectedOpacity = pendingHomeBackgroundOpacity ?: appearance.opacity()
+        val selectedColor = appearance.tileColor ?: 0xff0063b1.toInt()
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), dp(12))
+            setBackgroundColor(Color.BLACK)
+        }
+        val preview = HomeBackgroundPreviewView(this, selectedMode, {
+            (pendingHomeBackgroundPhoto ?: boardPhotoUri)?.let { data.image(it, 900) }
+        }, selectedOpacity, selectedColor).also { homeBackgroundPreview = it }
+        panel.addView(preview, LinearLayout.LayoutParams(-1, dp(190)))
+        panel.addView(label("Escolher estilo", 17f).apply {
+            setPadding(0, dp(14), 0, dp(4))
+        })
+        val choices = homeBackdropChoices
+        val group = android.widget.RadioGroup(this).apply {
+            orientation = android.widget.RadioGroup.VERTICAL
+        }
+        val radios = choices.map { (mode, title) ->
+            android.widget.RadioButton(this).apply {
+                id = View.generateViewId()
+                text = title
+                textSize = 15f
+                setTextColor(Color.WHITE)
+            }.also(group::addView)
+        }
+        panel.addView(group)
+        panel.addView(Button(this).apply {
+            text = "Mais opções de fundo"
+            isAllCaps = false
+            setOnClickListener {
+                pendingHomeBackgroundMode = null
+                pendingHomeBackgroundPhoto = null
+                pendingHomeBackgroundOpacity = null
+                releaseUnusedImageAccess()
+                dialog?.dismiss()
+                showAdvancedHomeBackdropOptions()
+            }
+        })
+        panel.addView(Button(this).apply {
+            text = "Escolher fotografia"
+            isAllCaps = false
+            setOnClickListener {
+                pendingHomeBackgroundMode = selectedMode
+                pendingHomeBackgroundOpacity = selectedOpacity
+                dialog?.dismiss()
+                pickHomeBackgroundPhoto()
+            }
+        })
+        panel.addView(label("Transparência dos blocos", 15f).apply {
+            setPadding(0, dp(12), 0, 0)
+        })
+        val opacityLabel = label("$selectedOpacity%", 14f)
+        panel.addView(opacityLabel)
+        val slider = android.widget.SeekBar(this).apply {
+            max = 100
+            progress = selectedOpacity
+            isEnabled = selectedMode != BackdropMode.SOLID
+            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: android.widget.SeekBar, value: Int, fromUser: Boolean) {
+                    selectedOpacity = value
+                    pendingHomeBackgroundOpacity = value
+                    opacityLabel.text = "$value%"
+                    preview.update(selectedMode, value, selectedColor)
+                }
+                override fun onStartTrackingTouch(bar: android.widget.SeekBar) = Unit
+                override fun onStopTrackingTouch(bar: android.widget.SeekBar) = Unit
+            })
+        }
+        group.setOnCheckedChangeListener { _, checkedId ->
+            val index = radios.indexOfFirst { it.id == checkedId }
+            if (index >= 0) {
+                selectedMode = choices[index].first
+                pendingHomeBackgroundMode = selectedMode
+                slider.isEnabled = selectedMode != BackdropMode.SOLID
+                preview.update(selectedMode, selectedOpacity, selectedColor)
+            }
+        }
+        choices.indexOfFirst { it.first == selectedMode }.takeIf { it >= 0 }?.let { group.check(radios[it].id) }
+        panel.addView(slider)
+        val scroll = ScrollView(this).apply { addView(panel) }
+        val dialogInstance = AlertDialog.Builder(this)
+            .setTitle("Plano de fundo")
+            .setView(scroll)
+            .setPositiveButton("Aplicar", null)
+            .setNegativeButton("Cancelar") { _, _ ->
+                pendingHomeBackgroundMode = null
+                pendingHomeBackgroundPhoto = null
+                pendingHomeBackgroundOpacity = null
+                releaseUnusedImageAccess()
+            }
+            .create()
+        dialog = dialogInstance
+        dialogInstance.setOnCancelListener {
+            pendingHomeBackgroundMode = null
+            pendingHomeBackgroundPhoto = null
+            pendingHomeBackgroundOpacity = null
+            releaseUnusedImageAccess()
+        }
+        dialogInstance.setOnDismissListener {
+            if (homeBackgroundPreview === preview) homeBackgroundPreview = null
+        }
+        dialogInstance.setOnShowListener {
+            dialogInstance.window?.setLayout(-1, -1)
+            dialogInstance.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val photo = pendingHomeBackgroundPhoto ?: boardPhotoUri
+                if (selectedMode in setOf(BackdropMode.PARTITIONED, BackdropMode.FULL_SCREEN) && photo == null) {
+                    toast("Escolha uma fotografia primeiro")
+                    pendingHomeBackgroundMode = selectedMode
+                    pendingHomeBackgroundOpacity = selectedOpacity
+                    dialogInstance.dismiss()
+                    pickHomeBackgroundPhoto()
+                    return@setOnClickListener
+                }
+                pendingHomeBackgroundPhoto?.let { appearance.boardPhoto = it.toString() }
+                appearance.showSystemWallpaper = usesSystemWallpaper(selectedMode)
+                appearance.applyHomeBackdrop(selectedMode)
+                appearance.setOpacity(null, selectedOpacity)
+                pendingHomeBackgroundMode = null
+                pendingHomeBackgroundPhoto = null
+                pendingHomeBackgroundOpacity = null
+                releaseUnusedImageAccess()
+                refreshBackdrops()
+                coordinator.redraw()
+                dialogInstance.dismiss()
+            }
+        }
+        dialogInstance.show()
+    }
+
+    private fun showAdvancedHomeBackdropOptions() {
+        val actions = mutableListOf<Pair<String, () -> Unit>>()
+        actions += "Cor do fundo" to {
+            showColorGrid("Cor do fundo", solidTileColors.map { it.name to it.argb },
+                appearance.backgroundColor) { color ->
+                appearance.backgroundColor = color ?: Color.BLACK
+                appearance.showSystemWallpaper = false
+                appearance.applyHomeBackdrop(BackdropMode.SOLID)
+                refreshWindowWallpaper()
+            }
+        }
+        if (appearance.boardPhoto != null) actions += "Remover fotografia salva" to {
+            appearance.boardPhoto = null
+            appearance.applyHomeBackdrop(BackdropMode.SOLID)
+            releaseUnusedImageAccess()
+            refreshBackdrops()
+        }
+        actions += "Remover papel de parede" to {
+            appearance.removeWallpaper()
+            appearance.applyHomeBackdrop(BackdropMode.SOLID)
+            releaseUnusedImageAccess()
+            refreshBackdrops()
+        }
+        actions += "Restaurar fundo preto" to {
+            appearance.backgroundColor = Color.BLACK
+            appearance.showSystemWallpaper = false
+            appearance.applyHomeBackdrop(BackdropMode.SOLID)
+            refreshBackdrops()
+        }
+        actions += "Usar plano de fundo do Android" to {
+            appearance.showSystemWallpaper = true
+            appearance.applyHomeBackdrop(BackdropMode.TRANSPARENT)
+            refreshWindowWallpaper()
+            runCatching { startActivity(Intent(Intent.ACTION_SET_WALLPAPER)) }
+                .onFailure { toast("Seletor de papel de parede indisponível") }
+        }
+        metroMenu("Outras opções de fundo", actions)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun pickHomeBackgroundPhoto() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*")
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        runCatching { startActivityForResult(intent, 46) }
+            .onFailure {
+                toast("Seletor de imagens indisponível")
+                showHomeBackgroundSettings()
+            }
     }
 
     private fun chooseOpacity(tileId: String?) {
@@ -1246,10 +1450,11 @@ class LauncherActivity : Activity() {
         }
         box.addView(current)
         box.addView(slider)
-        val dialog = AlertDialog.Builder(this).setTitle("Opacidade dos blocos transparentes").setView(box)
+        val title = if (tileId == null) "Transparência global" else "Transparência do bloco"
+        val dialog = AlertDialog.Builder(this).setTitle(title).setView(box)
             .setPositiveButton("Aplicar") { _, _ -> appearance.setOpacity(tileId, slider.progress); refreshBackdrops() }
             .setNegativeButton("Cancelar", null)
-        if (tileId != null) dialog.setNeutralButton("Herdar opacidade") { _, _ ->
+        if (tileId != null) dialog.setNeutralButton("Usar transparência global") { _, _ ->
             appearance.setOpacity(tileId, null)
             refreshBackdrops()
         }
@@ -1257,7 +1462,7 @@ class LauncherActivity : Activity() {
     }
 
     @Suppress("DEPRECATION")
-    private fun pickSharedPhotos() {
+    private fun pickMosaicPhotos() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*")
             .addCategory(Intent.CATEGORY_OPENABLE)
             .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
@@ -1403,9 +1608,16 @@ class LauncherActivity : Activity() {
 
     private fun options() {
         AppearanceSettings(this, appearance, ::selectAppearanceColor, ::startEditing,
-            ::addOptions, ::pinSettings, ::requestHomeRole, ::aboutLauncher, ::chooseLiveTile, ::refreshIcons,
-            { showBackdropOptions(null) }, { updates.show() }, ::showBackupOptions, ::showThemePresets,
-            { activate(Tile(kind = Kind.NOTIFICATIONS)) }).show()
+            ::addOptions, ::pinSettings, ::requestHomeRole, ::aboutLauncher,
+            { kind -> activate(Tile(kind = kind)) }, ::refreshIcons,
+            ::showHomeBackgroundSettings, { updates.show() }, ::showBackupOptions, ::showThemePresets,
+            ::pickMosaicPhotos, ::clearSharedPhotos, { appearance.sharedPhotos.isNotEmpty() }).show()
+    }
+
+    private fun clearSharedPhotos() {
+        appearance.sharedPhotos = emptyList()
+        releaseUnusedImageAccess()
+        render()
     }
 
     private fun startEditing() {
@@ -1496,11 +1708,6 @@ class LauncherActivity : Activity() {
             .setPositiveButton("Fechar", null).show()
     }
 
-    private fun chooseLiveTile() {
-        val supported = listOf(Kind.PEOPLE, Kind.PHOTOS, Kind.CALENDAR, Kind.CLOCK, Kind.NOTIFICATIONS, Kind.WEATHER)
-        choose("Configurar Live Tile", supported.map(Kind::title)) { activate(Tile(kind = supported[it])) }
-    }
-
     private fun addOptions() {
         val kinds = Kind.entries.filter { it != Kind.APP && it != Kind.FOLDER }
         choose("Adicionar bloco", listOf("Aplicativo") + kinds.map(Kind::title)) {
@@ -1555,7 +1762,7 @@ class LauncherActivity : Activity() {
         "Padrão do Limiar" to { applyThemePreset(null, Color.BLACK, BackdropMode.SOLID, 55, true) },
         "Lumia cobalto" to { applyThemePreset(0xff0050ef.toInt(), Color.BLACK, BackdropMode.SOLID, 55, false) },
         "Violeta translúcido" to { applyThemePreset(0xffaa00ff.toInt(), 0xff211631.toInt(), BackdropMode.TRANSPARENT, 55, false) },
-        "Fotografia compartilhada" to {
+        "Imagem nos blocos" to {
             if (boardPhotoUri == null) pickBoardPhoto(null, true)
             else applyThemePreset(appearance.tileColor, Color.BLACK, BackdropMode.PARTITIONED, 55, false)
         }
@@ -1577,7 +1784,7 @@ class LauncherActivity : Activity() {
             "Redimensionar" to { chooseTileSize(tile) },
             "Mover por coordenadas" to { moveTile(tile) },
             "Cor do bloco" to { chooseIndividualColor(tile) },
-            "Opacidade do bloco" to { chooseOpacity(tile.id) },
+            "Transparência do bloco" to { chooseOpacity(tile.id) },
             "Aparência do bloco" to { showBackdropOptions(tile.id) },
             "Escolher imagem" to { pickPhotos(tile.id) },
             "Remover imagem" to { replace(tile.copy(image = null)) },
@@ -1733,8 +1940,20 @@ class LauncherActivity : Activity() {
                 appearance.sharedPhotos = verified.map(Uri::toString)
                 releaseUnusedImageAccess()
                 render()
-                toast("${verified.size} foto(s) adicionada(s) à sequência animada")
+                toast("${verified.size} foto(s) adicionada(s) ao Mosaico")
             }
+            return
+        }
+        if (requestCode == 46) {
+            if (resultCode == RESULT_OK) {
+                val uri = result?.data
+                if (uri != null && runCatching {
+                        contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }.isSuccess) {
+                    pendingHomeBackgroundPhoto = uri
+                } else if (uri != null) toast("A fotografia não está disponível")
+            }
+            showHomeBackgroundSettings()
             return
         }
         if (requestCode == 44) {
@@ -1784,6 +2003,7 @@ class LauncherActivity : Activity() {
         val used = photoSelection.mapTo(mutableSetOf(), Uri::toString)
         tiles.mapNotNullTo(used, Tile::image)
         appearance.boardPhoto?.let(used::add)
+        pendingHomeBackgroundPhoto?.toString()?.let(used::add)
         appearance.sharedPhotos.forEach(used::add)
         val permissions = contentResolver.persistedUriPermissions
         val readable = permissions.asSequence().filter { it.isReadPermission }.map { it.uri }.toSet()

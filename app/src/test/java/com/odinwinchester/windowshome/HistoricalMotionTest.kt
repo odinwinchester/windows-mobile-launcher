@@ -140,9 +140,9 @@ class HistoricalMotionTest {
         assertEquals(frame, app.sample(true, during + 90_000))
     }
 
-    @Test fun simultaneousTransitionsHaveThreeSlotsAndDeferredTimeDoesNotJump() {
+    @Test fun simultaneousTransitionsHaveFourSlotsAndDeferredTimeDoesNotJump() {
         val budget = TileAnimationBudget()
-        repeat(3) { assertTrue(budget.admit()) }
+        repeat(4) { assertTrue(budget.admit()) }
         assertFalse(budget.admit())
         val waiting = VisibleTileClock(7_000)
         waiting.setVisible(false, 200)

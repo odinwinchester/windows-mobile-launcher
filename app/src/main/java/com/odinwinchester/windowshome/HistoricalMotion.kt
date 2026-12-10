@@ -124,7 +124,7 @@ internal class AppDecorationPlayback(tileId: String) {
 }
 
 /** Existing transitions are considered first, then newly due faces. */
-internal class TileAnimationBudget(private val limit: Int = 3) {
+internal class TileAnimationBudget(private val limit: Int = 4) {
     private var used = 0
 
     fun reset() { used = 0 }

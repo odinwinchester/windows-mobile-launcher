@@ -6,8 +6,19 @@ import android.graphics.Paint
 import android.graphics.RectF
 
 internal enum class BackdropMode(val label: String) {
-    SOLID("Cor sólida"), TRANSPARENT("Transparência"), PARTITIONED("Fotografia particionada")
+    SOLID("Nenhuma"), TRANSPARENT("Transparência"), PARTITIONED("Imagem nos blocos"),
+    FULL_SCREEN("Imagem em tela inteira")
 }
+
+internal val homeBackdropChoices = listOf(
+    BackdropMode.SOLID to "Nenhuma",
+    BackdropMode.TRANSPARENT to "Plano de fundo do Android",
+    BackdropMode.PARTITIONED to "Imagem nos blocos",
+    BackdropMode.FULL_SCREEN to "Imagem em tela inteira"
+)
+
+internal fun usesSystemWallpaper(mode: BackdropMode): Boolean =
+    mode == BackdropMode.TRANSPARENT
 
 internal fun backdropMode(global: BackdropMode, override: String?): BackdropMode =
     BackdropMode.entries.firstOrNull { it.name == override } ?: global
@@ -49,15 +60,21 @@ internal class TileBackdrop(
                     val crop = photoFrame(sourceWidth, sourceHeight, boardWidth, boardHeight)
                     destination.set(crop.left - x, crop.top - y, crop.right - x, crop.bottom - y)
                 }
+                paint.color = 0xffffffff.toInt()
                 paint.alpha = 255
                 canvas.drawBitmap(bitmap, null, destination, paint)
-                paint.color = 0x44000000
+                // The tile color acts as the Lumia-style translucent tint over
+                // the shared photograph; the same opacity control drives it.
+                paint.color = color
+                paint.alpha = backdropAlpha(opacity)
                 canvas.drawRect(bounds, paint)
                 return
             }
         }
         paint.color = color
-        if (!locked && mode == BackdropMode.TRANSPARENT) paint.alpha = backdropAlpha(opacity)
+        paint.alpha = if (!locked && mode in setOf(
+                BackdropMode.TRANSPARENT, BackdropMode.PARTITIONED, BackdropMode.FULL_SCREEN
+            )) backdropAlpha(opacity) else 255
         canvas.drawRect(bounds, paint)
     }
 }
