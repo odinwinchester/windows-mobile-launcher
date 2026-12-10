@@ -6,7 +6,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 
 internal enum class BackdropMode(val label: String) {
-    SOLID("Cor sólida"), TRANSPARENT("Transparência"), PARTITIONED("Fotografia particionada")
+    SOLID("Cor sólida"), TRANSPARENT("Transparência"), PARTITIONED("Imagem contínua de fundo")
 }
 
 internal fun backdropMode(global: BackdropMode, override: String?): BackdropMode =
