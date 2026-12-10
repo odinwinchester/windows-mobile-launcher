@@ -1198,7 +1198,7 @@ class LauncherActivity : Activity() {
         }
         actions += "Escolher imagem de fundo" to { pickBoardPhoto(tileId, true) }
         // Animated shared-photo sequences are managed in Configurações > Blocos dinâmicos > Fotos > Mosaico.
-        if (appearance.boardPhoto != null) actions += "Remover imagem de fundo" to {
+        if (appearance.boardPhoto != null) actions += "Remover imagem contínua de fundo" to {
             appearance.boardPhoto = null
             refreshBackdrops()
         }
@@ -1211,7 +1211,7 @@ class LauncherActivity : Activity() {
                     refreshWindowWallpaper()
                 }
             }
-            actions += "Remover imagem de fundo" to {
+            actions += "Remover papel de parede" to {
                 appearance.removeWallpaper()
                 refreshBackdrops()
             }
