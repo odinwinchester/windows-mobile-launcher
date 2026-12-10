@@ -1907,7 +1907,7 @@ class LauncherActivity : Activity() {
             return
         }
         if (requestCode == 44) {
-            val uri = if (resultCode == RESULT_OK) result?.data
+            val uri = if (resultCode == RESULT_OK) result?.data else null
             if (uri != null) {
                 val granted = runCatching {
                     contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
