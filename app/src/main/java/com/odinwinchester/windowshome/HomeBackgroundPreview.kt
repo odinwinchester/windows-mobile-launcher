@@ -103,6 +103,7 @@ internal class HomeBackgroundPreviewView(
             photoBounds.left + crop.left, photoBounds.top + crop.top,
             photoBounds.left + crop.right, photoBounds.top + crop.bottom
         )
+        paint.color = Color.WHITE
         paint.alpha = 255
         canvas.drawBitmap(bitmap, null, destination, paint)
     }
