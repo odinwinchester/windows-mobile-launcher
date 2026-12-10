@@ -1359,17 +1359,17 @@ class LauncherActivity : Activity() {
             if (homeBackgroundPreview === preview) homeBackgroundPreview = null
         }
         dialogInstance.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            dialogInstance.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val photo = pendingHomeBackgroundPhoto ?: boardPhotoUri
                 if (selectedMode in setOf(BackdropMode.PARTITIONED, BackdropMode.FULL_SCREEN) && photo == null) {
                     toast("Escolha uma fotografia primeiro")
                     pendingHomeBackgroundMode = selectedMode
                     pendingHomeBackgroundOpacity = selectedOpacity
-                    pickHomeBackgroundPhoto()
                     dialogInstance.dismiss()
+                    pickHomeBackgroundPhoto()
                     return@setOnClickListener
                 }
-                if (pendingHomeBackgroundPhoto != null) appearance.boardPhoto = pendingHomeBackgroundPhoto.toString()
+                pendingHomeBackgroundPhoto?.let { appearance.boardPhoto = it.toString() }
                 appearance.setHomeBackdrop(selectedMode)
                 appearance.setOpacity(null, selectedOpacity)
                 pendingHomeBackgroundMode = null
