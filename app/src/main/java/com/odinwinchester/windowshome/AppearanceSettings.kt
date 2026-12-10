@@ -155,7 +155,7 @@ internal class AppearancePreferences(private val store: SharedPreferences) {
         val edit = store.edit()
         if (tileId == null) {
             // A global adjustment takes control back from every previous per-tile override.
-            store.all.keys.filter { it.startsWith("opacity:") }.forEach(edit::remove)
+            store.all.keys.filter { it.startsWith("opacity:") }.forEach { key -> edit.remove(key) }
             if (percentage == null) edit.remove("home_opacity")
             else edit.putInt("home_opacity", percentage.coerceIn(0, 100))
         } else {
