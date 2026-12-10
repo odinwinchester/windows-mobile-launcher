@@ -1159,7 +1159,7 @@ class LauncherActivity : Activity() {
         tiles.firstOrNull { it.id == selectedTile }?.let { selected ->
             add("Opções avançadas do bloco" to { editTile(selected) })
         }
-        add("Papel de parede e blocos" to { showBackdropOptions(null) })
+        add("Plano de fundo" to { showBackdropOptions(null) })
         add("Preferências do Limiar" to ::options)
         add("Concluir edição" to ::goBack)
     })
@@ -1196,9 +1196,9 @@ class LauncherActivity : Activity() {
             if (mode == BackdropMode.PARTITIONED && boardPhotoUri == null) pickBoardPhoto(tileId, true)
             else setBackdrop(tileId, mode)
         }
-        actions += "Escolher fotografia compartilhada" to { pickBoardPhoto(tileId, true) }
+        actions += "Escolher imagem de fundo" to { pickBoardPhoto(tileId, true) }
         // Animated shared-photo sequences are managed in Configurações > Blocos dinâmicos > Fotos > Mosaico.
-        if (appearance.boardPhoto != null) actions += "Remover fotografia compartilhada" to {
+        if (appearance.boardPhoto != null) actions += "Remover imagem de fundo" to {
             appearance.boardPhoto = null
             refreshBackdrops()
         }
@@ -1211,7 +1211,7 @@ class LauncherActivity : Activity() {
                     refreshWindowWallpaper()
                 }
             }
-            actions += "Remover papel de parede" to {
+            actions += "Remover imagem de fundo" to {
                 appearance.removeWallpaper()
                 refreshBackdrops()
             }
@@ -1220,14 +1220,14 @@ class LauncherActivity : Activity() {
                 appearance.showSystemWallpaper = false
                 refreshWindowWallpaper()
             }
-            actions += "Usar papel de parede do Android" to {
+            actions += "Usar plano de fundo do Android" to {
                 appearance.showSystemWallpaper = true
                 refreshWindowWallpaper()
                 runCatching { startActivity(Intent(Intent.ACTION_SET_WALLPAPER)) }
                     .onFailure { toast("Seletor de papel de parede indisponível") }
             }
         }
-        metroMenu(if (tileId == null) "Papel de parede e blocos" else "Aparência do bloco", actions)
+        metroMenu(if (tileId == null) "Plano de fundo" else "Aparência do bloco", actions)
     }
 
     private fun chooseOpacity(tileId: String?) {
@@ -1258,7 +1258,7 @@ class LauncherActivity : Activity() {
     }
 
     @Suppress("DEPRECATION")
-    private fun pickSharedPhotos() {
+    private fun pickMosaicPhotos() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*")
             .addCategory(Intent.CATEGORY_OPENABLE)
             .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
@@ -1407,7 +1407,7 @@ class LauncherActivity : Activity() {
             ::addOptions, ::pinSettings, ::requestHomeRole, ::aboutLauncher,
             { kind -> activate(Tile(kind = kind)) }, ::refreshIcons,
             { showBackdropOptions(null) }, { updates.show() }, ::showBackupOptions, ::showThemePresets,
-            ::pickSharedPhotos, ::clearSharedPhotos, { appearance.sharedPhotos.isNotEmpty() }).show()
+            ::pickMosaicPhotos, ::clearSharedPhotos, { appearance.sharedPhotos.isNotEmpty() }).show()
     }
 
     private fun clearSharedPhotos() {
@@ -1504,11 +1504,6 @@ class LauncherActivity : Activity() {
             .setPositiveButton("Fechar", null).show()
     }
 
-    private fun chooseLiveTile() {
-        val supported = listOf(Kind.PEOPLE, Kind.PHOTOS, Kind.CALENDAR, Kind.CLOCK, Kind.NOTIFICATIONS, Kind.WEATHER)
-        choose("Configurar Live Tile", supported.map(Kind::title)) { activate(Tile(kind = supported[it])) }
-    }
-
     private fun addOptions() {
         val kinds = Kind.entries.filter { it != Kind.APP && it != Kind.FOLDER }
         choose("Adicionar bloco", listOf("Aplicativo") + kinds.map(Kind::title)) {
@@ -1563,7 +1558,7 @@ class LauncherActivity : Activity() {
         "Padrão do Limiar" to { applyThemePreset(null, Color.BLACK, BackdropMode.SOLID, 55, true) },
         "Lumia cobalto" to { applyThemePreset(0xff0050ef.toInt(), Color.BLACK, BackdropMode.SOLID, 55, false) },
         "Violeta translúcido" to { applyThemePreset(0xffaa00ff.toInt(), 0xff211631.toInt(), BackdropMode.TRANSPARENT, 55, false) },
-        "Fotografia compartilhada" to {
+        "Imagem contínua de fundo" to {
             if (boardPhotoUri == null) pickBoardPhoto(null, true)
             else applyThemePreset(appearance.tileColor, Color.BLACK, BackdropMode.PARTITIONED, 55, false)
         }
