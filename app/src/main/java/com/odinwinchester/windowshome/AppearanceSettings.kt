@@ -120,7 +120,7 @@ internal class AppearancePreferences(private val store: SharedPreferences) {
     /** Applies one Lumia-style home mode consistently instead of leaving stale per-tile overrides. */
     fun setHomeBackdrop(value: BackdropMode) {
         val edit = store.edit().putString("home_backdrop", value.name)
-        store.all.keys.filter { it.startsWith("backdrop:") }.forEach(edit::remove)
+        store.all.keys.filter { it.startsWith("backdrop:") }.forEach { key -> edit.remove(key) }
         edit.apply()
     }
 
