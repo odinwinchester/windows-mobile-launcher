@@ -112,6 +112,17 @@ class AppearancePreferencesTest {
         assertEquals(255, backdropAlpha(reopened.opacity(tile.id)))
     }
 
+    @Test fun globalHomeBackdropClearsOldPerTileModes() {
+        val values = mutableMapOf<String, Any>()
+        val prefs = AppearancePreferences(fakeStore(values))
+        prefs.setMode("tile-a", BackdropMode.TRANSPARENT)
+        prefs.setHomeBackdrop(BackdropMode.FULL_SCREEN)
+
+        val reopened = AppearancePreferences(fakeStore(values))
+        assertEquals(BackdropMode.FULL_SCREEN, reopened.homeBackdrop)
+        assertEquals(BackdropMode.FULL_SCREEN, reopened.mode("tile-a"))
+    }
+
     @Test fun removingWallpaperPreservesTilePersonalizationAndPersistsBlack() {
         val values = mutableMapOf<String, Any>()
         val prefs = AppearancePreferences(fakeStore(values))
