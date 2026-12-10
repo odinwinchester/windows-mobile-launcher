@@ -1263,7 +1263,7 @@ class LauncherActivity : Activity() {
         val preview = HomeBackgroundPreviewView(this, selectedMode, {
             (pendingHomeBackgroundPhoto ?: boardPhotoUri)?.let { data.image(it, 900) }
         }, selectedOpacity, selectedColor).also { homeBackgroundPreview = it }
-        panel.addView(preview, LinearLayout.LayoutParams(-1, dp(190)))
+        panel.addView(preview, LinearLayout.LayoutParams(-1, dp(250)))
         panel.addView(label("Escolher estilo", 17f).apply {
             setPadding(0, dp(14), 0, dp(4))
         })
