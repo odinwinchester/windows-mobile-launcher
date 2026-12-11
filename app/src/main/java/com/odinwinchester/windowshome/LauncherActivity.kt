@@ -630,7 +630,7 @@ class LauncherActivity : Activity() {
                     val mode = appearance.mode(face.tile.id)
                     face.updateBackdrop(if (mode == BackdropMode.SOLID) null else TileBackdrop(
                         mode, appearance.opacity(face.tile.id), face.tile.cell.column * stride,
-                        face.tile.cell.row * stride - scrollY, gridWidth, gridHeight
+                        tileViewportTop(face.tile.cell.row, stride, scrollY), gridWidth, gridHeight
                     ) { boardPhotoUri?.let { data.image(it, 600) } })
                 }
             }
