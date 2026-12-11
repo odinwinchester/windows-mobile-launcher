@@ -7,6 +7,7 @@ import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.app.AlertDialog
+import android.app.Dialog
 import android.app.role.RoleManager
 import android.content.BroadcastReceiver
 import android.content.ClipData
@@ -1247,7 +1248,6 @@ class LauncherActivity : Activity() {
     }
 
     private fun showHomeBackgroundSettings() {
-        var dialog: AlertDialog? = null
         if (pendingHomeBackgroundMode == null) pendingHomeBackgroundMode = appearance.homeBackdrop
         if (pendingHomeBackgroundPhoto == null) pendingHomeBackgroundPhoto = boardPhotoUri
         if (pendingHomeBackgroundOpacity == null) pendingHomeBackgroundOpacity = appearance.opacity()
@@ -1255,58 +1255,94 @@ class LauncherActivity : Activity() {
         var selectedMode = pendingHomeBackgroundMode ?: BackdropMode.SOLID
         var selectedOpacity = pendingHomeBackgroundOpacity ?: appearance.opacity()
         val selectedColor = appearance.tileColor ?: 0xff0063b1.toInt()
-        val panel = LinearLayout(this).apply {
+        val dialog = android.app.Dialog(this, R.style.AppTheme)
+        val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(8), dp(18), dp(12))
+            setPadding(dp(22), dp(8), dp(22), dp(24))
             setBackgroundColor(Color.BLACK)
         }
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            setBackgroundColor(Color.BLACK)
+            setOnApplyWindowInsetsListener { view, insets ->
+                applyLightSystemIndicators(view)
+                val safe = launcherInsets(insets).safe
+                view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+                insets
+            }
+        }
+        scroll.addView(page)
+        fun metroAction(title: String, click: () -> Unit) {
+            page.addView(TextView(this).apply {
+                text = title
+                textSize = 19f
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = dp(54)
+                isFocusable = true
+                val selectable = android.util.TypedValue()
+                theme.resolveAttribute(android.R.attr.selectableItemBackground, selectable, true)
+                setBackgroundResource(selectable.resourceId)
+                setOnClickListener { click() }
+            }, LinearLayout.LayoutParams(-1, -2))
+        }
+        fun sectionTitle(value: String) {
+            page.addView(label(value, 16f).apply {
+                setTextColor(0xffbdbdbd.toInt())
+                setPadding(0, dp(18), 0, dp(6))
+            })
+        }
+        metroAction("‹  Voltar") {
+            pendingHomeBackgroundMode = null
+            pendingHomeBackgroundPhoto = null
+            pendingHomeBackgroundOpacity = null
+            releaseUnusedImageAccess()
+            dialog.dismiss()
+        }
+        page.addView(label("plano de fundo", 34f).apply {
+            typeface = resources.getFont(R.font.selawik_light)
+            setPadding(0, dp(10), 0, dp(14))
+            setAccessibilityHeading(true)
+        })
         val preview = HomeBackgroundPreviewView(this, selectedMode, {
             (pendingHomeBackgroundPhoto ?: boardPhotoUri)?.let { data.image(it, 900) }
         }, selectedOpacity, selectedColor).also { homeBackgroundPreview = it }
-        panel.addView(preview, LinearLayout.LayoutParams(-1, dp(320)))
-        panel.addView(label("Escolher estilo", 17f).apply {
-            setPadding(0, dp(14), 0, dp(4))
-        })
+        page.addView(preview, LinearLayout.LayoutParams(-1, dp(320)))
+
+        sectionTitle("Aparência da tela inicial")
         val choices = homeBackdropChoices
         val group = android.widget.RadioGroup(this).apply {
             orientation = android.widget.RadioGroup.VERTICAL
         }
-        val radios = choices.map { (mode, title) ->
+        val radios = choices.map { (_, title) ->
             android.widget.RadioButton(this).apply {
                 id = View.generateViewId()
                 text = title
-                textSize = 15f
+                textSize = 16f
                 setTextColor(Color.WHITE)
+                buttonTintList = android.content.res.ColorStateList.valueOf(0xff60cdff.toInt())
+                minHeight = dp(48)
             }.also(group::addView)
         }
-        panel.addView(group)
-        panel.addView(Button(this).apply {
-            text = "Mais opções de fundo"
-            isAllCaps = false
-            setOnClickListener {
-                pendingHomeBackgroundMode = null
-                pendingHomeBackgroundPhoto = null
-                pendingHomeBackgroundOpacity = null
-                releaseUnusedImageAccess()
-                dialog?.dismiss()
-                showAdvancedHomeBackdropOptions()
-            }
-        })
-        panel.addView(Button(this).apply {
-            text = "Escolher fotografia"
-            isAllCaps = false
-            setOnClickListener {
-                pendingHomeBackgroundMode = selectedMode
-                pendingHomeBackgroundOpacity = selectedOpacity
-                dialog?.dismiss()
-                pickHomeBackgroundPhoto()
-            }
-        })
-        panel.addView(label("Transparência dos blocos", 15f).apply {
-            setPadding(0, dp(12), 0, 0)
-        })
-        val opacityLabel = label("$selectedOpacity%", 14f)
-        panel.addView(opacityLabel)
+        page.addView(group)
+        sectionTitle("Fotografia")
+        metroAction("Escolher fotografia") {
+            pendingHomeBackgroundMode = selectedMode
+            pendingHomeBackgroundOpacity = selectedOpacity
+            dialog.dismiss()
+            pickHomeBackgroundPhoto()
+        }
+        metroAction("Mais opções de fundo") {
+            pendingHomeBackgroundMode = null
+            pendingHomeBackgroundPhoto = null
+            pendingHomeBackgroundOpacity = null
+            releaseUnusedImageAccess()
+            dialog.dismiss()
+            showAdvancedHomeBackdropOptions()
+        }
+        sectionTitle("Transparência dos blocos")
+        val opacityLabel = label("$selectedOpacity%", 15f)
+        page.addView(opacityLabel)
         val slider = android.widget.SeekBar(this).apply {
             max = 100
             progress = selectedOpacity
@@ -1322,6 +1358,7 @@ class LauncherActivity : Activity() {
                 override fun onStopTrackingTouch(bar: android.widget.SeekBar) = Unit
             })
         }
+        page.addView(slider)
         group.setOnCheckedChangeListener { _, checkedId ->
             val index = radios.indexOfFirst { it.id == checkedId }
             if (index >= 0) {
@@ -1332,55 +1369,53 @@ class LauncherActivity : Activity() {
             }
         }
         choices.indexOfFirst { it.first == selectedMode }.takeIf { it >= 0 }?.let { group.check(radios[it].id) }
-        panel.addView(slider)
-        val scroll = ScrollView(this).apply { addView(panel) }
-        val dialogInstance = AlertDialog.Builder(this)
-            .setTitle("Plano de fundo")
-            .setView(scroll)
-            .setPositiveButton("Aplicar", null)
-            .setNegativeButton("Cancelar") { _, _ ->
-                pendingHomeBackgroundMode = null
-                pendingHomeBackgroundPhoto = null
-                pendingHomeBackgroundOpacity = null
-                releaseUnusedImageAccess()
+
+        sectionTitle("Confirmar alterações")
+        metroAction("Aplicar") {
+            val photo = pendingHomeBackgroundPhoto ?: boardPhotoUri
+            if (selectedMode in setOf(BackdropMode.PARTITIONED, BackdropMode.FULL_SCREEN) && photo == null) {
+                toast("Escolha uma fotografia primeiro")
+                pendingHomeBackgroundMode = selectedMode
+                pendingHomeBackgroundOpacity = selectedOpacity
+                dialog.dismiss()
+                pickHomeBackgroundPhoto()
+                return@metroAction
             }
-            .create()
-        dialog = dialogInstance
-        dialogInstance.setOnCancelListener {
+            pendingHomeBackgroundPhoto?.let { appearance.boardPhoto = it.toString() }
+            appearance.showSystemWallpaper = usesSystemWallpaper(selectedMode)
+            appearance.applyHomeBackdrop(selectedMode)
+            appearance.setOpacity(null, selectedOpacity)
+            pendingHomeBackgroundMode = null
+            pendingHomeBackgroundPhoto = null
+            pendingHomeBackgroundOpacity = null
+            releaseUnusedImageAccess()
+            refreshBackdrops()
+            coordinator.redraw()
+            dialog.dismiss()
+        }
+        metroAction("Cancelar") {
+            pendingHomeBackgroundMode = null
+            pendingHomeBackgroundPhoto = null
+            pendingHomeBackgroundOpacity = null
+            releaseUnusedImageAccess()
+            dialog.dismiss()
+        }
+
+        dialog.setContentView(scroll)
+        dialog.setOnCancelListener {
             pendingHomeBackgroundMode = null
             pendingHomeBackgroundPhoto = null
             pendingHomeBackgroundOpacity = null
             releaseUnusedImageAccess()
         }
-        dialogInstance.setOnDismissListener {
+        dialog.setOnDismissListener {
             if (homeBackgroundPreview === preview) homeBackgroundPreview = null
         }
-        dialogInstance.setOnShowListener {
-            dialogInstance.window?.setLayout(-1, -1)
-            dialogInstance.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val photo = pendingHomeBackgroundPhoto ?: boardPhotoUri
-                if (selectedMode in setOf(BackdropMode.PARTITIONED, BackdropMode.FULL_SCREEN) && photo == null) {
-                    toast("Escolha uma fotografia primeiro")
-                    pendingHomeBackgroundMode = selectedMode
-                    pendingHomeBackgroundOpacity = selectedOpacity
-                    dialogInstance.dismiss()
-                    pickHomeBackgroundPhoto()
-                    return@setOnClickListener
-                }
-                pendingHomeBackgroundPhoto?.let { appearance.boardPhoto = it.toString() }
-                appearance.showSystemWallpaper = usesSystemWallpaper(selectedMode)
-                appearance.applyHomeBackdrop(selectedMode)
-                appearance.setOpacity(null, selectedOpacity)
-                pendingHomeBackgroundMode = null
-                pendingHomeBackgroundPhoto = null
-                pendingHomeBackgroundOpacity = null
-                releaseUnusedImageAccess()
-                refreshBackdrops()
-                coordinator.redraw()
-                dialogInstance.dismiss()
-            }
-        }
-        dialogInstance.show()
+        dialog.show()
+        dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.BLACK))
+        dialog.window?.setLayout(-1, -1)
+        dialog.window?.let(::configureLauncherWindow)
+        scroll.requestApplyInsets()
     }
 
     private fun showAdvancedHomeBackdropOptions() {
