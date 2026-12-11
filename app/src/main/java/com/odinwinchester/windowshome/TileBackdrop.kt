@@ -29,6 +29,10 @@ internal fun backdropAlpha(percentage: Int): Int = (percentage.coerceIn(0, 100) 
 internal fun boardHeightForViewport(viewportHeight: Int, occupiedHeight: Int, stride: Int): Int =
     maxOf(viewportHeight, occupiedHeight, stride, 1)
 
+/** Tile origin expressed in the fixed viewport coordinate space. */
+internal fun tileViewportTop(row: Int, stride: Int, scrollOffset: Int): Int =
+    row * stride - scrollOffset
+
 internal data class PhotoFrame(val left: Float, val top: Float, val right: Float, val bottom: Float)
 
 /** One center crop in board coordinates. Each tile translates it by its own position. */
