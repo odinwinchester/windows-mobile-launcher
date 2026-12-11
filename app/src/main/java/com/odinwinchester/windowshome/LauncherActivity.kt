@@ -473,7 +473,7 @@ class LauncherActivity : Activity() {
             val bottom = tiles.maxOfOrNull { it.cell.row + it.size.height } ?: 1
             val renderedWidgetIds = mutableSetOf<Int>()
             val gridWidth = stride * TileGrid.columns
-            val gridHeight = maxOf(bottom * stride, scroll.height)
+            val gridHeight = maxOf(bottom * stride, stride)
             container.minimumHeight = maxOf(scroll.height, bottom * stride + dp(85))
             val photoLayer = SharedPhotoLayer(this) { uri, pixels -> data.image(uri, pixels) }
             sharedPhotoLayer = photoLayer
@@ -1263,7 +1263,7 @@ class LauncherActivity : Activity() {
         val preview = HomeBackgroundPreviewView(this, selectedMode, {
             (pendingHomeBackgroundPhoto ?: boardPhotoUri)?.let { data.image(it, 900) }
         }, selectedOpacity, selectedColor).also { homeBackgroundPreview = it }
-        panel.addView(preview, LinearLayout.LayoutParams(-1, dp(250)))
+        panel.addView(preview, LinearLayout.LayoutParams(-1, dp(320)))
         panel.addView(label("Escolher estilo", 17f).apply {
             setPadding(0, dp(14), 0, dp(4))
         })
