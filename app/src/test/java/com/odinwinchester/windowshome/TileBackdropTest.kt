@@ -42,6 +42,12 @@ class TileBackdropTest {
         assertEquals(1, boardHeightForViewport(0, 0, 0))
     }
 
+    @Test fun tileOriginsFollowTheViewportInsteadOfTheScrollableBoard() {
+        assertEquals(300, tileViewportTop(3, 100, 0))
+        assertEquals(50, tileViewportTop(3, 100, 250))
+        assertEquals(-50, tileViewportTop(1, 100, 150))
+    }
+
     @Test fun photoUsesOneUndistortedCropForEveryTile() {
         val wide = photoFrame(800, 400, 600, 900)
         assertEquals(PhotoFrame(-600f, 0f, 1200f, 900f), wide)
