@@ -81,6 +81,15 @@ class SharedPhotoGeometryTest {
     }
 
     @Test
+    fun offsetsAperturesByScrollWithoutChangingTheirBoardCoordinates() {
+        val tile = Tile(id = "moving", kind = Kind.APP, size = Size.MEDIUM, cell = Cell(0, 3))
+        val windows = SharedPhotoGeometry.windows(
+            tiles = listOf(tile), stride = 100, inset = 12, gap = 5, verticalOffset = 250
+        )
+        assertEquals(SharedPhotoWindow(12f, 50f, 207f, 245f), windows.single())
+    }
+
+    @Test
     fun ignoresInvalidStrideAndNonPositiveWindows() {
         val tile = Tile(id = "tile", kind = Kind.APP, cell = Cell(0, 0))
 
