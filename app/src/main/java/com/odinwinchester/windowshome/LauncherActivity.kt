@@ -1610,7 +1610,7 @@ class LauncherActivity : Activity() {
         AppearanceSettings(this, appearance, ::selectAppearanceColor, ::startEditing,
             ::addOptions, ::pinSettings, ::requestHomeRole, ::aboutLauncher,
             { kind -> activate(Tile(kind = kind)) }, ::refreshIcons,
-            ::showHomeBackgroundSettings, { updates.show() }, ::showBackupOptions, ::showThemePresets,
+            ::showHomeBackgroundSettings, { updates.show() }, ::showBackupOptions, ::applyThemePresetSelection,
             ::pickMosaicPhotos, ::clearSharedPhotos, { appearance.sharedPhotos.isNotEmpty() }).show()
     }
 
@@ -1758,15 +1758,17 @@ class LauncherActivity : Activity() {
         }
     }
 
-    private fun showThemePresets() = metroMenu("Temas predefinidos", listOf(
-        "Padrão do Limiar" to { applyThemePreset(null, Color.BLACK, BackdropMode.SOLID, 55, true) },
-        "Lumia cobalto" to { applyThemePreset(0xff0050ef.toInt(), Color.BLACK, BackdropMode.SOLID, 55, false) },
-        "Violeta translúcido" to { applyThemePreset(0xffaa00ff.toInt(), 0xff211631.toInt(), BackdropMode.TRANSPARENT, 55, false) },
-        "Imagem nos blocos" to {
-            if (boardPhotoUri == null) pickBoardPhoto(null, true)
-            else applyThemePreset(appearance.tileColor, Color.BLACK, BackdropMode.PARTITIONED, 55, false)
+    private fun applyThemePresetSelection(index: Int) {
+        when (index) {
+            0 -> applyThemePreset(null, Color.BLACK, BackdropMode.SOLID, 55, true)
+            1 -> applyThemePreset(0xff0050ef.toInt(), Color.BLACK, BackdropMode.SOLID, 55, false)
+            2 -> applyThemePreset(0xffaa00ff.toInt(), 0xff211631.toInt(), BackdropMode.TRANSPARENT, 55, false)
+            3 -> {
+                if (boardPhotoUri == null) pickBoardPhoto(null, true)
+                else applyThemePreset(appearance.tileColor, Color.BLACK, BackdropMode.PARTITIONED, 55, false)
+            }
         }
-    ))
+    }
 
     private fun applyThemePreset(color: Int?, background: Int, mode: BackdropMode, opacity: Int, systemWallpaper: Boolean) {
         appearance.tileColor = color
