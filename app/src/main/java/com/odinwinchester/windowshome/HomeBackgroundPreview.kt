@@ -61,7 +61,16 @@ internal class HomeBackgroundPreviewView(
         val height = height.toFloat()
         if (width <= 0f || height <= 0f) return
         val inset = 8f * resources.displayMetrics.density
-        photoBounds.set(inset, inset, width - inset, height - inset)
+        val availableWidth = (width - inset * 2f).coerceAtLeast(1f)
+        val availableHeight = (height - inset * 2f).coerceAtLeast(1f)
+        // Keep the preview in a phone-like portrait frame instead of stretching
+        // the mock home screen across the landscape-shaped dialog row.
+        val screenAspect = 9f / 19.5f
+        val screenWidth = minOf(availableWidth, availableHeight * screenAspect)
+        val screenHeight = minOf(availableHeight, screenWidth / screenAspect)
+        val screenLeft = (width - screenWidth) / 2f
+        val screenTop = (height - screenHeight) / 2f
+        photoBounds.set(screenLeft, screenTop, screenLeft + screenWidth, screenTop + screenHeight)
         canvas.drawColor(Color.rgb(18, 22, 28))
         val bitmap = photo()
         if (mode == BackdropMode.FULL_SCREEN && bitmap != null) drawPhoto(canvas, bitmap)
@@ -94,6 +103,13 @@ internal class HomeBackgroundPreviewView(
             paint.alpha = if (mode == BackdropMode.SOLID) 255 else backdropAlpha(opacity)
             canvas.drawRoundRect(tileBounds, 1f, 1f, paint)
         }
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 2f * resources.displayMetrics.density
+        paint.color = 0xff687783.toInt()
+        paint.alpha = 255
+        canvas.drawRoundRect(photoBounds, 5f * resources.displayMetrics.density,
+            5f * resources.displayMetrics.density, paint)
+        paint.style = Paint.Style.FILL
     }
 
     private fun drawPhoto(canvas: Canvas, bitmap: Bitmap) {

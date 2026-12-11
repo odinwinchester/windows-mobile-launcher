@@ -229,7 +229,7 @@ internal class AppearanceSettings(
     private val onWallpaper: () -> Unit,
     private val checkUpdates: () -> Unit,
     private val backup: () -> Unit,
-    private val presets: () -> Unit,
+    private val presets: (Int) -> Unit,
     private val openMosaic: () -> Unit,
     private val clearMosaic: () -> Unit,
     private val hasMosaic: () -> Boolean
@@ -238,7 +238,7 @@ internal class AppearanceSettings(
         SETTINGS("configurações"), PERSONALIZATION("personalização"), START("início"),
         COLORS("cor de destaque"), ICONS("ícones"), LIVE_TILES("blocos dinâmicos"),
         PHOTOS("fotos"), SYSTEM("sistema"), MAINTENANCE("cópia de segurança e atualização"),
-        ABOUT("sobre")
+        ABOUT("sobre"), THEMES("temas")
     }
 
     private val screenColor = Color.BLACK
@@ -323,10 +323,10 @@ internal class AppearanceSettings(
             Section.PERSONALIZATION -> {
                 action("Cor de destaque") { open(Section.COLORS) }
                 action("Ícones") { open(Section.ICONS) }
-                action("Temas") { dismiss(); presets() }
+                action("Temas") { open(Section.THEMES) }
             }
             Section.START -> {
-                action("Plano de fundo") { dismiss(); onWallpaper() }
+                action("Plano de fundo") { onWallpaper() }
                 action("Organizar início") { dismiss(); editHome() }
                 action("Adicionar blocos") { dismiss(); addTiles() }
                 action("Fixar Configurações do Limiar") { dismiss(); pinSettings() }
@@ -338,6 +338,13 @@ internal class AppearanceSettings(
                 category("☼", "Clima", "Condições e previsão") { dismiss(); configureTile(Kind.WEATHER) }
                 category("◷", "Relógio", "Hora e alarmes") { dismiss(); configureTile(Kind.CLOCK) }
                 category("▤", "Notificações", "Acesso e conteúdo das notificações") { dismiss(); configureTile(Kind.NOTIFICATIONS) }
+            }
+            Section.THEMES -> {
+                action("Padrão do Limiar") { presets(0); display(Section.THEMES) }
+                action("Lumia Cobalto") { presets(1); display(Section.THEMES) }
+                action("Violeta Translúcido") { presets(2); display(Section.THEMES) }
+                action("Imagem nos blocos") { presets(3); display(Section.THEMES) }
+                description("Escolha a aparência da tela inicial. A fotografia aparece através dos blocos translúcidos.")
             }
             Section.PHOTOS -> {
                 action("Fotos da galeria") { dismiss(); configureTile(Kind.PHOTOS) }
