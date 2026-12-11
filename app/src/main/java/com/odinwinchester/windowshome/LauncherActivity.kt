@@ -1654,6 +1654,15 @@ class LauncherActivity : Activity() {
         toast("Fixado em Início")
     }
 
+    private fun selectHomeBackgroundColor() {
+        showColorGrid("Cor do fundo", solidTileColors.map { it.name to it.argb }, appearance.backgroundColor) { color ->
+            appearance.backgroundColor = color ?: Color.BLACK
+            appearance.showSystemWallpaper = false
+            appearance.applyHomeBackdrop(BackdropMode.SOLID)
+            refreshWindowWallpaper()
+        }
+    }
+
     private fun options() {
         AppearanceSettings(this, appearance, ::selectAppearanceColor, ::startEditing,
             ::addOptions, ::pinSettings, ::requestHomeRole, ::aboutLauncher,
