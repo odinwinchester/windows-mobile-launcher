@@ -25,6 +25,10 @@ internal fun backdropMode(global: BackdropMode, override: String?): BackdropMode
 
 internal fun backdropAlpha(percentage: Int): Int = (percentage.coerceIn(0, 100) * 255 + 50) / 100
 
+/** Keeps photo rendering aligned with the full visible board when the tile grid is shorter. */
+internal fun boardHeightForViewport(viewportHeight: Int, occupiedHeight: Int, stride: Int): Int =
+    maxOf(viewportHeight, occupiedHeight, stride, 1)
+
 internal data class PhotoFrame(val left: Float, val top: Float, val right: Float, val bottom: Float)
 
 /** One center crop in board coordinates. Each tile translates it by its own position. */
