@@ -227,6 +227,7 @@ internal class AppearanceSettings(
     private val configureTile: (Kind) -> Unit,
     private val onIconsChanged: () -> Unit,
     private val onWallpaper: () -> Unit,
+    private val onBackgroundColor: () -> Unit,
     private val checkUpdates: () -> Unit,
     private val backup: () -> Unit,
     private val presets: (Int) -> Unit,
@@ -321,9 +322,28 @@ internal class AppearanceSettings(
                 category("ⓘ", "Sobre", "Versão, créditos e informações") { open(Section.ABOUT) }
             }
             Section.PERSONALIZATION -> {
+                previewCard("▦", "Fundo da tela inicial", "Prévia do fundo atrás dos blocos") {
+                    onWallpaper()
+                }
+                action("Cor") { onBackgroundColor() }
+                action("Imagem") { onWallpaper() }
+                previewCard("▧", "Aparência dos blocos", "Entenda como a fotografia aparece nos blocos") {
+                    open(Section.BLOCK_APPEARANCE)
+                }
+                previewCard("▣", "Tela de bloqueio", "Prévia da futura tela de bloqueio do Limiar") {
+                    description("A tela de bloqueio própria ainda não está disponível. Esta área apresenta apenas a funcionalidade planejada.")
+                }
+                category("◈", "Mais personalização", "Cor de destaque, ícones e temas") { open(Section.PERSONALIZATION_MORE) }
+            }
+            Section.PERSONALIZATION_MORE -> {
                 action("Cor de destaque") { open(Section.COLORS) }
                 action("Ícones") { open(Section.ICONS) }
                 action("Temas") { open(Section.THEMES) }
+            }
+            Section.BLOCK_APPEARANCE -> {
+                description("Mosaico anima uma fotografia em vários blocos. Imagem compartilhada distribui uma única fotografia contínua pelo fundo dos blocos.")
+                action("Mosaico") { dismiss(); openMosaic() }
+                action("Imagem compartilhada") { onWallpaper() }
             }
             Section.START -> {
                 action("Plano de fundo") { onWallpaper() }
