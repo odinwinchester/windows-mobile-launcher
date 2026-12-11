@@ -103,6 +103,13 @@ internal class HomeBackgroundPreviewView(
             paint.alpha = if (mode == BackdropMode.SOLID) 255 else backdropAlpha(opacity)
             canvas.drawRoundRect(tileBounds, 1f, 1f, paint)
         }
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 2f * resources.displayMetrics.density
+        paint.color = 0xff687783.toInt()
+        paint.alpha = 255
+        canvas.drawRoundRect(photoBounds, 5f * resources.displayMetrics.density,
+            5f * resources.displayMetrics.density, paint)
+        paint.style = Paint.Style.FILL
     }
 
     private fun drawPhoto(canvas: Canvas, bitmap: Bitmap) {
