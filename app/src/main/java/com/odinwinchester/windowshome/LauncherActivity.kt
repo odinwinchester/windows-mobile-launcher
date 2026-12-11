@@ -690,12 +690,6 @@ class LauncherActivity : Activity() {
                     participants, android.os.SystemClock.uptimeMillis()
                 )
             }
-            scroll.setOnScrollChangeListener { _, _, y, _, _ ->
-                homeScroll = y
-                updateSharedPhotoViewport(y)
-                backdropPresentation?.invoke(y)
-                visible()
-            }
             val controls = FrameLayout(this)
             val unpin = button("−") {
                 selectedTile?.let { id -> update(tiles.filterNot { it.id == id }) }
@@ -764,6 +758,8 @@ class LauncherActivity : Activity() {
             container.setOnClickListener { if (editing) goBack() }
             scroll.setOnScrollChangeListener { _, _, y, _, _ ->
                 homeScroll = y
+                updateSharedPhotoViewport(y)
+                backdropPresentation?.invoke(y)
                 if (editing && controls.visibility == View.VISIBLE) positionControls()
                 visible()
             }
