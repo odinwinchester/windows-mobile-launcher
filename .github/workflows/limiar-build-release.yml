@@ -53,7 +53,7 @@ jobs:
           fi
           ./gradlew --no-daemon --max-workers=2 :app:testDebugUnitTest :app:lintRelease
   test_apk:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/shared-photo-round-gap')) || (github.event_name == 'pull_request' && github.event.pull_request.number == 25)
     needs: tests
     runs-on: ubuntu-24.04
     environment: android-signing
