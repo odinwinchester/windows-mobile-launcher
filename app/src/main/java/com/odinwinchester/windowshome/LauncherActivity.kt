@@ -578,13 +578,17 @@ class LauncherActivity : Activity() {
             tileFaces = faces
             val widgetTileIds = tiles.filter { widgetId(it.app) != null }.mapTo(mutableSetOf(), Tile::id)
             val sharedPhotoUris = appearance.sharedPhotos.toList()
+            var activeSharedPhotoUri = sharedPhotoUris.firstOrNull()
+            val hasPhotoWindows = SharedPhotoGeometry.windows(
+                tiles, stride, inset, gap, widgetTileIds
+            ).isNotEmpty()
             fun updateSharedPhotoViewport(scrollY: Int) {
                 val windows = SharedPhotoGeometry.windows(
                     tiles, stride, inset, gap, widgetTileIds, verticalOffset = scrollY
                 )
                 photoLayer.translationY = scrollY.toFloat()
                 photoLayer.configure(
-                    sharedPhotoUris.firstOrNull(), gridWidth, gridHeight, inset, windows
+                    activeSharedPhotoUri, gridWidth, gridHeight, inset, windows
                 )
             }
             updateSharedPhotoViewport(scroll.scrollY)
@@ -592,7 +596,7 @@ class LauncherActivity : Activity() {
                 .filterNot { it.tile.id in widgetTileIds }
                 .associate { face -> face.tile.id to (face.tile.motion ?: TileMotionConfig.automaticFor(face.tile)) }
             sharedPhotoController = if (sharedPhotoUris.isNotEmpty() &&
-                photoWindows.isNotEmpty() && sharedPhotoConfigs.isNotEmpty()) {
+                hasPhotoWindows && sharedPhotoConfigs.isNotEmpty()) {
                 SharedPhotoRoundController(
                     sharedPhotoConfigs, sharedPhotoUris.size, android.os.SystemClock.uptimeMillis()
                 )
@@ -609,12 +613,8 @@ class LauncherActivity : Activity() {
                     if (roundActive && frame != null && frame.phase == SharedPhotoPhase.ENTERING &&
                         frame.photoIndex != activeSharedPhotoIndex) {
                         activeSharedPhotoIndex = frame.photoIndex
-                        val windows = SharedPhotoGeometry.windows(
-                            tiles, stride, inset, gap, widgetTileIds, verticalOffset = scroll.scrollY
-                        )
-                        photoLayer.configure(
-                            sharedPhotoUris.getOrNull(frame.photoIndex), gridWidth, gridHeight, inset, windows
-                        )
+                        activeSharedPhotoUri = sharedPhotoUris.getOrNull(frame.photoIndex)
+                        updateSharedPhotoViewport(scroll.scrollY)
                         photoLayer.showPhoto()
                     } else if (!roundActive && activeSharedPhotoIndex >= 0) {
                         // Hide only after the final participant has completed its exit.
