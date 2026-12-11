@@ -474,7 +474,7 @@ class LauncherActivity : Activity() {
             val bottom = tiles.maxOfOrNull { it.cell.row + it.size.height } ?: 1
             val renderedWidgetIds = mutableSetOf<Int>()
             val gridWidth = stride * TileGrid.columns
-            val gridHeight = maxOf(bottom * stride, stride)
+            val gridHeight = boardHeightForViewport(scroll.height, bottom * stride, stride)
             container.minimumHeight = maxOf(scroll.height, bottom * stride + dp(85))
             val photoLayer = SharedPhotoLayer(this) { uri, pixels -> data.image(uri, pixels) }
             sharedPhotoLayer = photoLayer
@@ -1197,7 +1197,7 @@ class LauncherActivity : Activity() {
     }
 
     private fun setBackdrop(tileId: String?, mode: BackdropMode?) {
-        if (tileId == null) appearance.homeBackdrop = mode ?: BackdropMode.SOLID
+        if (tileId == null) appearance.applyHomeBackdrop(mode ?: BackdropMode.SOLID)
         else appearance.setMode(tileId, mode)
         refreshBackdrops()
     }
@@ -1808,7 +1808,7 @@ class LauncherActivity : Activity() {
     private fun applyThemePreset(color: Int?, background: Int, mode: BackdropMode, opacity: Int, systemWallpaper: Boolean) {
         appearance.tileColor = color
         appearance.backgroundColor = background
-        appearance.homeBackdrop = mode
+        appearance.applyHomeBackdrop(mode)
         appearance.setOpacity(null, opacity)
         appearance.showSystemWallpaper = systemWallpaper
         applyAppearance(color)
