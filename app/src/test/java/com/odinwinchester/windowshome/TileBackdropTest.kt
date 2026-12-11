@@ -35,6 +35,13 @@ class TileBackdropTest {
         assertEquals(false, usesSystemWallpaper(BackdropMode.FULL_SCREEN))
     }
 
+    @Test fun boardPhotoAreaCoversViewportAndExpandsForScrollableGrids() {
+        assertEquals(900, boardHeightForViewport(900, 420, 100))
+        assertEquals(1200, boardHeightForViewport(900, 1200, 100))
+        assertEquals(100, boardHeightForViewport(0, 0, 100))
+        assertEquals(1, boardHeightForViewport(0, 0, 0))
+    }
+
     @Test fun photoUsesOneUndistortedCropForEveryTile() {
         val wide = photoFrame(800, 400, 600, 900)
         assertEquals(PhotoFrame(-600f, 0f, 1200f, 900f), wide)
