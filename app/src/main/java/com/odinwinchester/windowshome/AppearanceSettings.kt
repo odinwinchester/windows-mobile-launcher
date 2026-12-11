@@ -235,7 +235,7 @@ internal class AppearanceSettings(
     private val hasMosaic: () -> Boolean
 ) : Dialog(activity, R.style.AppTheme) {
     private enum class Section(val title: String) {
-        SETTINGS("configurações"), PERSONALIZATION("personalização"), START("início"),
+        SETTINGS("configurações"), PERSONALIZATION("personalização"), PERSONALIZATION_MORE("mais personalização"), START("início"), BLOCK_APPEARANCE("aparência dos blocos"),
         COLORS("cor de destaque"), ICONS("ícones"), LIVE_TILES("blocos dinâmicos"),
         PHOTOS("fotos"), SYSTEM("sistema"), MAINTENANCE("cópia de segurança e atualização"),
         ABOUT("sobre"), THEMES("temas")
@@ -313,7 +313,7 @@ internal class AppearanceSettings(
 
         when (section) {
             Section.SETTINGS -> {
-                category("◈", "Personalização", "Cor de destaque, ícones e temas") { open(Section.PERSONALIZATION) }
+                category("◈", "Personalização", "Fundo, aparência dos blocos e tela de bloqueio") { open(Section.PERSONALIZATION) }
                 category("▦", "Início", "Plano de fundo e organização dos blocos") { open(Section.START) }
                 category("▣", "Blocos dinâmicos", "Fotos, pessoas, calendário, clima e mais") { open(Section.LIVE_TILES) }
                 category("⚙", "Sistema", "Launcher padrão e integração Android") { open(Section.SYSTEM) }
@@ -387,6 +387,41 @@ internal class AppearanceSettings(
     private fun showColors() {
         description("Escolher uma cor redefine as cores individuais dos blocos temáticos. Você pode personalizá-los novamente depois.")
         content.addView(MetroColorGrid(context, globalTileColors(preferences.tileColor), preferences.tileColor, onColorChanged))
+    }
+
+
+    private fun previewCard(symbol: String, title: String, summary: String, click: () -> Unit) {
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            isFocusable = true
+            val style = TypedValue()
+            context.theme.resolveAttribute(android.R.attr.selectableItemBackground, style, true)
+            setBackgroundResource(style.resourceId)
+            setOnClickListener { click() }
+        }
+        val preview = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(0xff171717.toInt())
+            minimumHeight = dp(112)
+            addView(text(symbol, 38f).apply {
+                gravity = Gravity.CENTER
+                setTextColor(accent)
+            })
+            addView(text(title, 16f).apply {
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+            })
+        }
+        card.addView(preview, LinearLayout.LayoutParams(-1, dp(112)))
+        card.addView(text(summary, 14f).apply {
+            setTextColor(secondary)
+            setPadding(0, dp(8), 0, dp(2))
+        })
+        content.addView(card, LinearLayout.LayoutParams(-1, -2).apply {
+            bottomMargin = dp(12)
+        })
     }
 
     private fun category(symbol: String, title: String, summary: String, click: () -> Unit) {
