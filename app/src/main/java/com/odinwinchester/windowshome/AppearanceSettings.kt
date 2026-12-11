@@ -326,7 +326,7 @@ internal class AppearanceSettings(
                 action("Temas") { open(Section.THEMES) }
             }
             Section.START -> {
-                action("Plano de fundo") { dismiss(); onWallpaper() }
+                action("Plano de fundo") { onWallpaper() }
                 action("Organizar início") { dismiss(); editHome() }
                 action("Adicionar blocos") { dismiss(); addTiles() }
                 action("Fixar Configurações do Limiar") { dismiss(); pinSettings() }
