@@ -89,7 +89,7 @@ class LauncherActivity : Activity() {
     private val widgetManager by lazy { AppWidgetManager.getInstance(this) }
     private var pendingWidget = AppWidgetManager.INVALID_APPWIDGET_ID
     private var editPresentation: (() -> Unit)? = null
-    private var backdropPresentation: (() -> Unit)? = null
+    private var backdropPresentation: ((Int) -> Unit)? = null
     private var pendingBoardPhotoTile: String? = null
     private var forcePartitionOnPick = false
     private var boardPhotoUri: Uri? = null
@@ -474,7 +474,8 @@ class LauncherActivity : Activity() {
             val bottom = tiles.maxOfOrNull { it.cell.row + it.size.height } ?: 1
             val renderedWidgetIds = mutableSetOf<Int>()
             val gridWidth = stride * TileGrid.columns
-            val gridHeight = boardHeightForViewport(scroll.height, bottom * stride, stride)
+            val viewportHeight = scroll.height.coerceAtLeast(stride)
+            val gridHeight = boardHeightForViewport(viewportHeight, 0, stride)
             container.minimumHeight = maxOf(scroll.height, bottom * stride + dp(85))
             val photoLayer = SharedPhotoLayer(this) { uri, pixels -> data.image(uri, pixels) }
             sharedPhotoLayer = photoLayer
@@ -576,9 +577,17 @@ class LauncherActivity : Activity() {
             }
             tileFaces = faces
             val widgetTileIds = tiles.filter { widgetId(it.app) != null }.mapTo(mutableSetOf(), Tile::id)
-            val photoWindows = SharedPhotoGeometry.windows(tiles, stride, inset, gap, widgetTileIds)
             val sharedPhotoUris = appearance.sharedPhotos.toList()
-            photoLayer.configure(sharedPhotoUris.firstOrNull(), gridWidth, gridHeight, inset, photoWindows)
+            fun updateSharedPhotoViewport(scrollY: Int) {
+                val windows = SharedPhotoGeometry.windows(
+                    tiles, stride, inset, gap, widgetTileIds, verticalOffset = scrollY
+                )
+                photoLayer.translationY = scrollY.toFloat()
+                photoLayer.configure(
+                    sharedPhotoUris.firstOrNull(), gridWidth, gridHeight, inset, windows
+                )
+            }
+            updateSharedPhotoViewport(scroll.scrollY)
             val sharedPhotoConfigs = faces.asSequence()
                 .filterNot { it.tile.id in widgetTileIds }
                 .associate { face -> face.tile.id to (face.tile.motion ?: TileMotionConfig.automaticFor(face.tile)) }
@@ -600,8 +609,11 @@ class LauncherActivity : Activity() {
                     if (roundActive && frame != null && frame.phase == SharedPhotoPhase.ENTERING &&
                         frame.photoIndex != activeSharedPhotoIndex) {
                         activeSharedPhotoIndex = frame.photoIndex
+                        val windows = SharedPhotoGeometry.windows(
+                            tiles, stride, inset, gap, widgetTileIds, verticalOffset = scroll.scrollY
+                        )
                         photoLayer.configure(
-                            sharedPhotoUris.getOrNull(frame.photoIndex), gridWidth, gridHeight, inset, photoWindows
+                            sharedPhotoUris.getOrNull(frame.photoIndex), gridWidth, gridHeight, inset, windows
                         )
                         photoLayer.showPhoto()
                     } else if (!roundActive && activeSharedPhotoIndex >= 0) {
@@ -613,16 +625,16 @@ class LauncherActivity : Activity() {
                     frame
                 }
             }
-            backdropPresentation = {
+            backdropPresentation = { scrollY ->
                 for (face in faces) {
                     val mode = appearance.mode(face.tile.id)
                     face.updateBackdrop(if (mode == BackdropMode.SOLID) null else TileBackdrop(
                         mode, appearance.opacity(face.tile.id), face.tile.cell.column * stride,
-                        face.tile.cell.row * stride, gridWidth, gridHeight
+                        face.tile.cell.row * stride - scrollY, gridWidth, gridHeight
                     ) { boardPhotoUri?.let { data.image(it, 600) } })
                 }
             }
-            backdropPresentation?.invoke()
+            backdropPresentation?.invoke(scroll.scrollY)
             val homeActions = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -678,7 +690,12 @@ class LauncherActivity : Activity() {
                     participants, android.os.SystemClock.uptimeMillis()
                 )
             }
-            scroll.setOnScrollChangeListener { _, _, y, _, _ -> homeScroll = y; visible() }
+            scroll.setOnScrollChangeListener { _, _, y, _, _ ->
+                homeScroll = y
+                updateSharedPhotoViewport(y)
+                backdropPresentation?.invoke(y)
+                visible()
+            }
             val controls = FrameLayout(this)
             val unpin = button("−") {
                 selectedTile?.let { id -> update(tiles.filterNot { it.id == id }) }
@@ -1193,7 +1210,7 @@ class LauncherActivity : Activity() {
     private fun refreshBackdrops() {
         releaseUnusedImageAccess()
         refreshWindowWallpaper()
-        backdropPresentation?.invoke()
+        backdropPresentation?.invoke(homeScroll)
     }
 
     private fun setBackdrop(tileId: String?, mode: BackdropMode?) {
