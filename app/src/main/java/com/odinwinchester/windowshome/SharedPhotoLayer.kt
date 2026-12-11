@@ -23,7 +23,8 @@ internal object SharedPhotoGeometry {
         stride: Int,
         inset: Int,
         gap: Int,
-        excludedTileIds: Set<String> = emptySet()
+        excludedTileIds: Set<String> = emptySet(),
+        verticalOffset: Int = 0
     ): List<SharedPhotoWindow> {
         if (stride <= 0) return emptyList()
         return tiles.asSequence()
@@ -33,9 +34,9 @@ internal object SharedPhotoGeometry {
                 val top = it.cell.row * stride
                 SharedPhotoWindow(
                     left.toFloat(),
-                    top.toFloat(),
+                    (top - verticalOffset).toFloat(),
                     (left + it.size.width * stride - gap).toFloat(),
-                    (top + it.size.height * stride - gap).toFloat()
+                    (top + it.size.height * stride - gap - verticalOffset).toFloat()
                 )
             }
             .filter { it.right > it.left && it.bottom > it.top }
