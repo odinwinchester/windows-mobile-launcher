@@ -289,9 +289,9 @@ internal class AppearanceSettings(
     }
 
     private fun display(section: Section) {
-        val scroll = ScrollView(context).apply {
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
             setBackgroundColor(screenColor)
-            isFillViewport = true
             setOnApplyWindowInsetsListener { view, insets ->
                 applyLightSystemIndicators(view)
                 val safe = launcherInsets(insets).safe
@@ -299,14 +299,51 @@ internal class AppearanceSettings(
                 insets
             }
         }
+
+        // Lumia-style fixed title bar: navigation stays visible while the page scrolls.
+        val header = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(15), 0, dp(16), 0)
+            minimumHeight = dp(70)
+        }
+        if (sections.size > 1) {
+            header.addView(text("‹", 34f).apply {
+                gravity = Gravity.CENTER
+                setTextColor(accent)
+                isFocusable = true
+                contentDescription = "Voltar"
+                setOnClickListener { goBack() }
+            }, LinearLayout.LayoutParams(dp(42), -1))
+        } else {
+            header.addView(text("⚙", 25f).apply {
+                gravity = Gravity.CENTER
+                setTextColor(accentForeground(preferences.tileColor, accent))
+                importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, LinearLayout.LayoutParams(dp(42), -1))
+        }
+        header.addView(text("Configurações", 20f).apply {
+            typeface = context.resources.getFont(R.font.selawik_semibold)
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), 0, 0, 0)
+            setAccessibilityHeading(true)
+        }, LinearLayout.LayoutParams(0, -1, 1f))
+        root.addView(header, LinearLayout.LayoutParams(-1, dp(70)))
+
+        val scroll = ScrollView(context).apply {
+            isFillViewport = true
+            clipToPadding = false
+            setVerticalScrollBarEnabled(false)
+        }
         content = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(8), dp(20), dp(24))
+            setPadding(dp(20), dp(8), dp(20), dp(30))
         }
         scroll.addView(content)
-        setContentView(scroll)
-        scroll.requestApplyInsets()
-        action(if (sections.size == 1) "‹  Fechar" else "‹  Voltar") { goBack() }
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        setContentView(root)
+        root.requestApplyInsets()
+
         content.addView(text(section.title, 36f).apply {
             typeface = context.resources.getFont(R.font.selawik_light)
             setAccessibilityHeading(true)
@@ -495,25 +532,40 @@ internal class AppearanceSettings(
 
     private fun category(symbol: String, title: String, summary: String, click: () -> Unit) {
         val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = dp(60)
+            minimumHeight = dp(72)
             isFocusable = true
             val style = TypedValue()
             context.theme.resolveAttribute(android.R.attr.selectableItemBackground, style, true)
             setBackgroundResource(style.resourceId)
             setOnClickListener { click() }
         }
-        row.addView(text(symbol, 24f).apply {
+        row.addView(text(symbol, 27f).apply {
             gravity = Gravity.CENTER
             setTextColor(accentForeground(preferences.tileColor, accent))
             importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, LinearLayout.LayoutParams(dp(46), -1))
+        }, LinearLayout.LayoutParams(dp(48), -1))
         row.addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            addView(text(title, 20f).apply { typeface = context.resources.getFont(R.font.selawik_semibold) })
-            addView(text(summary, 14f).apply { setTextColor(secondary) })
+            gravity = Gravity.CENTER_VERTICAL
+            addView(text(title, 19f).apply {
+                typeface = context.resources.getFont(R.font.selawik_semibold)
+            })
+            addView(text(summary, 13f).apply {
+                setTextColor(secondary)
+                setPadding(0, dp(2), 0, 0)
+            })
         }, LinearLayout.LayoutParams(0, -2, 1f))
-        content.addView(row, LinearLayout.LayoutParams(-1, -2))
+        row.addView(text("›", 25f).apply {
+            gravity = Gravity.CENTER
+            setTextColor(0xff777777.toInt())
+            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(dp(24), -1))
+        content.addView(row, LinearLayout.LayoutParams(-1, dp(72)))
+        content.addView(android.view.View(context).apply {
+            setBackgroundColor(0xff252525.toInt())
+        }, LinearLayout.LayoutParams(-1, dp(1)))
     }
 
     private fun description(message: String) {
