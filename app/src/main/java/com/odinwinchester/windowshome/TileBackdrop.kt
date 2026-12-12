@@ -45,19 +45,6 @@ internal fun photoFrame(bitmapWidth: Int, bitmapHeight: Int, boardWidth: Int, bo
     return PhotoFrame(left, top, left + width, top + height)
 }
 
-/** The board crop translated into the fixed viewport coordinate space. */
-internal fun photoFrameInViewport(
-    bitmapWidth: Int,
-    bitmapHeight: Int,
-    boardWidth: Int,
-    boardHeight: Int,
-    scrollOffset: Int
-): PhotoFrame {
-    val crop = photoFrame(bitmapWidth, bitmapHeight, boardWidth, boardHeight)
-    val offset = scrollOffset.coerceAtLeast(0).toFloat()
-    return crop.copy(top = crop.top - offset, bottom = crop.bottom - offset)
-}
-
 internal class TileBackdrop(
     val mode: BackdropMode,
     private val opacity: Int,

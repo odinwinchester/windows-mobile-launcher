@@ -476,11 +476,11 @@ class LauncherActivity : Activity() {
             val gridWidth = stride * TileGrid.columns
             val viewportHeight = scroll.height.coerceAtLeast(stride)
             // The photo crop must use the complete scrollable board, not just the viewport.
-            val boardHeight = boardHeightForViewport(viewportHeight, bottom * stride, stride)
+            val gridHeight = boardHeightForViewport(viewportHeight, 0, stride)
             container.minimumHeight = maxOf(scroll.height, bottom * stride + dp(85))
             val photoLayer = SharedPhotoLayer(this) { uri, pixels -> data.image(uri, pixels) }
             sharedPhotoLayer = photoLayer
-            container.addView(photoLayer, 0, FrameLayout.LayoutParams(-1, boardHeight))
+            container.addView(photoLayer, 0, FrameLayout.LayoutParams(-1, gridHeight))
             for (t in tiles) {
                 val app = installed[t.app]
                 val face = TileFace(this, t, data, weather, { readablePhotos },
@@ -589,7 +589,7 @@ class LauncherActivity : Activity() {
                 )
                 photoLayer.translationY = scrollY.toFloat()
                 photoLayer.configure(
-                    activeSharedPhotoUri, gridWidth, boardHeight, inset, windows, scrollY
+                    activeSharedPhotoUri, gridWidth, gridHeight, inset, windows
                 )
             }
             updateSharedPhotoViewport(scroll.scrollY)
@@ -631,7 +631,7 @@ class LauncherActivity : Activity() {
                     val mode = appearance.mode(face.tile.id)
                     face.updateBackdrop(if (mode == BackdropMode.SOLID) null else TileBackdrop(
                         mode, appearance.opacity(face.tile.id), face.tile.cell.column * stride,
-                        tileViewportTop(face.tile.cell.row, stride, scrollY), gridWidth, boardHeight
+                        tileViewportTop(face.tile.cell.row, stride, scrollY), gridWidth, gridHeight
                     ) { boardPhotoUri?.let { data.image(it, 600) } })
                 }
             }
