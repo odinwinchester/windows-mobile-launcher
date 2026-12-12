@@ -237,7 +237,7 @@ internal class AppearanceSettings(
     private val hasMosaic: () -> Boolean
 ) : Dialog(activity, R.style.AppTheme) {
     private enum class Section(val title: String) {
-        SETTINGS("configurações"), PERSONALIZATION("personalização"), PERSONALIZATION_MORE("mais personalização"), START("início"), BLOCK_APPEARANCE("aparência dos blocos"),
+        SETTINGS("configurações"), PERSONALIZATION("personalização"), START("início"),
         COLORS("cor de destaque"), ICONS("ícones"), LIVE_TILES("blocos dinâmicos"),
         PHOTOS("fotos"), SYSTEM("sistema"), MAINTENANCE("cópia de segurança e atualização"),
         ABOUT("sobre"), THEMES("temas")
@@ -315,7 +315,7 @@ internal class AppearanceSettings(
 
         when (section) {
             Section.SETTINGS -> {
-                category("◈", "Personalização", "Fundo, aparência dos blocos e tela de bloqueio") { open(Section.PERSONALIZATION) }
+                category("◈", "Personalização", "Cor de destaque, ícones e temas") { open(Section.PERSONALIZATION) }
                 category("▦", "Início", "Plano de fundo e organização dos blocos") { open(Section.START) }
                 category("▣", "Blocos dinâmicos", "Fotos, pessoas, calendário, clima e mais") { open(Section.LIVE_TILES) }
                 category("⚙", "Sistema", "Launcher padrão e integração Android") { open(Section.SYSTEM) }
@@ -323,31 +323,13 @@ internal class AppearanceSettings(
                 category("ⓘ", "Sobre", "Versão, créditos e informações") { open(Section.ABOUT) }
             }
             Section.PERSONALIZATION -> {
-                previewCard("▦", "Fundo da tela inicial", "Prévia do fundo atrás dos blocos") {
-                    onWallpaper()
-                }
-                action("Cor") { onBackgroundColor() }
-                action("Imagem") { onWallpaper() }
-                previewCard("▧", "Aparência dos blocos", "Entenda como a fotografia aparece nos blocos") {
-                    open(Section.BLOCK_APPEARANCE)
-                }
-                previewCard("▣", "Tela de bloqueio", "Prévia da futura tela de bloqueio do Limiar") {
-                    description("A tela de bloqueio própria ainda não está disponível. Esta área apresenta apenas a funcionalidade planejada.")
-                }
-                category("◈", "Mais personalização", "Cor de destaque, ícones e temas") { open(Section.PERSONALIZATION_MORE) }
-            }
-            Section.PERSONALIZATION_MORE -> {
                 action("Cor de destaque") { open(Section.COLORS) }
                 action("Ícones") { open(Section.ICONS) }
                 action("Temas") { open(Section.THEMES) }
             }
-            Section.BLOCK_APPEARANCE -> {
-                description("Mosaico anima uma fotografia em vários blocos. Imagem compartilhada distribui uma única fotografia contínua pelo fundo dos blocos.")
-                action("Mosaico") { dismiss(); openMosaic() }
-                action("Imagem compartilhada") { onSharedImage() }
-            }
             Section.START -> {
-                action("Plano de fundo") { onWallpaper() }
+                action("Cor de fundo") { onBackgroundColor() }
+                action("Imagem de fundo") { onWallpaper() }
                 action("Organizar início") { dismiss(); editHome() }
                 action("Adicionar blocos") { dismiss(); addTiles() }
                 action("Fixar Configurações do Limiar") { dismiss(); pinSettings() }
@@ -370,6 +352,7 @@ internal class AppearanceSettings(
             Section.PHOTOS -> {
                 action("Fotos da galeria") { dismiss(); configureTile(Kind.PHOTOS) }
                 action("Mosaico") { dismiss(); openMosaic() }
+                action("Imagem compartilhada") { onSharedImage() }
                 if (hasMosaic()) action("Limpar Mosaico") { dismiss(); clearMosaic() }
                 description("O Mosaico revela uma fotografia contínua através dos blocos da tela inicial.")
             }
