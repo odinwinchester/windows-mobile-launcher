@@ -122,7 +122,7 @@ class SharedPhotoRoundControllerTest {
     }
 
     @Test
-    fun offscreenTileIsExcludedFromCurrentBarrierAndRejoinsNextRound() {
+    fun offscreenTileStaysInCurrentBarrierWhenViewportChangesAndJoinsNextRound() {
         val config = TileMotionConfig(
             durationMillis = 120L,
             intervalMillis = 1_000L,
@@ -131,36 +131,33 @@ class SharedPhotoRoundControllerTest {
         val controller = SharedPhotoRoundController(
             linkedMapOf("visible" to config, "offscreen" to config), 2, 0L
         )
-        val firstDue = controller.dueAt("visible")!!
+        val firstDue = minOf(controller.dueAt("visible")!!, controller.dueAt("offscreen")!!)
+        val latestEntranceEnd = maxOf(
+            controller.dueAt("visible")!!, controller.dueAt("offscreen")!!
+        ) + config.durationMillis
+        val firstRoundEnd = latestEntranceEnd + config.sharedPhotoHoldMillis +
+            config.durationMillis * 2
 
+        // Simulate scrolling so only one tile is currently visible. The other
+        // tile must remain in this round's shared-photo barrier.
         controller.updateParticipants(mapOf("visible" to config), firstDue)
-        assertEquals(null, controller.frame("offscreen", firstDue))
-        val firstRoundEnd = firstDue + config.durationMillis + config.sharedPhotoHoldMillis +
-            config.durationMillis
+        assertNotNull(controller.frame("offscreen", firstDue))
+        assertEquals(0L, controller.currentRound(firstRoundEnd - 1L))
         assertEquals(1L, controller.currentRound(firstRoundEnd))
         assertEquals(1, controller.currentPhotoIndex(firstRoundEnd))
+        assertEquals(null, controller.frame("offscreen", firstRoundEnd))
 
+        // It becomes visible again. It is queued for the next round, not
+        // injected halfway through the current one.
         controller.updateParticipants(
             linkedMapOf("visible" to config, "offscreen" to config), firstRoundEnd
         )
         assertEquals(null, controller.frame("offscreen", firstRoundEnd))
 
-        // Round 1 still contains only the visible tile. The offscreen tile
-        // joins at the next boundary, and both then share the following round.
-        val roundOneDue = controller.dueAt("visible")!!
-        val roundOneEnd = roundOneDue + config.durationMillis + config.sharedPhotoHoldMillis +
-            config.durationMillis
-        assertEquals(2L, controller.currentRound(roundOneEnd))
-        assertNotNull(controller.frame("offscreen", roundOneEnd))
-        val roundTwoDue = maxOf(
-            roundOneEnd + config.sharedPhotoPauseMillis + SharedPhotoRoundController.staggerFor("visible"),
-            roundOneEnd + config.sharedPhotoPauseMillis + SharedPhotoRoundController.staggerFor("offscreen")
-        )
-        val secondRoundEnd = roundTwoDue + config.durationMillis + config.sharedPhotoHoldMillis +
-            config.durationMillis * 2
-        assertEquals(3L, controller.currentRound(secondRoundEnd))
-        assertNotNull(controller.frame("offscreen", secondRoundEnd))
-        assertEquals(1, controller.currentPhotoIndex(secondRoundEnd))
+        val visibleRoundEnd = controller.dueAt("visible")!! + config.durationMillis +
+            config.sharedPhotoHoldMillis + config.durationMillis
+        assertEquals(2L, controller.currentRound(visibleRoundEnd))
+        assertNotNull(controller.frame("offscreen", visibleRoundEnd))
     }
 
     @Test
