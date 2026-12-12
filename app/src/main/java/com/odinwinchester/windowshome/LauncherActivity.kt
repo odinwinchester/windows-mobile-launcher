@@ -1684,6 +1684,13 @@ class LauncherActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(12), dp(16), dp(16))
             setBackgroundColor(if (appearance.lightTheme) Color.WHITE else Color.BLACK)
+            setOnApplyWindowInsetsListener { view, insets ->
+                if (appearance.lightTheme) applyDarkSystemIndicators(view) else applyLightSystemIndicators(view)
+                val safe = launcherInsets(insets).safe
+                view.setPadding(dp(16) + safe.left, dp(12) + safe.top,
+                    dp(16) + safe.right, dp(16) + safe.bottom)
+                insets
+            }
         }
         page.addView(label("prévia da animação", 26f).apply {
             setTextColor(if (appearance.lightTheme) 0xff171717.toInt() else Color.WHITE)
@@ -1696,7 +1703,9 @@ class LauncherActivity : Activity() {
             uri?.let { data.image(it, 1200) }
         }
         page.addView(preview, LinearLayout.LayoutParams(-1, 0, 1f))
-        page.addView(button("Fechar") { dialog.dismiss() })
+        val close = button("Fechar") { dialog.dismiss() }
+        page.addView(close)
+        dialog.setOnDismissListener { homeAccentButtons.remove(close) }
         dialog.setContentView(page)
         dialog.show()
         dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(
