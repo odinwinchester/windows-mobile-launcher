@@ -4,6 +4,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class TileBackdropTest {
+    @Test fun sharedPhotoRoundUsesOnlyTheSingleGlobalPhotoLayer() {
+        assertEquals(true, partitionPhotoVisible(locked = false, sharedPhotoActive = false))
+        assertEquals(false, partitionPhotoVisible(locked = false, sharedPhotoActive = true))
+        assertEquals(false, partitionPhotoVisible(locked = true, sharedPhotoActive = false))
+    }
     @Test fun opacityHasExactEndpointsAndRoundsTheMidpoint() {
         assertEquals(0, backdropAlpha(-20))
         assertEquals(128, backdropAlpha(50))
