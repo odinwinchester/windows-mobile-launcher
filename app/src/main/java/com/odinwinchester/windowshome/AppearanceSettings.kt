@@ -222,6 +222,7 @@ internal class AppearanceSettings(
     private val activity: Activity,
     private val preferences: AppearancePreferences,
     private val onColorChanged: (Int?) -> Unit,
+    private val onThemeChanged: () -> Unit,
     private val editHome: () -> Unit,
     private val addTiles: () -> Unit,
     private val pinSettings: () -> Unit,
@@ -411,10 +412,12 @@ internal class AppearanceSettings(
             Section.APPEARANCE_THEME -> {
                 action(if (preferences.lightTheme) "✓  Claro" else "Claro") {
                     preferences.lightTheme = true
+                    onThemeChanged()
                     display(Section.APPEARANCE_THEME)
                 }.isSelected = preferences.lightTheme
                 action(if (!preferences.lightTheme) "✓  Escuro" else "Escuro") {
                     preferences.lightTheme = false
+                    onThemeChanged()
                     display(Section.APPEARANCE_THEME)
                 }.isSelected = !preferences.lightTheme
                 description("A aparência altera as telas de Configurações do Limiar. A cor de destaque é aplicada separadamente.")
