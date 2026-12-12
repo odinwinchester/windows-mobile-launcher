@@ -475,7 +475,7 @@ class LauncherActivity : Activity() {
             val renderedWidgetIds = mutableSetOf<Int>()
             val gridWidth = stride * TileGrid.columns
             val viewportHeight = scroll.height.coerceAtLeast(stride)
-            // The photo crop must use the complete scrollable board, not just the viewport.
+            // Keep the shared-photo crop anchored to the visible Home viewport.
             val gridHeight = boardHeightForViewport(viewportHeight, 0, stride)
             container.minimumHeight = maxOf(scroll.height, bottom * stride + dp(85))
             val photoLayer = SharedPhotoLayer(this) { uri, pixels -> data.image(uri, pixels) }
