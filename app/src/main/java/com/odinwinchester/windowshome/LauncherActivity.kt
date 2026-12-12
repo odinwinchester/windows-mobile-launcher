@@ -1200,7 +1200,8 @@ class LauncherActivity : Activity() {
             root.background = wallpaperContrast
         } else {
             window.clearFlags(flag)
-            root.setBackgroundColor(appearance.backgroundColor)
+            root.setBackgroundColor(if (appearance.lightTheme && appearance.backgroundColor == Color.BLACK)
+                Color.WHITE else appearance.backgroundColor)
         }
     }
 
@@ -1273,11 +1274,11 @@ class LauncherActivity : Activity() {
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(22), dp(8), dp(22), dp(24))
-            setBackgroundColor(Color.BLACK)
+            setBackgroundColor(if (appearance.lightTheme) Color.WHITE else Color.BLACK)
         }
         val scroll = ScrollView(this).apply {
             isFillViewport = true
-            setBackgroundColor(Color.BLACK)
+            setBackgroundColor(if (appearance.lightTheme) Color.WHITE else Color.BLACK)
             setOnApplyWindowInsetsListener { view, insets ->
                 applyLightSystemIndicators(view)
                 val safe = launcherInsets(insets).safe
@@ -1290,7 +1291,7 @@ class LauncherActivity : Activity() {
             page.addView(TextView(this).apply {
                 text = title
                 textSize = 19f
-                setTextColor(Color.WHITE)
+                setTextColor(if (appearance.lightTheme) 0xff171717.toInt() else Color.WHITE)
                 gravity = Gravity.CENTER_VERTICAL
                 minimumHeight = dp(54)
                 isFocusable = true
@@ -1302,7 +1303,7 @@ class LauncherActivity : Activity() {
         }
         fun sectionTitle(value: String) {
             page.addView(label(value, 16f).apply {
-                setTextColor(0xffbdbdbd.toInt())
+                setTextColor(if (appearance.lightTheme) 0xff555555.toInt() else 0xffbdbdbd.toInt())
                 setPadding(0, dp(18), 0, dp(6))
             })
         }
@@ -1314,6 +1315,7 @@ class LauncherActivity : Activity() {
             dialog.dismiss()
         }
         page.addView(label("plano de fundo", 34f).apply {
+            setTextColor(if (appearance.lightTheme) 0xff171717.toInt() else Color.WHITE)
             typeface = resources.getFont(R.font.selawik_light)
             setPadding(0, dp(10), 0, dp(14))
             setAccessibilityHeading(true)
@@ -1333,7 +1335,7 @@ class LauncherActivity : Activity() {
                 id = View.generateViewId()
                 text = title
                 textSize = 16f
-                setTextColor(Color.WHITE)
+                setTextColor(if (appearance.lightTheme) 0xff171717.toInt() else Color.WHITE)
                 buttonTintList = android.content.res.ColorStateList.valueOf(0xff60cdff.toInt())
                 minHeight = dp(48)
             }.also(group::addView)
@@ -1671,7 +1673,7 @@ class LauncherActivity : Activity() {
     }
 
     private fun options() {
-        AppearanceSettings(this, appearance, ::selectAppearanceColor, ::startEditing,
+        AppearanceSettings(this, appearance, ::selectAppearanceColor, ::refreshWindowWallpaper, ::startEditing,
             ::addOptions, ::pinSettings, ::requestHomeRole, ::aboutLauncher,
             { kind -> activate(Tile(kind = kind)) }, ::refreshIcons,
             ::showHomeBackgroundSettings, ::selectHomeBackgroundColor, ::openSharedImageBackground, { updates.show() }, ::showBackupOptions, ::applyThemePresetSelection,
