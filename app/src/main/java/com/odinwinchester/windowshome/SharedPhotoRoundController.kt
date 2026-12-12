@@ -67,8 +67,10 @@ internal class SharedPhotoRoundController(
 
     fun updateParticipants(configs: Map<String, TileMotionConfig>, now: Long) {
         advance(now)
+        // Viewport visibility controls the next round, not the round already in progress.
+        // Keep offscreen tiles in the current barrier so scrolling cannot cut the shared
+        // photo into a partial composition. Only the next round adopts the latest viewport.
         val nextVisible = configs.keys
-        roundParticipants.retainAll(nextVisible)
         val wasEmpty = roundParticipants.isEmpty()
         visibleTiles.clear()
         visibleTiles.addAll(nextVisible)

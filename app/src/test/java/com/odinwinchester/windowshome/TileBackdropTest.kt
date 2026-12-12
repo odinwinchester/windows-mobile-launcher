@@ -54,4 +54,11 @@ class TileBackdropTest {
         val portrait = photoFrame(300, 600, 600, 800)
         assertEquals(PhotoFrame(0f, -200f, 600f, 1000f), portrait)
     }
+
+    @Test fun sharedPhotoCropStaysAnchoredToViewportWhileTileWindowsMove() {
+        val viewportCrop = photoFrame(800, 400, 600, 900)
+        assertEquals(PhotoFrame(-600f, 0f, 1200f, 900f), viewportCrop)
+        assertEquals(300, tileViewportTop(3, 100, 0))
+        assertEquals(50, tileViewportTop(3, 100, 250))
+    }
 }

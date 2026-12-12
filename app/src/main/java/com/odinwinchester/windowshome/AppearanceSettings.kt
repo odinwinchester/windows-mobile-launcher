@@ -237,7 +237,7 @@ internal class AppearanceSettings(
     private val hasMosaic: () -> Boolean
 ) : Dialog(activity, R.style.AppTheme) {
     private enum class Section(val title: String) {
-        SETTINGS("configurações"), PERSONALIZATION("personalização"), PERSONALIZATION_MORE("mais personalização"), START("início"), BLOCK_APPEARANCE("aparência dos blocos"),
+        SETTINGS("configurações"), PERSONALIZATION("personalização"), START("início"),
         COLORS("cor de destaque"), ICONS("ícones"), LIVE_TILES("blocos dinâmicos"),
         PHOTOS("fotos"), SYSTEM("sistema"), MAINTENANCE("cópia de segurança e atualização"),
         ABOUT("sobre"), THEMES("temas")
@@ -289,9 +289,9 @@ internal class AppearanceSettings(
     }
 
     private fun display(section: Section) {
-        val scroll = ScrollView(context).apply {
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
             setBackgroundColor(screenColor)
-            isFillViewport = true
             setOnApplyWindowInsetsListener { view, insets ->
                 applyLightSystemIndicators(view)
                 val safe = launcherInsets(insets).safe
@@ -299,14 +299,51 @@ internal class AppearanceSettings(
                 insets
             }
         }
+
+        // Lumia-style fixed title bar: navigation stays visible while the page scrolls.
+        val header = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(15), 0, dp(16), 0)
+            minimumHeight = dp(70)
+        }
+        if (sections.size > 1) {
+            header.addView(text("‹", 34f).apply {
+                gravity = Gravity.CENTER
+                setTextColor(accent)
+                isFocusable = true
+                contentDescription = "Voltar"
+                setOnClickListener { goBack() }
+            }, LinearLayout.LayoutParams(dp(42), -1))
+        } else {
+            header.addView(text("⚙", 25f).apply {
+                gravity = Gravity.CENTER
+                setTextColor(accentForeground(preferences.tileColor, accent))
+                importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, LinearLayout.LayoutParams(dp(42), -1))
+        }
+        header.addView(text("Configurações", 20f).apply {
+            typeface = context.resources.getFont(R.font.selawik_semibold)
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), 0, 0, 0)
+            setAccessibilityHeading(true)
+        }, LinearLayout.LayoutParams(0, -1, 1f))
+        root.addView(header, LinearLayout.LayoutParams(-1, dp(70)))
+
+        val scroll = ScrollView(context).apply {
+            isFillViewport = true
+            clipToPadding = false
+            setVerticalScrollBarEnabled(false)
+        }
         content = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(8), dp(20), dp(24))
+            setPadding(dp(20), dp(8), dp(20), dp(30))
         }
         scroll.addView(content)
-        setContentView(scroll)
-        scroll.requestApplyInsets()
-        action(if (sections.size == 1) "‹  Fechar" else "‹  Voltar") { goBack() }
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        setContentView(root)
+        root.requestApplyInsets()
+
         content.addView(text(section.title, 36f).apply {
             typeface = context.resources.getFont(R.font.selawik_light)
             setAccessibilityHeading(true)
@@ -315,7 +352,7 @@ internal class AppearanceSettings(
 
         when (section) {
             Section.SETTINGS -> {
-                category("◈", "Personalização", "Fundo, aparência dos blocos e tela de bloqueio") { open(Section.PERSONALIZATION) }
+                category("◈", "Personalização", "Cor de destaque, ícones e temas") { open(Section.PERSONALIZATION) }
                 category("▦", "Início", "Plano de fundo e organização dos blocos") { open(Section.START) }
                 category("▣", "Blocos dinâmicos", "Fotos, pessoas, calendário, clima e mais") { open(Section.LIVE_TILES) }
                 category("⚙", "Sistema", "Launcher padrão e integração Android") { open(Section.SYSTEM) }
@@ -323,31 +360,13 @@ internal class AppearanceSettings(
                 category("ⓘ", "Sobre", "Versão, créditos e informações") { open(Section.ABOUT) }
             }
             Section.PERSONALIZATION -> {
-                previewCard("▦", "Fundo da tela inicial", "Prévia do fundo atrás dos blocos") {
-                    onWallpaper()
-                }
-                action("Cor") { onBackgroundColor() }
-                action("Imagem") { onWallpaper() }
-                previewCard("▧", "Aparência dos blocos", "Entenda como a fotografia aparece nos blocos") {
-                    open(Section.BLOCK_APPEARANCE)
-                }
-                previewCard("▣", "Tela de bloqueio", "Prévia da futura tela de bloqueio do Limiar") {
-                    description("A tela de bloqueio própria ainda não está disponível. Esta área apresenta apenas a funcionalidade planejada.")
-                }
-                category("◈", "Mais personalização", "Cor de destaque, ícones e temas") { open(Section.PERSONALIZATION_MORE) }
-            }
-            Section.PERSONALIZATION_MORE -> {
                 action("Cor de destaque") { open(Section.COLORS) }
                 action("Ícones") { open(Section.ICONS) }
                 action("Temas") { open(Section.THEMES) }
             }
-            Section.BLOCK_APPEARANCE -> {
-                description("Mosaico anima uma fotografia em vários blocos. Imagem compartilhada distribui uma única fotografia contínua pelo fundo dos blocos.")
-                action("Mosaico") { dismiss(); openMosaic() }
-                action("Imagem compartilhada") { onSharedImage() }
-            }
             Section.START -> {
-                action("Plano de fundo") { onWallpaper() }
+                action("Cor de fundo") { onBackgroundColor() }
+                action("Imagem de fundo") { onWallpaper() }
                 action("Organizar início") { dismiss(); editHome() }
                 action("Adicionar blocos") { dismiss(); addTiles() }
                 action("Fixar Configurações do Limiar") { dismiss(); pinSettings() }
@@ -370,6 +389,7 @@ internal class AppearanceSettings(
             Section.PHOTOS -> {
                 action("Fotos da galeria") { dismiss(); configureTile(Kind.PHOTOS) }
                 action("Mosaico") { dismiss(); openMosaic() }
+                action("Imagem compartilhada") { onSharedImage() }
                 if (hasMosaic()) action("Limpar Mosaico") { dismiss(); clearMosaic() }
                 description("O Mosaico revela uma fotografia contínua através dos blocos da tela inicial.")
             }
@@ -512,25 +532,40 @@ internal class AppearanceSettings(
 
     private fun category(symbol: String, title: String, summary: String, click: () -> Unit) {
         val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = dp(60)
+            minimumHeight = dp(72)
             isFocusable = true
             val style = TypedValue()
             context.theme.resolveAttribute(android.R.attr.selectableItemBackground, style, true)
             setBackgroundResource(style.resourceId)
             setOnClickListener { click() }
         }
-        row.addView(text(symbol, 24f).apply {
+        row.addView(text(symbol, 27f).apply {
             gravity = Gravity.CENTER
             setTextColor(accentForeground(preferences.tileColor, accent))
             importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, LinearLayout.LayoutParams(dp(46), -1))
+        }, LinearLayout.LayoutParams(dp(48), -1))
         row.addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            addView(text(title, 20f).apply { typeface = context.resources.getFont(R.font.selawik_semibold) })
-            addView(text(summary, 14f).apply { setTextColor(secondary) })
+            gravity = Gravity.CENTER_VERTICAL
+            addView(text(title, 19f).apply {
+                typeface = context.resources.getFont(R.font.selawik_semibold)
+            })
+            addView(text(summary, 13f).apply {
+                setTextColor(secondary)
+                setPadding(0, dp(2), 0, 0)
+            })
         }, LinearLayout.LayoutParams(0, -2, 1f))
-        content.addView(row, LinearLayout.LayoutParams(-1, -2))
+        row.addView(text("›", 25f).apply {
+            gravity = Gravity.CENTER
+            setTextColor(0xff777777.toInt())
+            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(dp(24), -1))
+        content.addView(row, LinearLayout.LayoutParams(-1, dp(72)))
+        content.addView(android.view.View(context).apply {
+            setBackgroundColor(0xff252525.toInt())
+        }, LinearLayout.LayoutParams(-1, dp(1)))
     }
 
     private fun description(message: String) {
