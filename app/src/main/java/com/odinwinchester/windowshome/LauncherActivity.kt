@@ -1344,8 +1344,6 @@ class LauncherActivity : Activity() {
             selectedMode = BackdropMode.PARTITIONED
             pendingHomeBackgroundMode = selectedMode
             pendingHomeBackgroundOpacity = selectedOpacity
-            slider.isEnabled = true
-            preview.update(selectedMode, selectedOpacity, selectedColor)
             dialog.dismiss()
             pickHomeBackgroundPhoto()
         }
