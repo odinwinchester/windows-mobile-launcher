@@ -138,6 +138,7 @@ internal class SharedPhotoAnimationPreviewView(
     private val tile = RectF()
     private val apertures = Path()
     private var progress = 0f
+    private var cachedBitmap: Bitmap? = null
     private val spans = arrayOf(
         intArrayOf(0, 0, 2, 1), intArrayOf(2, 0, 2, 1), intArrayOf(4, 0, 2, 1),
         intArrayOf(0, 1, 1, 1), intArrayOf(1, 1, 2, 1), intArrayOf(3, 1, 3, 1),
@@ -149,7 +150,7 @@ internal class SharedPhotoAnimationPreviewView(
         0xff744da9.toInt(), 0xff007c91.toInt(), 0xff537900.toInt()
     )
     private val animator = ValueAnimator.ofFloat(0f, 1f).apply {
-        duration = 4_600L
+        duration = 6_000L
         repeatCount = ValueAnimator.INFINITE
         addUpdateListener {
             progress = it.animatedValue as Float
@@ -193,7 +194,8 @@ internal class SharedPhotoAnimationPreviewView(
                 y + rowSpan * cellH + (rowSpan - 1) * gap)
             apertures.addRoundRect(tile, 1f, 1f, Path.Direction.CW)
         }
-        photo()?.takeIf { it.width > 0 && it.height > 0 }?.let { bitmap ->
+        val bitmap = cachedBitmap ?: photo()?.also { cachedBitmap = it }
+        bitmap?.takeIf { it.width > 0 && it.height > 0 }?.let { bitmap ->
             val crop = photoFrame(bitmap.width, bitmap.height,
                 screen.width().toInt().coerceAtLeast(1), screen.height().toInt().coerceAtLeast(1))
             val destination = RectF(screen.left + crop.left, screen.top + crop.top,
@@ -211,8 +213,8 @@ internal class SharedPhotoAnimationPreviewView(
                 y + rowSpan * cellH + (rowSpan - 1) * gap)
             val enterStart = index * .018f
             val enterEnd = .25f + index * .018f
-            val exitStart = .69f + (spans.size - 1 - index) * .014f
-            val exitEnd = .94f + (spans.size - 1 - index) * .004f
+            val exitStart = .79f + (spans.size - 1 - index) * .010f
+            val exitEnd = .97f + (spans.size - 1 - index) * .002f
             val open = when {
                 progress < enterStart -> 0f
                 progress < enterEnd -> ((progress - enterStart) / (enterEnd - enterStart)).coerceIn(0f, 1f)
