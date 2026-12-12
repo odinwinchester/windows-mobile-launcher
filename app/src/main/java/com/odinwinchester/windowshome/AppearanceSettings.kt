@@ -236,6 +236,7 @@ internal class AppearanceSettings(
     private val backup: () -> Unit,
     private val presets: (Int) -> Unit,
     private val openMosaic: () -> Unit,
+    private val previewMosaic: () -> Unit,
     private val clearMosaic: () -> Unit,
     private val hasMosaic: () -> Boolean
 ) : Dialog(activity, R.style.AppTheme) {
@@ -394,6 +395,7 @@ internal class AppearanceSettings(
             Section.PHOTOS -> {
                 action("Fotos da galeria") { dismiss(); configureTile(Kind.PHOTOS) }
                 action("Mosaico") { dismiss(); openMosaic() }
+                action("Pré-visualizar animação") { dismiss(); previewMosaic() }
                 description("A fotografia é uma única imagem contínua: cada bloco deve revelar apenas sua região correspondente, sem miniaturas repetidas.")
                 if (hasMosaic()) action("Limpar Mosaico") { dismiss(); clearMosaic() }
                 description("O Mosaico revela uma fotografia contínua através dos blocos da tela inicial.")
