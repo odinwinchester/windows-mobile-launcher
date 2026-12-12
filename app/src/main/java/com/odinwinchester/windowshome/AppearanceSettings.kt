@@ -113,6 +113,9 @@ internal fun accentForeground(selected: Int?, fallback: Int): Int {
 }
 
 internal class AppearancePreferences(private val store: SharedPreferences) {
+    var lightTheme: Boolean
+        get() = store.getBoolean("light_theme", false)
+        set(value) { store.edit().putBoolean("light_theme", value).apply() }
     var homeBackdrop: BackdropMode
         get() = backdropMode(BackdropMode.SOLID, store.getString("home_backdrop", null))
         set(value) { store.edit().putString("home_backdrop", value.name).apply() }
@@ -240,12 +243,13 @@ internal class AppearanceSettings(
         SETTINGS("configurações"), PERSONALIZATION("personalização"), START("início"),
         COLORS("cor de destaque"), ICONS("ícones"), LIVE_TILES("blocos dinâmicos"),
         PHOTOS("fotos"), SYSTEM("sistema"), MAINTENANCE("cópia de segurança e atualização"),
-        ABOUT("sobre"), THEMES("temas")
+        ABOUT("sobre"), THEMES("temas"), APPEARANCE_THEME("tema")
     }
 
-    private val screenColor = Color.BLACK
-    private val accent = 0xff60cdff.toInt()
-    private val secondary = 0xffbdbdbd.toInt()
+    private val screenColor get() = if (preferences.lightTheme) Color.WHITE else Color.BLACK
+    private val primaryText get() = if (preferences.lightTheme) 0xff171717.toInt() else Color.WHITE
+    private val accent get() = preferences.tileColor ?: 0xff60cdff.toInt()
+    private val secondary get() = if (preferences.lightTheme) 0xff555555.toInt() else 0xffbdbdbd.toInt()
     private lateinit var content: LinearLayout
     private val sections = ArrayDeque<Section>()
 
@@ -352,7 +356,7 @@ internal class AppearanceSettings(
 
         when (section) {
             Section.SETTINGS -> {
-                category("◈", "Personalização", "Cor de destaque, ícones e temas") { open(Section.PERSONALIZATION) }
+                category("◈", "Personalização", "Tema claro/escuro, cor de destaque e ícones") { open(Section.PERSONALIZATION) }
                 category("▦", "Início", "Plano de fundo e organização dos blocos") { open(Section.START) }
                 category("▣", "Blocos dinâmicos", "Fotos, pessoas, calendário, clima e mais") { open(Section.LIVE_TILES) }
                 category("⚙", "Sistema", "Launcher padrão e integração Android") { open(Section.SYSTEM) }
@@ -360,19 +364,20 @@ internal class AppearanceSettings(
                 category("ⓘ", "Sobre", "Versão, créditos e informações") { open(Section.ABOUT) }
             }
             Section.PERSONALIZATION -> {
+                action("Tema claro/escuro") { open(Section.APPEARANCE_THEME) }
                 action("Cor de destaque") { open(Section.COLORS) }
                 action("Ícones") { open(Section.ICONS) }
                 action("Temas") { open(Section.THEMES) }
             }
             Section.START -> {
                 action("Cor de fundo") { onBackgroundColor() }
-                action("Imagem de fundo") { onWallpaper() }
+                action("Imagem atrás dos blocos") { onWallpaper() }
+                category("▧", "Fotografia nos blocos", "Mosaico compartilhado e animação da imagem") { open(Section.PHOTOS) }
                 action("Organizar início") { dismiss(); editHome() }
                 action("Adicionar blocos") { dismiss(); addTiles() }
                 action("Fixar Configurações do Limiar") { dismiss(); pinSettings() }
             }
             Section.LIVE_TILES -> {
-                category("▧", "Fotos", "Galeria e Mosaico") { open(Section.PHOTOS) }
                 category("♙", "Pessoas", "Retratos dos contatos") { dismiss(); configureTile(Kind.PEOPLE) }
                 category("▦", "Calendário", "Próximos compromissos") { dismiss(); configureTile(Kind.CALENDAR) }
                 category("☼", "Clima", "Condições e previsão") { dismiss(); configureTile(Kind.WEATHER) }
@@ -390,6 +395,7 @@ internal class AppearanceSettings(
                 action("Fotos da galeria") { dismiss(); configureTile(Kind.PHOTOS) }
                 action("Mosaico") { dismiss(); openMosaic() }
                 action("Imagem compartilhada") { onSharedImage() }
+                description("A fotografia é uma única imagem contínua: cada bloco deve revelar apenas sua região correspondente, sem miniaturas repetidas.")
                 if (hasMosaic()) action("Limpar Mosaico") { dismiss(); clearMosaic() }
                 description("O Mosaico revela uma fotografia contínua através dos blocos da tela inicial.")
             }
@@ -402,6 +408,17 @@ internal class AppearanceSettings(
                 action("Atualizações") { dismiss(); checkUpdates() }
             }
             Section.ABOUT -> action("Informações e créditos") { dismiss(); about() }
+            Section.APPEARANCE_THEME -> {
+                action(if (preferences.lightTheme) "✓  Claro" else "Claro") {
+                    preferences.lightTheme = true
+                    display(Section.APPEARANCE_THEME)
+                }.isSelected = preferences.lightTheme
+                action(if (!preferences.lightTheme) "✓  Escuro" else "Escuro") {
+                    preferences.lightTheme = false
+                    display(Section.APPEARANCE_THEME)
+                }.isSelected = !preferences.lightTheme
+                description("A aparência altera as telas de Configurações do Limiar. A cor de destaque é aplicada separadamente.")
+            }
             Section.COLORS -> showColors()
             Section.ICONS -> {
                 for (style in AppIconStyle.entries.filterNot { it == AppIconStyle.MINIMAL }) {
@@ -589,7 +606,7 @@ internal class AppearanceSettings(
     private fun text(value: String, size: Float) = TextView(context).apply {
         text = value
         textSize = size
-        setTextColor(Color.WHITE)
+        setTextColor(primaryText)
     }
 
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density).roundToInt()
