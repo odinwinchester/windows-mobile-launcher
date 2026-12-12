@@ -232,7 +232,6 @@ internal class AppearanceSettings(
     private val onIconsChanged: () -> Unit,
     private val onWallpaper: () -> Unit,
     private val onBackgroundColor: () -> Unit,
-    private val onSharedImage: () -> Unit,
     private val checkUpdates: () -> Unit,
     private val backup: () -> Unit,
     private val presets: (Int) -> Unit,
@@ -298,7 +297,7 @@ internal class AppearanceSettings(
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(screenColor)
             setOnApplyWindowInsetsListener { view, insets ->
-                applyLightSystemIndicators(view)
+                if (preferences.lightTheme) applyDarkSystemIndicators(view) else applyLightSystemIndicators(view)
                 val safe = launcherInsets(insets).safe
                 view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
                 insets
@@ -395,7 +394,6 @@ internal class AppearanceSettings(
             Section.PHOTOS -> {
                 action("Fotos da galeria") { dismiss(); configureTile(Kind.PHOTOS) }
                 action("Mosaico") { dismiss(); openMosaic() }
-                action("Imagem compartilhada") { onSharedImage() }
                 description("A fotografia é uma única imagem contínua: cada bloco deve revelar apenas sua região correspondente, sem miniaturas repetidas.")
                 if (hasMosaic()) action("Limpar Mosaico") { dismiss(); clearMosaic() }
                 description("O Mosaico revela uma fotografia contínua através dos blocos da tela inicial.")
@@ -420,7 +418,7 @@ internal class AppearanceSettings(
                     onThemeChanged()
                     display(Section.APPEARANCE_THEME)
                 }.isSelected = !preferences.lightTheme
-                description("A aparência altera as telas de Configurações do Limiar. A cor de destaque é aplicada separadamente.")
+                description("Alterna o fundo padrão entre claro e escuro. A cor de destaque permanece independente.")
             }
             Section.COLORS -> showColors()
             Section.ICONS -> {
