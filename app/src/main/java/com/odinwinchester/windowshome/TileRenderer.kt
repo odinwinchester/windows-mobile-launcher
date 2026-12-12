@@ -610,7 +610,7 @@ class TileFace internal constructor(
         if (surface == null) {
             ink.color = faceColor
             canvas.drawRect(bounds, ink)
-        } else surface.draw(canvas, bounds, faceColor, locked)
+        } else surface.draw(canvas, bounds, faceColor, locked, suppressPartitionPhoto = sharedPhotoRoundActive)
     }
 
     private fun drawAppIdentity(

@@ -44,6 +44,19 @@ internal fun configureLauncherWindow(window: android.view.Window) {
     window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
 }
 
+internal fun applyDarkSystemIndicators(view: android.view.View) {
+    if (Build.VERSION.SDK_INT >= 30 && view.isAttachedToWindow) {
+        val controller = view.windowInsetsController ?: return
+        val darkIconFlags = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+            android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        controller.setSystemBarsAppearance(darkIconFlags, darkIconFlags)
+    } else if (Build.VERSION.SDK_INT >= 23) {
+        var flags = view.systemUiVisibility or android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        if (Build.VERSION.SDK_INT >= 26) flags = flags or android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        view.systemUiVisibility = flags
+    }
+}
+
 internal fun applyLightSystemIndicators(view: android.view.View) {
     if (Build.VERSION.SDK_INT < 30 || !view.isAttachedToWindow) return
     val controller = view.windowInsetsController ?: return

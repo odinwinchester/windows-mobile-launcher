@@ -1200,7 +1200,8 @@ class LauncherActivity : Activity() {
             root.background = wallpaperContrast
         } else {
             window.clearFlags(flag)
-            root.setBackgroundColor(appearance.backgroundColor)
+            root.setBackgroundColor(if (appearance.lightTheme && appearance.backgroundColor == Color.BLACK)
+                Color.WHITE else appearance.backgroundColor)
         }
     }
 
@@ -1273,13 +1274,13 @@ class LauncherActivity : Activity() {
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(22), dp(8), dp(22), dp(24))
-            setBackgroundColor(Color.BLACK)
+            setBackgroundColor(if (appearance.lightTheme) Color.WHITE else Color.BLACK)
         }
         val scroll = ScrollView(this).apply {
             isFillViewport = true
-            setBackgroundColor(Color.BLACK)
+            setBackgroundColor(if (appearance.lightTheme) Color.WHITE else Color.BLACK)
             setOnApplyWindowInsetsListener { view, insets ->
-                applyLightSystemIndicators(view)
+                if (appearance.lightTheme) applyDarkSystemIndicators(view) else applyLightSystemIndicators(view)
                 val safe = launcherInsets(insets).safe
                 view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
                 insets
@@ -1290,7 +1291,7 @@ class LauncherActivity : Activity() {
             page.addView(TextView(this).apply {
                 text = title
                 textSize = 19f
-                setTextColor(Color.WHITE)
+                setTextColor(if (appearance.lightTheme) 0xff171717.toInt() else Color.WHITE)
                 gravity = Gravity.CENTER_VERTICAL
                 minimumHeight = dp(54)
                 isFocusable = true
@@ -1302,7 +1303,7 @@ class LauncherActivity : Activity() {
         }
         fun sectionTitle(value: String) {
             page.addView(label(value, 16f).apply {
-                setTextColor(0xffbdbdbd.toInt())
+                setTextColor(if (appearance.lightTheme) 0xff555555.toInt() else 0xffbdbdbd.toInt())
                 setPadding(0, dp(18), 0, dp(6))
             })
         }
@@ -1314,6 +1315,7 @@ class LauncherActivity : Activity() {
             dialog.dismiss()
         }
         page.addView(label("plano de fundo", 34f).apply {
+            setTextColor(if (appearance.lightTheme) 0xff171717.toInt() else Color.WHITE)
             typeface = resources.getFont(R.font.selawik_light)
             setPadding(0, dp(10), 0, dp(14))
             setAccessibilityHeading(true)
@@ -1321,7 +1323,7 @@ class LauncherActivity : Activity() {
         val preview = HomeBackgroundPreviewView(this, selectedMode, {
             (pendingHomeBackgroundPhoto ?: boardPhotoUri)?.let { data.image(it, 900) }
         }, selectedOpacity, selectedColor).also { homeBackgroundPreview = it }
-        page.addView(preview, LinearLayout.LayoutParams(-1, dp(320)))
+        page.addView(preview, LinearLayout.LayoutParams(-1, dp(188)))
 
         sectionTitle("Aparência da tela inicial")
         val choices = homeBackdropChoices
@@ -1333,7 +1335,7 @@ class LauncherActivity : Activity() {
                 id = View.generateViewId()
                 text = title
                 textSize = 16f
-                setTextColor(Color.WHITE)
+                setTextColor(if (appearance.lightTheme) 0xff171717.toInt() else Color.WHITE)
                 buttonTintList = android.content.res.ColorStateList.valueOf(0xff60cdff.toInt())
                 minHeight = dp(48)
             }.also(group::addView)
@@ -1341,6 +1343,7 @@ class LauncherActivity : Activity() {
         page.addView(group)
         sectionTitle("Fotografia")
         metroAction("Escolher fotografia") {
+            selectedMode = BackdropMode.PARTITIONED
             pendingHomeBackgroundMode = selectedMode
             pendingHomeBackgroundOpacity = selectedOpacity
             dialog.dismiss()
@@ -1354,8 +1357,10 @@ class LauncherActivity : Activity() {
             dialog.dismiss()
             showAdvancedHomeBackdropOptions()
         }
-        sectionTitle("Transparência dos blocos")
-        val opacityLabel = label("$selectedOpacity%", 15f)
+        sectionTitle("Transparência automática dos blocos")
+        val opacityLabel = label("$selectedOpacity%", 15f).apply {
+            setTextColor(if (appearance.lightTheme) 0xff171717.toInt() else Color.WHITE)
+        }
         page.addView(opacityLabel)
         val slider = android.widget.SeekBar(this).apply {
             max = 100
@@ -1655,11 +1660,6 @@ class LauncherActivity : Activity() {
         toast("Fixado em Início")
     }
 
-    private fun openSharedImageBackground() {
-        pendingHomeBackgroundMode = BackdropMode.PARTITIONED
-        showHomeBackgroundSettings()
-    }
-
     private fun selectHomeBackgroundColor() {
         showColorGrid("Cor do fundo", solidTileColors.map { it.name to it.argb }, appearance.backgroundColor) { color ->
             appearance.backgroundColor = color ?: Color.BLACK
@@ -1670,11 +1670,49 @@ class LauncherActivity : Activity() {
     }
 
     private fun options() {
-        AppearanceSettings(this, appearance, ::selectAppearanceColor, ::startEditing,
+        AppearanceSettings(this, appearance, ::selectAppearanceColor, ::refreshWindowWallpaper, ::startEditing,
             ::addOptions, ::pinSettings, ::requestHomeRole, ::aboutLauncher,
             { kind -> activate(Tile(kind = kind)) }, ::refreshIcons,
-            ::showHomeBackgroundSettings, ::selectHomeBackgroundColor, ::openSharedImageBackground, { updates.show() }, ::showBackupOptions, ::applyThemePresetSelection,
-            ::pickMosaicPhotos, ::clearSharedPhotos, { appearance.sharedPhotos.isNotEmpty() }).show()
+            ::showHomeBackgroundSettings, ::selectHomeBackgroundColor, { updates.show() }, ::showBackupOptions, ::applyThemePresetSelection,
+            ::pickMosaicPhotos, ::showMosaicAnimationPreview, ::clearSharedPhotos, { appearance.sharedPhotos.isNotEmpty() }).show()
+    }
+
+    private fun showMosaicAnimationPreview() {
+        val uri = appearance.sharedPhotos.firstOrNull()?.let(Uri::parse)
+        val dialog = android.app.Dialog(this, R.style.AppTheme)
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(12), dp(16), dp(16))
+            setBackgroundColor(if (appearance.lightTheme) Color.WHITE else Color.BLACK)
+            setOnApplyWindowInsetsListener { view, insets ->
+                if (appearance.lightTheme) applyDarkSystemIndicators(view) else applyLightSystemIndicators(view)
+                val safe = launcherInsets(insets).safe
+                view.setPadding(dp(16) + safe.left, dp(12) + safe.top,
+                    dp(16) + safe.right, dp(16) + safe.bottom)
+                insets
+            }
+        }
+        page.addView(label("prévia da animação", 26f).apply {
+            setTextColor(if (appearance.lightTheme) 0xff171717.toInt() else Color.WHITE)
+            typeface = resources.getFont(R.font.selawik_light)
+        })
+        page.addView(label(if (uri == null) "Exemplo do mosaico compartilhado" else "A fotografia será revelada em uma única imagem contínua", 14f).apply {
+            setTextColor(if (appearance.lightTheme) 0xff555555.toInt() else 0xffbdbdbd.toInt())
+        })
+        val preview = SharedPhotoAnimationPreviewView(this) {
+            uri?.let { data.image(it, 1200) }
+        }
+        page.addView(preview, LinearLayout.LayoutParams(-1, 0, 1f))
+        val close = button("Fechar") { dialog.dismiss() }
+        page.addView(close)
+        dialog.setOnDismissListener { homeAccentButtons.remove(close) }
+        dialog.setContentView(page)
+        dialog.show()
+        dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(
+            if (appearance.lightTheme) Color.WHITE else Color.BLACK
+        ))
+        dialog.window?.setLayout(-1, -1)
+        dialog.window?.let(::configureLauncherWindow)
     }
 
     private fun clearSharedPhotos() {
