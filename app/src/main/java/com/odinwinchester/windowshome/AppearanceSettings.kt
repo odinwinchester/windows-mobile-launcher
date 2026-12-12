@@ -228,6 +228,7 @@ internal class AppearanceSettings(
     private val onIconsChanged: () -> Unit,
     private val onWallpaper: () -> Unit,
     private val onBackgroundColor: () -> Unit,
+    private val onSharedImage: () -> Unit,
     private val checkUpdates: () -> Unit,
     private val backup: () -> Unit,
     private val presets: (Int) -> Unit,
@@ -343,7 +344,7 @@ internal class AppearanceSettings(
             Section.BLOCK_APPEARANCE -> {
                 description("Mosaico anima uma fotografia em vários blocos. Imagem compartilhada distribui uma única fotografia contínua pelo fundo dos blocos.")
                 action("Mosaico") { dismiss(); openMosaic() }
-                action("Imagem compartilhada") { onWallpaper() }
+                action("Imagem compartilhada") { onSharedImage() }
             }
             Section.START -> {
                 action("Plano de fundo") { onWallpaper() }
@@ -423,16 +424,81 @@ internal class AppearanceSettings(
         val preview = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
+            setPadding(dp(12), dp(10), dp(12), dp(10))
             setBackgroundColor(0xff171717.toInt())
             minimumHeight = dp(112)
-            addView(text(symbol, 38f).apply {
-                gravity = Gravity.CENTER
-                setTextColor(accent)
-            })
-            addView(text(title, 16f).apply {
-                gravity = Gravity.CENTER
-                setTextColor(Color.WHITE)
-            })
+        }
+        when (title) {
+            "Fundo da tela inicial" -> {
+                preview.addView(text("TELA INICIAL", 11f).apply {
+                    setTextColor(secondary)
+                    gravity = Gravity.CENTER
+                })
+                val rows = listOf(
+                    listOf(0xff0063b1.toInt(), 0xff107c10.toInt(), 0xffc44e00.toInt()),
+                    listOf(0xff744da9.toInt(), 0xff007c91.toInt()),
+                    listOf(0xff537900.toInt(), 0xff2b5797.toInt(), 0xff767676.toInt())
+                )
+                rows.forEach { colors ->
+                    val line = LinearLayout(context).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER
+                    }
+                    colors.forEach { color ->
+                        line.addView(android.view.View(context).apply {
+                            setBackgroundColor(color)
+                        }, LinearLayout.LayoutParams(0, dp(22), 1f).apply {
+                            setMargins(dp(2), dp(2), dp(2), dp(2))
+                        })
+                    }
+                    preview.addView(line, LinearLayout.LayoutParams(dp(190), -2))
+                }
+            }
+            "Aparência dos blocos" -> {
+                preview.addView(text("MOSAICO  •  IMAGEM CONTÍNUA", 11f).apply {
+                    setTextColor(secondary)
+                    gravity = Gravity.CENTER
+                })
+                val line = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER
+                }
+                val mosaic = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+                repeat(2) { row ->
+                    val tileRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+                    repeat(2) { col ->
+                        tileRow.addView(android.view.View(context).apply {
+                            setBackgroundColor(if ((row + col) % 2 == 0) 0xff007c91.toInt() else 0xff744da9.toInt())
+                        }, LinearLayout.LayoutParams(dp(30), dp(25)).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
+                    }
+                    mosaic.addView(tileRow)
+                }
+                val shared = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+                repeat(2) { row ->
+                    val tileRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+                    repeat(2) { col ->
+                        tileRow.addView(android.view.View(context).apply {
+                            setBackgroundColor(listOf(0xff285b45.toInt(), 0xff477a59.toInt(), 0xff8c7549.toInt(), 0xff385e78.toInt())[row * 2 + col])
+                        }, LinearLayout.LayoutParams(dp(30), dp(25)).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
+                    }
+                    shared.addView(tileRow)
+                }
+                line.addView(mosaic)
+                line.addView(text("→", 20f).apply { setTextColor(accent); setPadding(dp(8), 0, dp(8), 0) })
+                line.addView(shared)
+                preview.addView(line)
+            }
+            "Tela de bloqueio" -> {
+                preview.addView(text("09:41", 34f).apply {
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.WHITE)
+                    typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+                })
+                preview.addView(text("sexta-feira  •  prévia conceitual", 12f).apply {
+                    gravity = Gravity.CENTER
+                    setTextColor(secondary)
+                })
+            }
         }
         card.addView(preview, LinearLayout.LayoutParams(-1, dp(112)))
         card.addView(text(summary, 14f).apply {
