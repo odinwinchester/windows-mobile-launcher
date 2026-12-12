@@ -1654,7 +1654,7 @@ class LauncherActivity : Activity() {
         toast("Fixado em Início")
     }
 
-    private fun selectHomeBackgroundColor() {
+    private fun openSharedImageBackground() {\n        pendingHomeBackgroundMode = BackdropMode.PARTITIONED\n        showHomeBackgroundSettings()\n    }\n\n    private fun selectHomeBackgroundColor() {
         showColorGrid("Cor do fundo", solidTileColors.map { it.name to it.argb }, appearance.backgroundColor) { color ->
             appearance.backgroundColor = color ?: Color.BLACK
             appearance.showSystemWallpaper = false
@@ -1667,7 +1667,7 @@ class LauncherActivity : Activity() {
         AppearanceSettings(this, appearance, ::selectAppearanceColor, ::startEditing,
             ::addOptions, ::pinSettings, ::requestHomeRole, ::aboutLauncher,
             { kind -> activate(Tile(kind = kind)) }, ::refreshIcons,
-            ::showHomeBackgroundSettings, ::selectHomeBackgroundColor, { updates.show() }, ::showBackupOptions, ::applyThemePresetSelection,
+            ::showHomeBackgroundSettings, ::selectHomeBackgroundColor, ::openSharedImageBackground, { updates.show() }, ::showBackupOptions, ::applyThemePresetSelection,
             ::pickMosaicPhotos, ::clearSharedPhotos, { appearance.sharedPhotos.isNotEmpty() }).show()
     }
 
