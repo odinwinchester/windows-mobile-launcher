@@ -1321,7 +1321,7 @@ class LauncherActivity : Activity() {
         val preview = HomeBackgroundPreviewView(this, selectedMode, {
             (pendingHomeBackgroundPhoto ?: boardPhotoUri)?.let { data.image(it, 900) }
         }, selectedOpacity, selectedColor).also { homeBackgroundPreview = it }
-        page.addView(preview, LinearLayout.LayoutParams(-1, dp(320)))
+        page.addView(preview, LinearLayout.LayoutParams(-1, dp(188)))
 
         sectionTitle("Aparência da tela inicial")
         val choices = homeBackdropChoices
@@ -1341,8 +1341,11 @@ class LauncherActivity : Activity() {
         page.addView(group)
         sectionTitle("Fotografia")
         metroAction("Escolher fotografia") {
+            selectedMode = BackdropMode.PARTITIONED
             pendingHomeBackgroundMode = selectedMode
             pendingHomeBackgroundOpacity = selectedOpacity
+            slider.isEnabled = true
+            preview.update(selectedMode, selectedOpacity, selectedColor)
             dialog.dismiss()
             pickHomeBackgroundPhoto()
         }
@@ -1354,7 +1357,7 @@ class LauncherActivity : Activity() {
             dialog.dismiss()
             showAdvancedHomeBackdropOptions()
         }
-        sectionTitle("Transparência dos blocos")
+        sectionTitle("Transparência automática dos blocos")
         val opacityLabel = label("$selectedOpacity%", 15f)
         page.addView(opacityLabel)
         val slider = android.widget.SeekBar(this).apply {
