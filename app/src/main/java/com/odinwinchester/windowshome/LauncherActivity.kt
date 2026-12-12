@@ -1280,7 +1280,7 @@ class LauncherActivity : Activity() {
             isFillViewport = true
             setBackgroundColor(if (appearance.lightTheme) Color.WHITE else Color.BLACK)
             setOnApplyWindowInsetsListener { view, insets ->
-                applyLightSystemIndicators(view)
+                if (appearance.lightTheme) applyDarkSystemIndicators(view) else applyLightSystemIndicators(view)
                 val safe = launcherInsets(insets).safe
                 view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
                 insets
@@ -1358,7 +1358,9 @@ class LauncherActivity : Activity() {
             showAdvancedHomeBackdropOptions()
         }
         sectionTitle("Transparência automática dos blocos")
-        val opacityLabel = label("$selectedOpacity%", 15f)
+        val opacityLabel = label("$selectedOpacity%", 15f).apply {
+            setTextColor(if (appearance.lightTheme) 0xff171717.toInt() else Color.WHITE)
+        }
         page.addView(opacityLabel)
         val slider = android.widget.SeekBar(this).apply {
             max = 100
@@ -1658,11 +1660,6 @@ class LauncherActivity : Activity() {
         toast("Fixado em Início")
     }
 
-    private fun openSharedImageBackground() {
-        pendingHomeBackgroundMode = BackdropMode.PARTITIONED
-        showHomeBackgroundSettings()
-    }
-
     private fun selectHomeBackgroundColor() {
         showColorGrid("Cor do fundo", solidTileColors.map { it.name to it.argb }, appearance.backgroundColor) { color ->
             appearance.backgroundColor = color ?: Color.BLACK
@@ -1676,7 +1673,7 @@ class LauncherActivity : Activity() {
         AppearanceSettings(this, appearance, ::selectAppearanceColor, ::refreshWindowWallpaper, ::startEditing,
             ::addOptions, ::pinSettings, ::requestHomeRole, ::aboutLauncher,
             { kind -> activate(Tile(kind = kind)) }, ::refreshIcons,
-            ::showHomeBackgroundSettings, ::selectHomeBackgroundColor, ::openSharedImageBackground, { updates.show() }, ::showBackupOptions, ::applyThemePresetSelection,
+            ::showHomeBackgroundSettings, ::selectHomeBackgroundColor, { updates.show() }, ::showBackupOptions, ::applyThemePresetSelection,
             ::pickMosaicPhotos, ::clearSharedPhotos, { appearance.sharedPhotos.isNotEmpty() }).show()
     }
 
