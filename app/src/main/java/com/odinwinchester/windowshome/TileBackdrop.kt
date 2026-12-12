@@ -25,6 +25,9 @@ internal fun backdropMode(global: BackdropMode, override: String?): BackdropMode
 
 internal fun backdropAlpha(percentage: Int): Int = (percentage.coerceIn(0, 100) * 255 + 50) / 100
 
+internal fun partitionPhotoVisible(locked: Boolean, sharedPhotoActive: Boolean): Boolean =
+    !locked && !sharedPhotoActive
+
 /** Keeps photo rendering aligned with the full visible board when the tile grid is shorter. */
 internal fun boardHeightForViewport(viewportHeight: Int, occupiedHeight: Int, stride: Int): Int =
     maxOf(viewportHeight, occupiedHeight, stride, 1)
@@ -59,8 +62,11 @@ internal class TileBackdrop(
     private var sourceWidth = 0
     private var sourceHeight = 0
 
-    fun draw(canvas: Canvas, bounds: RectF, color: Int, locked: Boolean) {
-        if (!locked && mode == BackdropMode.PARTITIONED) {
+    fun draw(canvas: Canvas, bounds: RectF, color: Int, locked: Boolean, suppressPartitionPhoto: Boolean = false) {
+        // During the animated shared-photo round the single global photo layer is
+        // the only image source. Drawing this tile's partition again creates the
+        // appearance of miniature/repeated photographs on individual tiles.
+        if (partitionPhotoVisible(locked, suppressPartitionPhoto) && mode == BackdropMode.PARTITIONED) {
             photo()?.let { bitmap ->
                 if (bitmap.width != sourceWidth || bitmap.height != sourceHeight) {
                     sourceWidth = bitmap.width
