@@ -112,6 +112,15 @@ class AppearancePreferencesTest {
         assertEquals(255, backdropAlpha(reopened.opacity(tile.id)))
     }
 
+    @Test fun lightThemePreferencePersistsAndDefaultsToDark() {
+        val values = mutableMapOf<String, Any>()
+        assertEquals(false, AppearancePreferences(fakeStore(values)).lightTheme)
+        AppearancePreferences(fakeStore(values)).lightTheme = true
+        assertEquals(true, AppearancePreferences(fakeStore(values)).lightTheme)
+        AppearancePreferences(fakeStore(values)).lightTheme = false
+        assertEquals(false, AppearancePreferences(fakeStore(values)).lightTheme)
+    }
+
     @Test fun globalHomeBackdropClearsOldPerTileModes() {
         val values = mutableMapOf<String, Any>()
         val prefs = AppearancePreferences(fakeStore(values))
