@@ -54,4 +54,21 @@ class TileBackdropTest {
         val portrait = photoFrame(300, 600, 600, 800)
         assertEquals(PhotoFrame(0f, -200f, 600f, 1000f), portrait)
     }
+
+    @Test fun sharedPhotoCropMovesWithTileWindowsDuringScroll() {
+        val boardCrop = photoFrame(800, 400, 600, 1800)
+        val viewportCrop = photoFrameInViewport(800, 400, 600, 1800, 250)
+        assertEquals(boardCrop.left, viewportCrop.left, 0f)
+        assertEquals(boardCrop.right, viewportCrop.right, 0f)
+        assertEquals(boardCrop.top - 250f, viewportCrop.top, 0f)
+        assertEquals(boardCrop.bottom - 250f, viewportCrop.bottom, 0f)
+    }
+
+    @Test fun sharedPhotoCropUsesFullScrollableBoardHeight() {
+        val viewport = 900
+        val occupied = 1800
+        val board = boardHeightForViewport(viewport, occupied, 100)
+        assertEquals(1800, board)
+        assertEquals(PhotoFrame(-1500f, 0f, 2100f, 1800f), photoFrame(800, 400, 600, board))
+    }
 }

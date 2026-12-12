@@ -61,6 +61,7 @@ internal class SharedPhotoLayer(
     private var boardWidth = 0
     private var boardHeight = 0
     private var boardInset = 0
+    private var boardScrollOffset = 0
     private var active = false
 
     init {
@@ -75,12 +76,14 @@ internal class SharedPhotoLayer(
         width: Int,
         height: Int,
         inset: Int,
-        windows: List<SharedPhotoWindow>
+        windows: List<SharedPhotoWindow>,
+        scrollOffset: Int
     ) {
         photoUri = uri?.let(Uri::parse)
         boardWidth = width.coerceAtLeast(0)
         boardHeight = height.coerceAtLeast(0)
         boardInset = inset.coerceAtLeast(0)
+        boardScrollOffset = scrollOffset.coerceAtLeast(0)
         windowsPath.reset()
         windows.forEach { window ->
             windowsPath.addRect(
@@ -116,7 +119,9 @@ internal class SharedPhotoLayer(
         val bitmap = displayedBitmap ?: return
         if (bitmap.width <= 0 || bitmap.height <= 0) return
 
-        val crop = photoFrame(bitmap.width, bitmap.height, boardWidth, boardHeight)
+        val crop = photoFrameInViewport(
+            bitmap.width, bitmap.height, boardWidth, boardHeight, boardScrollOffset
+        )
         val destination = RectF(
             crop.left + boardInset, crop.top, crop.right + boardInset, crop.bottom
         )
