@@ -1654,7 +1654,12 @@ class LauncherActivity : Activity() {
         toast("Fixado em Início")
     }
 
-    private fun openSharedImageBackground() {\n        pendingHomeBackgroundMode = BackdropMode.PARTITIONED\n        showHomeBackgroundSettings()\n    }\n\n    private fun selectHomeBackgroundColor() {
+    private fun openSharedImageBackground() {
+        pendingHomeBackgroundMode = BackdropMode.PARTITIONED
+        showHomeBackgroundSettings()
+    }
+
+    private fun selectHomeBackgroundColor() {
         showColorGrid("Cor do fundo", solidTileColors.map { it.name to it.argb }, appearance.backgroundColor) { color ->
             appearance.backgroundColor = color ?: Color.BLACK
             appearance.showSystemWallpaper = false
