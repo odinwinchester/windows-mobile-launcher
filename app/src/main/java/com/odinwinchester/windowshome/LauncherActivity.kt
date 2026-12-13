@@ -629,6 +629,9 @@ class LauncherActivity : Activity() {
                             photoLayer.hidePhoto()
                             activeSharedPhotoIndex = -1
                         }
+                    },
+                    isBudgetBlocked = {
+                        sharedPhotoController?.isBudgetBlocked(face.tile.id) == true
                     }
                 )
             }

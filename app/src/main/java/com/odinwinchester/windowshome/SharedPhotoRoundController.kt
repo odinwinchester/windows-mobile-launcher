@@ -118,7 +118,14 @@ internal class SharedPhotoRoundController(
         advance(now)
         photoCount = count
         photoIndex = if (count == 0) 0 else photoIndex % count
-        if (count == 0) budgetBlockedTiles.clear()
+        if (count == 0) {
+            budgetBlockedTiles.clear()
+            tiles.values.forEach { schedule ->
+                schedule.blockedPhase = null
+                schedule.blockedProgress = 0f
+                schedule.lastBudgetAt = lastNow
+            }
+        }
         if (wasDisabled && count > 0) {
             tiles.forEach { (id, schedule) ->
                 schedule.dueAt = lastNow + schedule.config.intervalMillis + staggerFor(id)
@@ -324,6 +331,9 @@ internal class SharedPhotoRoundController(
     }
 
     internal fun dueAt(tileId: String): Long? = tiles[tileId]?.dueAt
+
+    /** True while this tile still needs retries to apply its frozen shared-photo frame. */
+    internal fun isBudgetBlocked(tileId: String): Boolean = tileId in budgetBlockedTiles
 
     private fun orderedParticipants(): List<Pair<String, TileSchedule>> =
         roundParticipants.mapNotNull { id -> tiles[id]?.let { id to it } }

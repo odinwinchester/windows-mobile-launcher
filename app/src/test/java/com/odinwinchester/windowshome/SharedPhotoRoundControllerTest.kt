@@ -411,4 +411,33 @@ class SharedPhotoRoundControllerTest {
         assertEquals(1L, controller.currentRound(allExitsEnd))
         assertEquals(1, controller.currentPhotoIndex(allExitsEnd))
     }
+
+    @Test
+    fun disablingSharedPhotosClearsBlockedParticipantStateBeforeReenable() {
+        val config = TileMotionConfig(
+            durationMillis = 300L,
+            intervalMillis = 1_000L,
+            sharedPhotoHoldMillis = 500L
+        )
+        val controller = SharedPhotoRoundController(mapOf("tile" to config), 2, 0L)
+        val dueAt = controller.dueAt("tile")!!
+
+        val denied = controller.frame("tile", dueAt + 120L)!!
+        assertEquals(SharedPhotoPhase.ENTERING, denied.phase)
+        controller.deferForBudget("tile", dueAt + 120L)
+        assertTrue(controller.isBudgetBlocked("tile"))
+
+        controller.setPhotoCount(0, dueAt + 200L)
+        assertFalse(controller.isBudgetBlocked("tile"))
+        assertEquals(null, controller.frame("tile", dueAt + 200L))
+
+        controller.setPhotoCount(2, dueAt + 300L)
+        val restartedDueAt = controller.dueAt("tile")!!
+        val waiting = controller.frame("tile", restartedDueAt - 1L)!!
+        assertEquals(SharedPhotoPhase.WAITING, waiting.phase)
+        val entrance = controller.frame("tile", restartedDueAt)!!
+        assertEquals(SharedPhotoPhase.ENTERING, entrance.phase)
+        assertEquals(0f, entrance.progress, .0001f)
+    }
+
 }
