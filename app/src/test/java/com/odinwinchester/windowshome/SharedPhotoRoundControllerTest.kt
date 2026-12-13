@@ -311,6 +311,9 @@ class SharedPhotoRoundControllerTest {
         controller.markBudgetFrameApplied("tile", entranceEnd, holding.phase)
 
         val exitStart = entranceEnd + config.sharedPhotoHoldMillis
+        val beforeExit = controller.frame("tile", exitStart - 80L)!!
+        assertEquals(SharedPhotoPhase.HOLDING, beforeExit.phase)
+        controller.markBudgetFrameApplied("tile", exitStart - 80L, beforeExit.phase)
         val deniedExit = controller.frame("tile", exitStart)!!
         assertEquals(SharedPhotoPhase.EXITING, deniedExit.phase)
         controller.deferForBudget("tile", exitStart)
