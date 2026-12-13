@@ -340,9 +340,18 @@ class SharedPhotoRoundControllerTest {
         val ids = listOf("tile-a", "tile-b", "tile-c", "tile-d")
         val controller = SharedPhotoRoundController(ids.associateWith { config }, 2, 0L)
         var now = ids.maxOf { controller.dueAt(it)!! }
+        val initialProgress = mutableMapOf<String, Float>()
 
-        // All participants are due. Simulate the coordinator denying every
-        // tile repeatedly while other launcher animations occupy the budget.
+        // Establish the currently visible entrance progress for every tile.
+        ids.forEach { id ->
+            val frame = controller.frame(id, now)!!
+            assertEquals(SharedPhotoPhase.ENTERING, frame.phase)
+            initialProgress[id] = frame.progress
+            controller.markBudgetFrameApplied(id, now, frame.phase)
+        }
+
+        // Simulate the coordinator denying every tile repeatedly while other
+        // launcher animations occupy the budget.
         repeat(40) {
             now += 80L
             ids.forEach { id ->
@@ -354,27 +363,26 @@ class SharedPhotoRoundControllerTest {
             assertEquals(0, controller.currentPhotoIndex(now))
         }
 
-        // Once slots become available, each tile must begin at the first frame
-        // of its entrance rather than inheriting time spent waiting in the queue.
+        // Once slots become available, every tile must resume at the same
+        // visual progress it had before waiting, not consume queued time.
         now += 80L
         ids.forEach { id ->
             val resumed = controller.frame(id, now)!!
             assertEquals(SharedPhotoPhase.ENTERING, resumed.phase)
-            assertEquals(0f, resumed.progress, .0001f)
+            assertEquals(initialProgress[id]!!, resumed.progress, .0001f)
             controller.markBudgetFrameApplied(id, now, resumed.phase)
         }
 
-        val entranceEnd = now + config.durationMillis
+        val latestEntranceEnd = ids.maxOf { controller.dueAt(it)!! + config.durationMillis }
         ids.forEach { id ->
-            val holding = controller.frame(id, entranceEnd)!!
+            val holding = controller.frame(id, latestEntranceEnd)!!
             assertEquals(SharedPhotoPhase.HOLDING, holding.phase)
-            controller.markBudgetFrameApplied(id, entranceEnd, holding.phase)
+            controller.markBudgetFrameApplied(id, latestEntranceEnd, holding.phase)
         }
 
-        val allExitsEnd = entranceEnd + config.sharedPhotoHoldMillis +
+        val allExitsEnd = latestEntranceEnd + config.sharedPhotoHoldMillis +
             config.durationMillis * ids.size
         assertEquals(1L, controller.currentRound(allExitsEnd))
         assertEquals(1, controller.currentPhotoIndex(allExitsEnd))
     }
-
 }
