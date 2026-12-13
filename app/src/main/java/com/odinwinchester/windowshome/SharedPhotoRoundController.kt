@@ -147,9 +147,9 @@ internal class SharedPhotoRoundController(
         val time = when {
             tileId !in budgetBlockedTiles -> lastNow
             schedule.blockedPhase == SharedPhotoPhase.ENTERING ->
-                schedule.dueAt + schedule.blockedProgress * schedule.config.durationMillis
+                schedule.dueAt + (schedule.blockedProgress * schedule.config.durationMillis.toFloat()).toLong()
             schedule.blockedPhase == SharedPhotoPhase.EXITING ->
-                exitStart + schedule.blockedProgress * schedule.config.durationMillis
+                exitStart + (schedule.blockedProgress * schedule.config.durationMillis.toFloat()).toLong()
             else -> schedule.lastBudgetAt
         }
 
