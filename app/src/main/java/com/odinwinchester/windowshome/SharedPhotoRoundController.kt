@@ -257,6 +257,16 @@ internal class SharedPhotoRoundController(
             frame.phase == schedule.blockedPhase &&
             frame.progress == schedule.blockedProgress
         ) {
+            // The denied interval ends only when this frozen frame is really
+            // applied. Include the final retry-to-admission gap in the phase
+            // schedule, otherwise the entrance/exit timeline can catch up
+            // while the renderer is still waiting for its animation slot.
+            val blockedDuration = (now - schedule.lastBudgetAt).coerceAtLeast(0L)
+            when (schedule.blockedPhase) {
+                SharedPhotoPhase.ENTERING -> schedule.dueAt += blockedDuration
+                SharedPhotoPhase.EXITING -> schedule.exitDelayMillis += blockedDuration
+                else -> Unit
+            }
             budgetBlockedTiles.remove(tileId)
             schedule.blockedPhase = null
             schedule.blockedProgress = 0f
