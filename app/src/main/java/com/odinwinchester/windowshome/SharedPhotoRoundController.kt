@@ -1,5 +1,7 @@
 package com.odinwinchester.windowshome
 
+import kotlin.math.roundToLong
+
 enum class SharedPhotoPhase {
     WAITING, ENTERING, HOLDING, EXITING, COMPLETE
 }
@@ -147,7 +149,7 @@ internal class SharedPhotoRoundController(
         val time = when {
             tileId !in budgetBlockedTiles -> lastNow
             schedule.blockedPhase == SharedPhotoPhase.ENTERING ->
-                schedule.dueAt + (schedule.blockedProgress * schedule.config.durationMillis.toFloat()).toLong()
+                schedule.dueAt + (schedule.blockedProgress * schedule.config.durationMillis.toFloat()).roundToLong()
             schedule.blockedPhase == SharedPhotoPhase.EXITING ->
                 exitStart + (schedule.blockedProgress * schedule.config.durationMillis.toFloat()).toLong()
             else -> schedule.lastBudgetAt
