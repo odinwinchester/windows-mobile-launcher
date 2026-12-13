@@ -30,12 +30,17 @@ internal class SharedPhotoRoundController(
 ) {
     private data class TileSchedule(
         var config: TileMotionConfig,
-        var dueAt: Long
+        var dueAt: Long,
+        var exitDelayMillis: Long = 0L,
+        var lastBudgetAt: Long = 0L
     )
 
     private val tiles = linkedMapOf<String, TileSchedule>()
     private val visibleTiles = linkedSetOf<String>()
     private val roundParticipants = linkedSetOf<String>()
+    // A denied animation slot freezes that participant's visual clock. While
+    // any participant is waiting for a slot, the round cannot be discarded.
+    private val budgetBlockedTiles = linkedSetOf<String>()
     private var round = 0L
     private var photoIndex = 0
     private var lastNow = startAt
@@ -51,7 +56,10 @@ internal class SharedPhotoRoundController(
         }
         val started = pausedAt ?: return
         val pauseDuration = (now - started).coerceAtLeast(0L)
-        tiles.values.forEach { it.dueAt += pauseDuration }
+        tiles.values.forEach {
+            it.dueAt += pauseDuration
+            it.lastBudgetAt += pauseDuration
+        }
         lastNow += pauseDuration
         pausedAt = null
     }
@@ -59,7 +67,10 @@ internal class SharedPhotoRoundController(
     init {
         require(photoCount >= 0)
         configs.forEach { (id, config) ->
-            tiles[id] = TileSchedule(config, startAt + config.intervalMillis + staggerFor(id))
+            tiles[id] = TileSchedule(
+                config, startAt + config.intervalMillis + staggerFor(id),
+                lastBudgetAt = startAt
+            )
             visibleTiles += id
             roundParticipants += id
         }
@@ -78,12 +89,17 @@ internal class SharedPhotoRoundController(
         configs.forEach { (id, config) ->
             val existing = tiles[id]
             if (existing == null) {
-                tiles[id] = TileSchedule(config, lastNow + config.intervalMillis + staggerFor(id))
+                tiles[id] = TileSchedule(
+                    config, lastNow + config.intervalMillis + staggerFor(id),
+                    lastBudgetAt = lastNow
+                )
                 if (wasEmpty) roundParticipants += id
             } else {
                 existing.config = config
                 if (id !in roundParticipants && wasEmpty) {
                     existing.dueAt = lastNow + config.intervalMillis + staggerFor(id)
+                    existing.exitDelayMillis = 0L
+                    existing.lastBudgetAt = lastNow
                     roundParticipants += id
                 }
             }
@@ -99,6 +115,8 @@ internal class SharedPhotoRoundController(
         if (wasDisabled && count > 0) {
             tiles.forEach { (id, schedule) ->
                 schedule.dueAt = lastNow + schedule.config.intervalMillis + staggerFor(id)
+                schedule.exitDelayMillis = 0L
+                schedule.lastBudgetAt = lastNow
             }
         }
     }
@@ -142,6 +160,44 @@ internal class SharedPhotoRoundController(
         )
     }
 
+    /**
+     * Called when TileCoordinator cannot grant this tile an animation slot.
+     * Shift only the phase that was waiting, so a denied frame does not consume
+     * entrance/exit time. The global round remains alive until the tile resumes.
+     */
+    internal fun deferForBudget(tileId: String, now: Long) {
+        val schedule = tiles[tileId] ?: return
+        val delta = (now - schedule.lastBudgetAt).coerceAtLeast(0L)
+        if (delta == 0L) {
+            budgetBlockedTiles += tileId
+            return
+        }
+        val participants = orderedParticipants()
+        val compositionCompleteAt = participants.maxOfOrNull {
+            it.second.dueAt + it.second.config.durationMillis
+        } ?: return
+        val exitSequenceStart = compositionCompleteAt +
+            participants.maxOfOrNull { it.second.config.sharedPhotoHoldMillis }.orZero()
+        val exitStart = exitStartAt(tileId, participants, exitSequenceStart) ?: return
+        when {
+            now < schedule.dueAt + schedule.config.durationMillis ->
+                schedule.dueAt += delta
+            now >= exitStart && now < exitStart + schedule.config.durationMillis ->
+                schedule.exitDelayMillis += delta
+        }
+        schedule.lastBudgetAt = now
+        budgetBlockedTiles += tileId
+    }
+
+    /** Called after a frame is actually accepted by the renderer. */
+    internal fun markBudgetFrameApplied(tileId: String, now: Long, phase: SharedPhotoPhase?) {
+        val schedule = tiles[tileId] ?: return
+        schedule.lastBudgetAt = now
+        if (phase == SharedPhotoPhase.ENTERING || phase == SharedPhotoPhase.EXITING) {
+            budgetBlockedTiles.remove(tileId)
+        }
+    }
+
     internal fun isRoundActive(now: Long): Boolean {
         advance(now)
         return isRoundActiveAt(orderedParticipants(), lastNow)
@@ -158,7 +214,7 @@ internal class SharedPhotoRoundController(
         }
         val hold = participants.maxOf { it.second.config.sharedPhotoHoldMillis }
         val allExitsComplete = compositionComplete + hold +
-            participants.sumOf { it.second.config.durationMillis }
+            participants.sumOf { it.second.config.durationMillis + it.second.exitDelayMillis }
         return time >= firstEntrance && time < allExitsComplete
     }
 
@@ -186,6 +242,7 @@ internal class SharedPhotoRoundController(
     ): Long? {
         var cursor = sequenceStart
         for ((id, schedule) in ordered) {
+            cursor += schedule.exitDelayMillis
             if (id == tileId) return cursor
             cursor += schedule.config.durationMillis
         }
@@ -195,7 +252,7 @@ internal class SharedPhotoRoundController(
     private fun advance(now: Long) {
         if (pausedAt != null) return
         lastNow = maxOf(lastNow, now)
-        if (photoCount == 0 || roundParticipants.isEmpty()) return
+        if (photoCount == 0 || roundParticipants.isEmpty() || budgetBlockedTiles.isNotEmpty()) return
         var catchUpRounds = 0
         while (true) {
             val participants = orderedParticipants()
@@ -214,17 +271,23 @@ internal class SharedPhotoRoundController(
             roundParticipants.addAll(visibleTiles)
             tiles.forEach { (id, schedule) ->
                 schedule.dueAt = nextRoundAt + schedule.config.sharedPhotoPauseMillis + staggerFor(id)
+                schedule.exitDelayMillis = 0L
+                schedule.lastBudgetAt = nextRoundAt
             }
             if (roundParticipants.isEmpty()) return
             catchUpRounds++
             if (catchUpRounds >= MAX_CATCH_UP_ROUNDS && lastNow >= nextRoundAt) {
                 tiles.forEach { (id, schedule) ->
                     schedule.dueAt = lastNow + schedule.config.intervalMillis + staggerFor(id)
+                    schedule.exitDelayMillis = 0L
+                    schedule.lastBudgetAt = lastNow
                 }
                 return
             }
         }
     }
+
+    private fun Long?.orZero(): Long = this ?: 0L
 
     companion object {
         private const val MAX_CATCH_UP_ROUNDS = 256
