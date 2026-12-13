@@ -246,9 +246,6 @@ internal class SharedPhotoRoundController(
         frame: SharedPhotoTileFrame?
     ) {
         val schedule = tiles[tileId] ?: return
-        schedule.lastBudgetAt = now
-        schedule.lastAppliedPhase = frame?.phase
-        schedule.lastAppliedProgress = frame?.progress ?: 0f
 
         // Keep the freeze until the renderer confirms that the frozen frame
         // itself was applied. This prevents a retry from clearing it too early.
@@ -271,6 +268,10 @@ internal class SharedPhotoRoundController(
             schedule.blockedPhase = null
             schedule.blockedProgress = 0f
         }
+
+        schedule.lastBudgetAt = now
+        schedule.lastAppliedPhase = frame?.phase
+        schedule.lastAppliedProgress = frame?.progress ?: 0f
     }
 
     /** Compatibility helper for phase-only unit fixtures; production passes the full frame. */
