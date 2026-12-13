@@ -270,4 +270,60 @@ class SharedPhotoRoundControllerTest {
             SharedPhotoRoundController.staggerFor(firstId), controller.dueAt(firstId))
     }
     
+
+    @Test
+    fun deniedAnimationSlotsFreezeEntranceAndExitWithoutSkippingTheRound() {
+        val config = TileMotionConfig(
+            durationMillis = 300L,
+            intervalMillis = 1_000L,
+            sharedPhotoHoldMillis = 500L
+        )
+        val controller = SharedPhotoRoundController(mapOf("tile" to config), 2, 0L)
+        val dueAt = controller.dueAt("tile")!!
+        var now = dueAt - 80L
+        val waiting = controller.frame("tile", now)!!
+        assertEquals(SharedPhotoPhase.WAITING, waiting.phase)
+        controller.markBudgetFrameApplied("tile", now, waiting.phase)
+
+        // Keep denying slots for much longer than the original entrance/hold/exit
+        // timeline. Each retry must preserve the closed face and keep this round.
+        repeat(40) {
+            now += 80L
+            val frame = controller.frame("tile", now)!!
+            if (frame.phase == SharedPhotoPhase.ENTERING ||
+                frame.phase == SharedPhotoPhase.EXITING) {
+                controller.deferForBudget("tile", now)
+            } else {
+                controller.markBudgetFrameApplied("tile", now, frame.phase)
+            }
+            assertEquals(0L, controller.currentRound(now))
+        }
+
+        now += 80L
+        val admittedEntrance = controller.frame("tile", now)!!
+        assertEquals(SharedPhotoPhase.ENTERING, admittedEntrance.phase)
+        assertEquals(0f, admittedEntrance.progress, .0001f)
+        controller.markBudgetFrameApplied("tile", now, admittedEntrance.phase)
+
+        val entranceEnd = now + config.durationMillis
+        val holding = controller.frame("tile", entranceEnd)!!
+        assertEquals(SharedPhotoPhase.HOLDING, holding.phase)
+        controller.markBudgetFrameApplied("tile", entranceEnd, holding.phase)
+
+        val exitStart = entranceEnd + config.sharedPhotoHoldMillis
+        val deniedExit = controller.frame("tile", exitStart)!!
+        assertEquals(SharedPhotoPhase.EXITING, deniedExit.phase)
+        controller.deferForBudget("tile", exitStart)
+
+        val resumedExitAt = exitStart + 80L
+        val admittedExit = controller.frame("tile", resumedExitAt)!!
+        assertEquals(SharedPhotoPhase.EXITING, admittedExit.phase)
+        assertEquals(0f, admittedExit.progress, .0001f)
+        controller.markBudgetFrameApplied("tile", resumedExitAt, admittedExit.phase)
+
+        val exitEnd = resumedExitAt + config.durationMillis
+        assertEquals(SharedPhotoPhase.COMPLETE, controller.frame("tile", exitEnd)!!.phase)
+        assertEquals(1L, controller.currentRound(exitEnd))
+    }
+
 }
