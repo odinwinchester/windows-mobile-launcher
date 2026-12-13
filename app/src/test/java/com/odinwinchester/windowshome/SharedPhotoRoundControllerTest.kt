@@ -329,4 +329,52 @@ class SharedPhotoRoundControllerTest {
         assertEquals(1, controller.currentPhotoIndex(exitEnd))
     }
 
+
+    @Test
+    fun multipleTilesDeniedByAnimationBudgetResumeTogetherWithoutLosingSharedRound() {
+        val config = TileMotionConfig(
+            durationMillis = 300L,
+            intervalMillis = 1_000L,
+            sharedPhotoHoldMillis = 500L
+        )
+        val ids = listOf("tile-a", "tile-b", "tile-c", "tile-d")
+        val controller = SharedPhotoRoundController(ids.associateWith { config }, 2, 0L)
+        var now = ids.maxOf { controller.dueAt(it)!! }
+
+        // All participants are due. Simulate the coordinator denying every
+        // tile repeatedly while other launcher animations occupy the budget.
+        repeat(40) {
+            now += 80L
+            ids.forEach { id ->
+                val frame = controller.frame(id, now)!!
+                assertEquals(SharedPhotoPhase.ENTERING, frame.phase)
+                controller.deferForBudget(id, now)
+            }
+            assertEquals(0L, controller.currentRound(now))
+            assertEquals(0, controller.currentPhotoIndex(now))
+        }
+
+        // Once slots become available, each tile must begin at the first frame
+        // of its entrance rather than inheriting time spent waiting in the queue.
+        now += 80L
+        ids.forEach { id ->
+            val resumed = controller.frame(id, now)!!
+            assertEquals(SharedPhotoPhase.ENTERING, resumed.phase)
+            assertEquals(0f, resumed.progress, .0001f)
+            controller.markBudgetFrameApplied(id, now, resumed.phase)
+        }
+
+        val entranceEnd = now + config.durationMillis
+        ids.forEach { id ->
+            val holding = controller.frame(id, entranceEnd)!!
+            assertEquals(SharedPhotoPhase.HOLDING, holding.phase)
+            controller.markBudgetFrameApplied(id, entranceEnd, holding.phase)
+        }
+
+        val allExitsEnd = entranceEnd + config.sharedPhotoHoldMillis +
+            config.durationMillis * ids.size
+        assertEquals(1L, controller.currentRound(allExitsEnd))
+        assertEquals(1, controller.currentPhotoIndex(allExitsEnd))
+    }
+
 }
