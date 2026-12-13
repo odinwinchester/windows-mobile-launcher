@@ -32,7 +32,9 @@ internal class SharedPhotoRoundController(
         var config: TileMotionConfig,
         var dueAt: Long,
         var exitDelayMillis: Long = 0L,
-        var lastBudgetAt: Long = 0L
+        var lastBudgetAt: Long = 0L,
+        var blockedPhase: SharedPhotoPhase? = null,
+        var blockedProgress: Float = 0f
     )
 
     private val tiles = linkedMapOf<String, TileSchedule>()
@@ -142,7 +144,14 @@ internal class SharedPhotoRoundController(
         // deferForBudget advances that timestamp only when the coordinator
         // retries; this prevents the first retry that is admitted from
         // consuming an extra frame interval before the renderer can apply it.
-        val time = if (tileId in budgetBlockedTiles) schedule.lastBudgetAt else lastNow
+        val time = when {
+            tileId !in budgetBlockedTiles -> lastNow
+            schedule.blockedPhase == SharedPhotoPhase.ENTERING ->
+                schedule.dueAt + schedule.blockedProgress * schedule.config.durationMillis
+            schedule.blockedPhase == SharedPhotoPhase.EXITING ->
+                exitStart + schedule.blockedProgress * schedule.config.durationMillis
+            else -> schedule.lastBudgetAt
+        }
 
         val (phase, progress) = when {
             time < schedule.dueAt -> SharedPhotoPhase.WAITING to 0f
@@ -174,10 +183,6 @@ internal class SharedPhotoRoundController(
     internal fun deferForBudget(tileId: String, now: Long) {
         val schedule = tiles[tileId] ?: return
         val delta = (now - schedule.lastBudgetAt).coerceAtLeast(0L)
-        if (delta == 0L) {
-            budgetBlockedTiles += tileId
-            return
-        }
         val participants = orderedParticipants()
         val compositionCompleteAt = participants.maxOfOrNull {
             it.second.dueAt + it.second.config.durationMillis
@@ -185,11 +190,33 @@ internal class SharedPhotoRoundController(
         val exitSequenceStart = compositionCompleteAt +
             participants.maxOfOrNull { it.second.config.sharedPhotoHoldMillis }.orZero()
         val exitStart = exitStartAt(tileId, participants, exitSequenceStart) ?: return
-        when {
-            now < schedule.dueAt + schedule.config.durationMillis ->
-                schedule.dueAt += delta
-            now >= exitStart && now < exitStart + schedule.config.durationMillis ->
-                schedule.exitDelayMillis += delta
+        val entranceEnd = schedule.dueAt + schedule.config.durationMillis
+
+        // Capture the visual position only on the first denied frame. Later
+        // retries extend the schedule but must not advance this frozen progress.
+        if (schedule.blockedPhase == null) {
+            when {
+                now >= schedule.dueAt && now < entranceEnd -> {
+                    schedule.blockedPhase = SharedPhotoPhase.ENTERING
+                    schedule.blockedProgress =
+                        ((now - schedule.dueAt).toFloat() / schedule.config.durationMillis)
+                            .coerceIn(0f, 1f)
+                }
+                now >= exitStart && now < exitStart + schedule.config.durationMillis -> {
+                    schedule.blockedPhase = SharedPhotoPhase.EXITING
+                    schedule.blockedProgress =
+                        ((now - exitStart).toFloat() / schedule.config.durationMillis)
+                            .coerceIn(0f, 1f)
+                }
+            }
+        }
+
+        if (delta > 0L) {
+            when (schedule.blockedPhase) {
+                SharedPhotoPhase.ENTERING -> schedule.dueAt += delta
+                SharedPhotoPhase.EXITING -> schedule.exitDelayMillis += delta
+                else -> Unit
+            }
         }
         schedule.lastBudgetAt = now
         budgetBlockedTiles += tileId
@@ -201,6 +228,8 @@ internal class SharedPhotoRoundController(
         schedule.lastBudgetAt = now
         if (phase == SharedPhotoPhase.ENTERING || phase == SharedPhotoPhase.EXITING) {
             budgetBlockedTiles.remove(tileId)
+            schedule.blockedPhase = null
+            schedule.blockedProgress = 0f
         }
     }
 
