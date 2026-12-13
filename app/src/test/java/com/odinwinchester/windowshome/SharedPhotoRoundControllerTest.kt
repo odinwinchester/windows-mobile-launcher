@@ -325,8 +325,8 @@ class SharedPhotoRoundControllerTest {
         controller.markBudgetFrameApplied("tile", resumedExitAt, admittedExit.phase)
 
         val exitEnd = resumedExitAt + config.durationMillis
-        assertEquals(SharedPhotoPhase.COMPLETE, controller.frame("tile", exitEnd)!!.phase)
         assertEquals(1L, controller.currentRound(exitEnd))
+        assertEquals(1, controller.currentPhotoIndex(exitEnd))
     }
 
 }
