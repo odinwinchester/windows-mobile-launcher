@@ -82,4 +82,17 @@ class TileMotionPlaybackTest {
         val playback = TileMotionPlayback("tile", config)
         assertEquals(playback.sample(0), playback.sample(-50))
     }
+
+    @Test fun offscreenSharedPhotoBudgetWaiterRemainsScheduledUntilAdmitted() {
+        assertTrue(RenderPolicy.shouldKeepDeferredSharedPhotoWaiter(
+            visible = false, budgetBlocked = true
+        ))
+        assertTrue(RenderPolicy.shouldKeepDeferredSharedPhotoWaiter(
+            visible = true, budgetBlocked = false
+        ))
+        assertFalse(RenderPolicy.shouldKeepDeferredSharedPhotoWaiter(
+            visible = false, budgetBlocked = false
+        ))
+    }
+
 }

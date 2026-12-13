@@ -28,6 +28,9 @@ import kotlin.math.roundToInt
 object RenderPolicy {
     fun shouldAnimate(visible: Boolean, editing: Boolean, available: Boolean, enabled: Boolean) =
         visible && !editing && available && enabled
+
+    fun shouldKeepDeferredSharedPhotoWaiter(visible: Boolean, budgetBlocked: Boolean) =
+        visible || budgetBlocked
 }
 
 data class TileFrame(val index: Int, val progress: Float)
@@ -106,7 +109,15 @@ class TileCoordinator(private val update: () -> Unit) {
         visible.addAll(views)
         animating.retainAll(views)
         nextAnimating.retainAll(views)
-        waiting.retainAll(views)
+        // A shared-photo participant denied an animation slot must keep receiving
+        // retries even after scrolling offscreen. Otherwise its round barrier can
+        // wait forever for a frame that the coordinator no longer ticks.
+        waiting.retainAll { view ->
+            RenderPolicy.shouldKeepDeferredSharedPhotoWaiter(
+                visible = view in views,
+                budgetBlocked = view.isSharedPhotoBudgetBlocked()
+            )
+        }
         wake()
     }
 
@@ -121,7 +132,9 @@ class TileCoordinator(private val update: () -> Unit) {
         visible.forEach { it.visibility(false) }
         animating.clear()
         nextAnimating.clear()
-        waiting.clear()
+        // Keep blocked shared-photo waiters across lifecycle pauses; they must
+        // resume when the coordinator becomes active again, even if offscreen.
+        waiting.retainAll { it.isSharedPhotoBudgetBlocked() }
     }
 
     fun redraw() {
@@ -207,11 +220,28 @@ class TileFace internal constructor(
     private var sharedPhotoFrame: SharedPhotoTileFrame? = null
     private var sharedPhotoRoundActive = false
     private var sharedPhotoFrameProvider: ((Long) -> SharedPhotoTileFrame?)? = null
+    private var sharedPhotoFrameDeferred: ((Long) -> Unit)? = null
+    private var sharedPhotoFrameApplied: ((SharedPhotoTileFrame?, Long) -> Unit)? = null
+    private var sharedPhotoBudgetBlocked: (() -> Boolean)? = null
 
-    internal fun setSharedPhotoFrameProvider(provider: ((Long) -> SharedPhotoTileFrame?)?) {
+    internal fun setSharedPhotoFrameProvider(
+        provider: ((Long) -> SharedPhotoTileFrame?)?,
+        onDeferred: ((Long) -> Unit)? = null,
+        onApplied: ((SharedPhotoTileFrame?, Long) -> Unit)? = null,
+        isBudgetBlocked: (() -> Boolean)? = null
+    ) {
         sharedPhotoFrameProvider = provider
-        if (provider == null) updateSharedPhotoFrame(null)
+        sharedPhotoFrameDeferred = onDeferred
+        sharedPhotoFrameApplied = onApplied
+        sharedPhotoBudgetBlocked = isBudgetBlocked
+        if (provider == null) {
+            updateSharedPhotoFrame(null)
+            sharedPhotoFrameApplied?.invoke(null, SystemClock.uptimeMillis())
+        }
     }
+
+    internal fun isSharedPhotoBudgetBlocked(): Boolean =
+        sharedPhotoBudgetBlocked?.invoke() == true
 
     internal fun updateSharedPhotoFrame(frame: SharedPhotoTileFrame?) {
         sharedPhotoRoundActive = frame?.roundActive == true
@@ -318,6 +348,7 @@ class TileFace internal constructor(
         val next = provider(now)
         if (next == null) {
             updateSharedPhotoFrame(null)
+            sharedPhotoFrameApplied?.invoke(null, now)
             return Long.MAX_VALUE
         }
         // Keep the global barrier current even when this tile must wait for
@@ -325,8 +356,14 @@ class TileFace internal constructor(
         sharedPhotoRoundActive = next.roundActive
         val transitioning = next.phase == SharedPhotoPhase.ENTERING ||
             next.phase == SharedPhotoPhase.EXITING
-        if (transitioning && !admit()) return 80L
+        if (transitioning && !admit()) {
+            // The controller shifts this participant's schedule by the time
+            // spent waiting, instead of letting its visual phase expire.
+            sharedPhotoFrameDeferred?.invoke(now)
+            return 80L
+        }
         updateSharedPhotoFrame(next)
+        sharedPhotoFrameApplied?.invoke(next, now)
         return if (transitioning) 16L else 250L
     }
 

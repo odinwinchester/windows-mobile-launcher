@@ -66,4 +66,17 @@ class TileBackdropTest {
         assertEquals(300, tileViewportTop(3, 100, 0))
         assertEquals(50, tileViewportTop(3, 100, 250))
     }
+
+    @Test fun sharedPhotoRoundKeepsOriginalTileColorsFullyOpaque() {
+        assertEquals(255, tileFaceAlpha(
+            BackdropMode.PARTITIONED, opacity = 20, locked = false, sharedPhotoActive = true
+        ))
+        assertEquals(255, tileFaceAlpha(
+            BackdropMode.TRANSPARENT, opacity = 0, locked = false, sharedPhotoActive = true
+        ))
+        assertEquals(51, tileFaceAlpha(
+            BackdropMode.PARTITIONED, opacity = 20, locked = false, sharedPhotoActive = false
+        ))
+    }
+
 }

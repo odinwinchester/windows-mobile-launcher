@@ -28,6 +28,16 @@ internal fun backdropAlpha(percentage: Int): Int = (percentage.coerceIn(0, 100) 
 internal fun partitionPhotoVisible(locked: Boolean, sharedPhotoActive: Boolean): Boolean =
     !locked && !sharedPhotoActive
 
+/** Shared-photo apertures must reveal the image without tinting away tile identity. */
+internal fun tileFaceAlpha(
+    mode: BackdropMode,
+    opacity: Int,
+    locked: Boolean,
+    sharedPhotoActive: Boolean
+): Int = if (sharedPhotoActive) 255 else if (
+    !locked && mode in setOf(BackdropMode.TRANSPARENT, BackdropMode.PARTITIONED, BackdropMode.FULL_SCREEN)
+) backdropAlpha(opacity) else 255
+
 /** Keeps photo rendering aligned with the full visible board when the tile grid is shorter. */
 internal fun boardHeightForViewport(viewportHeight: Int, occupiedHeight: Int, stride: Int): Int =
     maxOf(viewportHeight, occupiedHeight, stride, 1)
@@ -86,9 +96,7 @@ internal class TileBackdrop(
             }
         }
         paint.color = color
-        paint.alpha = if (!locked && mode in setOf(
-                BackdropMode.TRANSPARENT, BackdropMode.PARTITIONED, BackdropMode.FULL_SCREEN
-            )) backdropAlpha(opacity) else 255
+        paint.alpha = tileFaceAlpha(mode, opacity, locked, suppressPartitionPhoto)
         canvas.drawRect(bounds, paint)
     }
 }
