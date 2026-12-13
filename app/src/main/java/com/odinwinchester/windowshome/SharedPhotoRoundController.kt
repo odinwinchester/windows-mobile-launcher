@@ -263,7 +263,7 @@ internal class SharedPhotoRoundController(
             }
             val holdDuration = participants.maxOf { it.second.config.sharedPhotoHoldMillis }
             val nextRoundAt = compositionCompleteAt + holdDuration +
-                participants.sumOf { it.second.config.durationMillis }
+                participants.sumOf { it.second.config.durationMillis + it.second.exitDelayMillis }
             if (lastNow < nextRoundAt) return
 
             round++
