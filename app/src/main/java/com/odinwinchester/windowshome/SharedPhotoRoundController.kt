@@ -194,7 +194,6 @@ internal class SharedPhotoRoundController(
      */
     internal fun deferForBudget(tileId: String, now: Long) {
         val schedule = tiles[tileId] ?: return
-        val delta = (now - schedule.lastBudgetAt).coerceAtLeast(0L)
         val participants = orderedParticipants()
         val compositionCompleteAt = participants.maxOfOrNull {
             it.second.dueAt + it.second.config.durationMillis
@@ -204,9 +203,10 @@ internal class SharedPhotoRoundController(
         val exitStart = exitStartAt(tileId, participants, exitSequenceStart) ?: return
         val entranceEnd = schedule.dueAt + schedule.config.durationMillis
 
-        // The coordinator rejected the frame calculated for 'now'. Freeze the
-        // last frame that was actually rendered, never the unrendered request.
-        // If this is the first frame of a transition, start it at zero progress.
+        // Identify the transition before calculating the blocked duration.
+        // If its first requested frame was denied before any frame in that
+        // phase was rendered, the freeze begins now (at progress zero); time
+        // spent waiting for the scheduled transition is not blocked time.
         if (schedule.blockedPhase == null) {
             val requestedPhase = when {
                 now >= schedule.dueAt && now < entranceEnd -> SharedPhotoPhase.ENTERING
@@ -215,6 +215,9 @@ internal class SharedPhotoRoundController(
                 else -> null
             }
             if (requestedPhase != null) {
+                if (schedule.lastAppliedPhase != requestedPhase) {
+                    schedule.lastBudgetAt = now
+                }
                 schedule.blockedPhase = requestedPhase
                 schedule.blockedProgress = if (schedule.lastAppliedPhase == requestedPhase) {
                     schedule.lastAppliedProgress
@@ -224,6 +227,7 @@ internal class SharedPhotoRoundController(
             }
         }
 
+        val delta = (now - schedule.lastBudgetAt).coerceAtLeast(0L)
         if (delta > 0L) {
             when (schedule.blockedPhase) {
                 SharedPhotoPhase.ENTERING -> schedule.dueAt += delta
