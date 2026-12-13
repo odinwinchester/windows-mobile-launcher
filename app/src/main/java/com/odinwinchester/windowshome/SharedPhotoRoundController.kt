@@ -249,7 +249,8 @@ internal class SharedPhotoRoundController(
         // Keep the freeze until the renderer confirms that the frozen frame
         // itself was applied. This prevents a retry from clearing it too early.
         if (tileId in budgetBlockedTiles &&
-            frame?.phase == schedule.blockedPhase &&
+            frame != null &&
+            frame.phase == schedule.blockedPhase &&
             frame.progress == schedule.blockedProgress
         ) {
             budgetBlockedTiles.remove(tileId)
