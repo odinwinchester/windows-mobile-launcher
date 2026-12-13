@@ -607,24 +607,30 @@ class LauncherActivity : Activity() {
             )
             var activeSharedPhotoIndex = -1
             faces.forEach { face ->
-                face.setSharedPhotoFrameProvider { now ->
-                    val frame = sharedPhotoController?.frame(face.tile.id, now)
-                    val roundActive = frame?.roundActive
-                        ?: (sharedPhotoController?.isRoundActive(now) == true)
-                    if (roundActive && frame != null && frame.phase == SharedPhotoPhase.ENTERING &&
-                        frame.photoIndex != activeSharedPhotoIndex) {
-                        activeSharedPhotoIndex = frame.photoIndex
-                        activeSharedPhotoUri = sharedPhotoUris.getOrNull(frame.photoIndex)
-                        updateSharedPhotoViewport(scroll.scrollY)
-                        photoLayer.showPhoto()
-                    } else if (!roundActive && activeSharedPhotoIndex >= 0) {
-                        // Hide only after the final participant has completed its exit.
-                        // The next image is not exposed until the next entrance begins.
-                        photoLayer.hidePhoto()
-                        activeSharedPhotoIndex = -1
+                face.setSharedPhotoFrameProvider(
+                    provider = { now -> sharedPhotoController?.frame(face.tile.id, now) },
+                    onDeferred = { now ->
+                        sharedPhotoController?.deferForBudget(face.tile.id, now)
+                    },
+                    onApplied = { frame, now ->
+                        sharedPhotoController?.markBudgetFrameApplied(face.tile.id, now, frame?.phase)
+                        val roundActive = frame?.roundActive
+                            ?: (sharedPhotoController?.isRoundActive(now) == true)
+                        if (roundActive && frame != null && frame.phase == SharedPhotoPhase.ENTERING &&
+                            frame.photoIndex != activeSharedPhotoIndex) {
+                            activeSharedPhotoIndex = frame.photoIndex
+                            activeSharedPhotoUri = sharedPhotoUris.getOrNull(frame.photoIndex)
+                            updateSharedPhotoViewport(scroll.scrollY)
+                            photoLayer.showPhoto()
+                        } else if (!roundActive && activeSharedPhotoIndex >= 0) {
+                            // Only an applied frame may expose or hide the global photo.
+                            // This prevents the image from appearing behind a tile
+                            // whose entrance is still waiting for an animation slot.
+                            photoLayer.hidePhoto()
+                            activeSharedPhotoIndex = -1
+                        }
                     }
-                    frame
-                }
+                )
             }
             backdropPresentation = { scrollY ->
                 for (face in faces) {
