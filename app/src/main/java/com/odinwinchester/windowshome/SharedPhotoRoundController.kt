@@ -155,7 +155,7 @@ internal class SharedPhotoRoundController(
             else -> schedule.lastBudgetAt
         }
 
-        val (phase, progress) = when {
+        val (timelinePhase, timelineProgress) = when {
             time < schedule.dueAt -> SharedPhotoPhase.WAITING to 0f
             time < entranceEnd -> SharedPhotoPhase.ENTERING to
                 ((time - schedule.dueAt).toFloat() / schedule.config.durationMillis).coerceIn(0f, 1f)
@@ -165,18 +165,19 @@ internal class SharedPhotoRoundController(
             else -> SharedPhotoPhase.COMPLETE to 1f
         }
 
-        // Keep the exact normalized progress captured on the first denied
-        // frame. Reconstructing it through integer milliseconds introduces
-        // quantization and makes an admitted frame visibly jump.
-        val renderedProgress = if (
-            tileId in budgetBlockedTiles && phase == schedule.blockedPhase
-        ) schedule.blockedProgress else progress
+        // A denied participant must keep the exact phase and Float progress
+        // captured on its first denied frame. Do not derive either value again
+        // from reconstructed millisecond timestamps: rounding can move the
+        // phase boundary or quantize progress before the renderer is admitted.
+        val isBudgetBlocked = tileId in budgetBlockedTiles && schedule.blockedPhase != null
+        val phase = if (isBudgetBlocked) schedule.blockedPhase!! else timelinePhase
+        val progress = if (isBudgetBlocked) schedule.blockedProgress else timelineProgress
 
         return SharedPhotoTileFrame(
             photoIndex = photoIndex,
             round = round,
             phase = phase,
-            progress = renderedProgress,
+            progress = progress,
             roundActive = isRoundActiveAt(participants, time),
             effects = schedule.config.effects,
             exitEffects = schedule.config.photoExitEffects,
