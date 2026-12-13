@@ -613,7 +613,7 @@ class LauncherActivity : Activity() {
                         sharedPhotoController?.deferForBudget(face.tile.id, now)
                     },
                     onApplied = { frame, now ->
-                        sharedPhotoController?.markBudgetFrameApplied(face.tile.id, now, frame?.phase)
+                        sharedPhotoController?.markBudgetFrameApplied(face.tile.id, now, frame)
                         val roundActive = frame?.roundActive
                             ?: (sharedPhotoController?.isRoundActive(now) == true)
                         if (roundActive && frame != null && frame.phase == SharedPhotoPhase.ENTERING &&
