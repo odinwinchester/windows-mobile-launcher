@@ -112,6 +112,7 @@ internal class SharedPhotoRoundController(
         advance(now)
         photoCount = count
         photoIndex = if (count == 0) 0 else photoIndex % count
+        if (count == 0) budgetBlockedTiles.clear()
         if (wasDisabled && count > 0) {
             tiles.forEach { (id, schedule) ->
                 schedule.dueAt = lastNow + schedule.config.intervalMillis + staggerFor(id)
