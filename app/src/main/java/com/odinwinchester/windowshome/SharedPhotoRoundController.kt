@@ -137,7 +137,12 @@ internal class SharedPhotoRoundController(
             ?: return null
         val exitEnd = exitStart + schedule.config.durationMillis
         val entranceEnd = schedule.dueAt + schedule.config.durationMillis
-        val time = lastNow
+        // While this participant is blocked by the animation budget, keep
+        // sampling its visual phase at the last denied/applied timestamp.
+        // deferForBudget advances that timestamp only when the coordinator
+        // retries; this prevents the first retry that is admitted from
+        // consuming an extra frame interval before the renderer can apply it.
+        val time = if (tileId in budgetBlockedTiles) schedule.lastBudgetAt else lastNow
 
         val (phase, progress) = when {
             time < schedule.dueAt -> SharedPhotoPhase.WAITING to 0f
