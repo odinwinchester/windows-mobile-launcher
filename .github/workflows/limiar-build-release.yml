@@ -136,7 +136,7 @@ jobs:
           (out / "verification.json").write_text(json.dumps(evidence, indent=2) + "\n")
           manifest = dict(applicationId=pkg, versionCode=int(code), versionName=name,
                           size=apk.stat().st_size, sha256=digest,
-                          notes="Multicolor, transparência global e individual, correção do redimensionamento de widgets e ícones monocromáticos maiores.")
+                          notes="Sincronização aprimorada do mosaico de fotos compartilhadas: os blocos aguardam sua vez sem perder o progresso, a rodada permanece ativa enquanto há participantes aguardando, as cores originais dos blocos são preservadas e a imagem só aparece ou desaparece após a aplicação real do quadro. Melhorias na retomada das animações, inclusive para blocos fora da tela.")
           (out / "update.json").write_text(json.dumps(manifest, indent=2) + "\n")
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
