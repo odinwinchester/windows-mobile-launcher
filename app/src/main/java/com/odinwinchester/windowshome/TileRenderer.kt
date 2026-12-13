@@ -207,10 +207,21 @@ class TileFace internal constructor(
     private var sharedPhotoFrame: SharedPhotoTileFrame? = null
     private var sharedPhotoRoundActive = false
     private var sharedPhotoFrameProvider: ((Long) -> SharedPhotoTileFrame?)? = null
+    private var sharedPhotoFrameDeferred: ((Long) -> Unit)? = null
+    private var sharedPhotoFrameApplied: ((SharedPhotoTileFrame?, Long) -> Unit)? = null
 
-    internal fun setSharedPhotoFrameProvider(provider: ((Long) -> SharedPhotoTileFrame?)?) {
+    internal fun setSharedPhotoFrameProvider(
+        provider: ((Long) -> SharedPhotoTileFrame?)?,
+        onDeferred: ((Long) -> Unit)? = null,
+        onApplied: ((SharedPhotoTileFrame?, Long) -> Unit)? = null
+    ) {
         sharedPhotoFrameProvider = provider
-        if (provider == null) updateSharedPhotoFrame(null)
+        sharedPhotoFrameDeferred = onDeferred
+        sharedPhotoFrameApplied = onApplied
+        if (provider == null) {
+            updateSharedPhotoFrame(null)
+            sharedPhotoFrameApplied?.invoke(null, SystemClock.uptimeMillis())
+        }
     }
 
     internal fun updateSharedPhotoFrame(frame: SharedPhotoTileFrame?) {
@@ -318,6 +329,7 @@ class TileFace internal constructor(
         val next = provider(now)
         if (next == null) {
             updateSharedPhotoFrame(null)
+            sharedPhotoFrameApplied?.invoke(null, now)
             return Long.MAX_VALUE
         }
         // Keep the global barrier current even when this tile must wait for
@@ -325,8 +337,14 @@ class TileFace internal constructor(
         sharedPhotoRoundActive = next.roundActive
         val transitioning = next.phase == SharedPhotoPhase.ENTERING ||
             next.phase == SharedPhotoPhase.EXITING
-        if (transitioning && !admit()) return 80L
+        if (transitioning && !admit()) {
+            // The controller shifts this participant's schedule by the time
+            // spent waiting, instead of letting its visual phase expire.
+            sharedPhotoFrameDeferred?.invoke(now)
+            return 80L
+        }
         updateSharedPhotoFrame(next)
+        sharedPhotoFrameApplied?.invoke(next, now)
         return if (transitioning) 16L else 250L
     }
 
