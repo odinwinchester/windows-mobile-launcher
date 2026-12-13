@@ -36,7 +36,9 @@ internal class SharedPhotoRoundController(
         var exitDelayMillis: Long = 0L,
         var lastBudgetAt: Long = 0L,
         var blockedPhase: SharedPhotoPhase? = null,
-        var blockedProgress: Float = 0f
+        var blockedProgress: Float = 0f,
+        var lastAppliedPhase: SharedPhotoPhase? = null,
+        var lastAppliedProgress: Float = 0f
     )
 
     private val tiles = linkedMapOf<String, TileSchedule>()
@@ -202,21 +204,22 @@ internal class SharedPhotoRoundController(
         val exitStart = exitStartAt(tileId, participants, exitSequenceStart) ?: return
         val entranceEnd = schedule.dueAt + schedule.config.durationMillis
 
-        // Capture the visual position only on the first denied frame. Later
-        // retries extend the schedule but must not advance this frozen progress.
+        // The coordinator rejected the frame calculated for 'now'. Freeze the
+        // last frame that was actually rendered, never the unrendered request.
+        // If this is the first frame of a transition, start it at zero progress.
         if (schedule.blockedPhase == null) {
-            when {
-                now >= schedule.dueAt && now < entranceEnd -> {
-                    schedule.blockedPhase = SharedPhotoPhase.ENTERING
-                    schedule.blockedProgress =
-                        ((now - schedule.dueAt).toFloat() / schedule.config.durationMillis)
-                            .coerceIn(0f, 1f)
-                }
-                now >= exitStart && now < exitStart + schedule.config.durationMillis -> {
-                    schedule.blockedPhase = SharedPhotoPhase.EXITING
-                    schedule.blockedProgress =
-                        ((now - exitStart).toFloat() / schedule.config.durationMillis)
-                            .coerceIn(0f, 1f)
+            val requestedPhase = when {
+                now >= schedule.dueAt && now < entranceEnd -> SharedPhotoPhase.ENTERING
+                now >= exitStart && now < exitStart + schedule.config.durationMillis ->
+                    SharedPhotoPhase.EXITING
+                else -> null
+            }
+            if (requestedPhase != null) {
+                schedule.blockedPhase = requestedPhase
+                schedule.blockedProgress = if (schedule.lastAppliedPhase == requestedPhase) {
+                    schedule.lastAppliedProgress
+                } else {
+                    0f
                 }
             }
         }
@@ -232,15 +235,46 @@ internal class SharedPhotoRoundController(
         budgetBlockedTiles += tileId
     }
 
-    /** Called after a frame is actually accepted by the renderer. */
-    internal fun markBudgetFrameApplied(tileId: String, now: Long, phase: SharedPhotoPhase?) {
+    /** Called only after the renderer has actually applied this exact frame. */
+    internal fun markBudgetFrameApplied(
+        tileId: String,
+        now: Long,
+        frame: SharedPhotoTileFrame?
+    ) {
         val schedule = tiles[tileId] ?: return
         schedule.lastBudgetAt = now
-        if (phase == SharedPhotoPhase.ENTERING || phase == SharedPhotoPhase.EXITING) {
+        schedule.lastAppliedPhase = frame?.phase
+        schedule.lastAppliedProgress = frame?.progress ?: 0f
+
+        // Keep the freeze until the renderer confirms that the frozen frame
+        // itself was applied. This prevents a retry from clearing it too early.
+        if (tileId in budgetBlockedTiles &&
+            frame?.phase == schedule.blockedPhase &&
+            frame.progress == schedule.blockedProgress
+        ) {
             budgetBlockedTiles.remove(tileId)
             schedule.blockedPhase = null
             schedule.blockedProgress = 0f
         }
+    }
+
+    /** Compatibility helper for phase-only unit fixtures; production passes the full frame. */
+    internal fun markBudgetFrameApplied(tileId: String, now: Long, phase: SharedPhotoPhase?) {
+        val schedule = tiles[tileId] ?: return
+        val progress = if (schedule.lastAppliedPhase == phase) schedule.lastAppliedProgress else 0f
+        val frame = phase?.let {
+            SharedPhotoTileFrame(
+                photoIndex = photoIndex,
+                round = round,
+                phase = it,
+                progress = progress,
+                effects = schedule.config.effects,
+                exitEffects = schedule.config.photoExitEffects,
+                direction = schedule.config.direction,
+                roundActive = true
+            )
+        }
+        markBudgetFrameApplied(tileId, now, frame)
     }
 
     internal fun isRoundActive(now: Long): Boolean {
