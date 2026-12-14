@@ -81,7 +81,7 @@ class TileMotionConfigTest {
         assertTrue("Automatic movement cadence should stay lively but not frantic",
             profiles.all { it.intervalMillis in 5_500L..6_500L })
         assertTrue("Shared-photo rest must be independent of movement cadence",
-            profiles.all { it.sharedPhotoPauseMillis == 8_000L })
+            profiles.all { it.sharedPhotoPauseMillis == 16_000L })
         assertTrue(profiles.zipWithNext().all { (a, b) -> a.durationMillis < b.durationMillis })
 
         val smallApp = Tile(kind = Kind.APP, title = "Mail", app = "mail", size = Size.SMALL)
@@ -137,7 +137,7 @@ class TileMotionConfigTest {
         val restored = TileCodec.decode(legacy).single().motion!!
 
         assertEquals(7_000L, restored.intervalMillis)
-        assertEquals(8_000L, restored.sharedPhotoPauseMillis)
+        assertEquals(16_000L, restored.sharedPhotoPauseMillis)
     }
     
 }
