@@ -11,17 +11,18 @@ internal enum class BackdropMode(val label: String) {
 }
 
 internal val homeBackdropChoices = listOf(
-    BackdropMode.SOLID to "Nenhuma",
-    BackdropMode.TRANSPARENT to "Plano de fundo do Android",
-    BackdropMode.PARTITIONED to "Imagem nos blocos",
-    BackdropMode.FULL_SCREEN to "Imagem em tela inteira"
+    BackdropMode.SOLID to "Cor sólida",
+    BackdropMode.TRANSPARENT to "Transparência sobre a cor do fundo",
+    BackdropMode.PARTITIONED to "Foto compartilhada nos blocos"
 )
 
-internal fun usesSystemWallpaper(mode: BackdropMode): Boolean =
-    mode == BackdropMode.TRANSPARENT
+// A tela inicial não usa foto de tela inteira nem papel de parede do Android.
+internal fun usesSystemWallpaper(mode: BackdropMode): Boolean = false
 
-internal fun backdropMode(global: BackdropMode, override: String?): BackdropMode =
-    BackdropMode.entries.firstOrNull { it.name == override } ?: global
+internal fun backdropMode(global: BackdropMode, override: String?): BackdropMode {
+    val selected = override?.let { value -> BackdropMode.entries.firstOrNull { it.name == value } } ?: global
+    return if (selected == BackdropMode.FULL_SCREEN) BackdropMode.PARTITIONED else selected
+}
 
 internal fun backdropAlpha(percentage: Int): Int = (percentage.coerceIn(0, 100) * 255 + 50) / 100
 
