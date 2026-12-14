@@ -8,6 +8,19 @@ import android.widget.FrameLayout
 internal fun widgetId(key: String?): Int? =
     key?.takeIf { it.startsWith("widget:") }?.substringAfter(':')?.toIntOrNull()?.takeIf { it > 0 }
 
+/** Enforces one visible Android widget per providing application package. */
+internal object WidgetProviderIdentity {
+    fun hasProvider(
+        tiles: List<Tile>,
+        packageName: String,
+        packageForWidgetId: (Int) -> String?
+    ): Boolean {
+        if (packageName.isBlank()) return false
+        return tiles.asSequence().mapNotNull { widgetId(it.app) }
+            .any { packageForWidgetId(it) == packageName }
+    }
+}
+
 /** Enforces the one-to-one relationship between a tile and an Android AppWidgetHost ID. */
 internal object WidgetIdentity {
     fun hasUniqueInstances(tiles: List<Tile>): Boolean {
