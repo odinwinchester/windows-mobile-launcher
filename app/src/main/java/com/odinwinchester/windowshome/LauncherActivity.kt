@@ -1231,31 +1231,6 @@ class LauncherActivity : Activity() {
             appearance.boardPhoto = null
             refreshBackdrops()
         }
-        if (tileId == null) {
-            actions += "Cor do fundo" to {
-                showColorGrid("Cor do fundo", solidTileColors.map { it.name to it.argb },
-                    appearance.backgroundColor) { color ->
-                    appearance.backgroundColor = color ?: Color.BLACK
-                    appearance.showSystemWallpaper = false
-                    refreshWindowWallpaper()
-                }
-            }
-            actions += "Remover papel de parede" to {
-                appearance.removeWallpaper()
-                refreshBackdrops()
-            }
-            actions += "Restaurar fundo preto" to {
-                appearance.backgroundColor = Color.BLACK
-                appearance.showSystemWallpaper = false
-                refreshWindowWallpaper()
-            }
-            actions += "Usar plano de fundo do Android" to {
-                appearance.showSystemWallpaper = true
-                refreshWindowWallpaper()
-                runCatching { startActivity(Intent(Intent.ACTION_SET_WALLPAPER)) }
-                    .onFailure { toast("Seletor de papel de parede indisponível") }
-            }
-        }
         metroMenu(if (tileId == null) "Plano de fundo" else "Aparência do bloco", actions)
     }
 
