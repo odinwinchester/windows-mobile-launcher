@@ -1196,22 +1196,10 @@ class LauncherActivity : Activity() {
     })
 
     private fun refreshWindowWallpaper() {
-        val flag = android.view.WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER
-        if (appearance.homeBackdrop == BackdropMode.FULL_SCREEN && boardPhotoUri != null) {
-            window.clearFlags(flag)
-            root.background = HomePhotoDrawable { boardPhotoUri?.let { data.image(it, 1200) } }
-            return
-        }
-        val transparent = appearance.homeBackdrop == BackdropMode.TRANSPARENT ||
-            tiles.any { appearance.mode(it.id) == BackdropMode.TRANSPARENT }
-        if (transparent && appearance.showSystemWallpaper) {
-            window.addFlags(flag)
-            root.background = wallpaperContrast
-        } else {
-            window.clearFlags(flag)
-            root.setBackgroundColor(if (appearance.lightTheme && appearance.backgroundColor == Color.BLACK)
-                Color.WHITE else appearance.backgroundColor)
-        }
+        // O fundo geral permanece em cor; as fotografias ficam somente nos blocos.
+        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+        root.setBackgroundColor(if (appearance.lightTheme && appearance.backgroundColor == Color.BLACK)
+            Color.WHITE else appearance.backgroundColor)
     }
 
     private fun refreshBackdrops() {
@@ -1410,7 +1398,7 @@ class LauncherActivity : Activity() {
                 return@metroAction
             }
             pendingHomeBackgroundPhoto?.let { appearance.boardPhoto = it.toString() }
-            appearance.showSystemWallpaper = usesSystemWallpaper(selectedMode)
+            appearance.showSystemWallpaper = false
             appearance.applyHomeBackdrop(selectedMode)
             appearance.setOpacity(null, selectedOpacity)
             pendingHomeBackgroundMode = null
@@ -1463,24 +1451,11 @@ class LauncherActivity : Activity() {
             releaseUnusedImageAccess()
             refreshBackdrops()
         }
-        actions += "Remover papel de parede" to {
-            appearance.removeWallpaper()
-            appearance.applyHomeBackdrop(BackdropMode.SOLID)
-            releaseUnusedImageAccess()
-            refreshBackdrops()
-        }
         actions += "Restaurar fundo preto" to {
             appearance.backgroundColor = Color.BLACK
             appearance.showSystemWallpaper = false
             appearance.applyHomeBackdrop(BackdropMode.SOLID)
             refreshBackdrops()
-        }
-        actions += "Usar plano de fundo do Android" to {
-            appearance.showSystemWallpaper = true
-            appearance.applyHomeBackdrop(BackdropMode.TRANSPARENT)
-            refreshWindowWallpaper()
-            runCatching { startActivity(Intent(Intent.ACTION_SET_WALLPAPER)) }
-                .onFailure { toast("Seletor de papel de parede indisponível") }
         }
         metroMenu("Outras opções de fundo", actions)
     }
@@ -1885,7 +1860,7 @@ class LauncherActivity : Activity() {
         appearance.backgroundColor = background
         appearance.applyHomeBackdrop(mode)
         appearance.setOpacity(null, opacity)
-        appearance.showSystemWallpaper = systemWallpaper
+        appearance.showSystemWallpaper = false
         applyAppearance(color)
         refreshBackdrops()
         coordinator.redraw()
