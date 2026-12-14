@@ -247,7 +247,7 @@ class SharedPhotoRoundControllerTest {
             durationMillis = 200L,
             intervalMillis = 1_000L,
             sharedPhotoHoldMillis = 500L,
-            sharedPhotoPauseMillis = 8_000L
+            sharedPhotoPauseMillis = 16_000L
         )
         val controller = SharedPhotoRoundController(
             linkedMapOf("first" to config, "second" to config), 2, 0L
