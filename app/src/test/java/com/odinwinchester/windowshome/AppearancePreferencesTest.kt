@@ -128,8 +128,11 @@ class AppearancePreferencesTest {
         prefs.applyHomeBackdrop(BackdropMode.FULL_SCREEN)
 
         val reopened = AppearancePreferences(fakeStore(values))
-        assertEquals(BackdropMode.FULL_SCREEN, reopened.homeBackdrop)
-        assertEquals(BackdropMode.FULL_SCREEN, reopened.mode("tile-a"))
+        // FULL_SCREEN is legacy; it now migrates to the shared photo across tiles.
+        assertEquals(BackdropMode.PARTITIONED, reopened.homeBackdrop)
+        assertEquals(BackdropMode.PARTITIONED, reopened.mode("tile-a"))
+        assertEquals(BackdropMode.PARTITIONED.name, values["home_backdrop"])
+        assertEquals(false, values.containsKey("backdrop:tile-a"))
     }
 
     @Test fun removingWallpaperPreservesTilePersonalizationAndPersistsBlack() {
