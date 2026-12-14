@@ -405,7 +405,25 @@ class LauncherActivity : Activity() {
         coordinator.redraw()
     }
 
+    private fun widgetProviderPackage(id: Int): String? =
+        runCatching { widgetManager.getAppWidgetInfo(id)?.provider?.packageName }.getOrNull()
+
+    private fun hasWidgetFromPackage(packageName: String): Boolean =
+        WidgetProviderIdentity.hasProvider(tiles, packageName, ::widgetProviderPackage)
+
     private fun update(next: List<Tile>, restoredAppearance: JSONObject? = null) {
+        // Validate only newly introduced host IDs. Existing layouts with multiple instances
+        // remain untouched; this rule must never delete a widget the user already configured.
+        val existingWidgetIds = tiles.mapNotNull { widgetId(it.app) }.toSet()
+        val occupiedPackages = tiles.mapNotNull { widgetId(it.app)?.let(::widgetProviderPackage) }.toMutableSet()
+        val addedWidgetIds = next.mapNotNull { widgetId(it.app) }.filterNot { it in existingWidgetIds }
+        for (id in addedWidgetIds) {
+            val packageName = widgetProviderPackage(id) ?: continue
+            if (!occupiedPackages.add(packageName)) {
+                toast("O Limiar permite apenas um widget por aplicativo")
+                return
+            }
+        }
         val safeNext = WidgetIdentity.uniqueInstances(next)
         if (safeNext.size != next.size) toast("Uma instância de widget repetida foi removida do layout")
         if (safeNext == tiles && restoredAppearance == null) return
@@ -1504,7 +1522,12 @@ class LauncherActivity : Activity() {
                 .getOrDefault(emptyList())
         }.distinctBy { it.provider to it.profile }.sortedBy { it.loadLabel(packageManager) }
         if (providers.isEmpty()) { toast("Nenhum widget Android disponível"); return }
-        metroMenu("Adicionar widget", providers.map { info ->
+        val availableProviders = providers.filterNot { hasWidgetFromPackage(it.provider.packageName) }
+        if (availableProviders.isEmpty()) {
+            toast("Você já adicionou um widget de cada aplicativo disponível")
+            return
+        }
+        metroMenu("Adicionar widget", availableProviders.map { info ->
             info.loadLabel(packageManager) to { bindWidget(info) }
         })
     }
@@ -1512,6 +1535,10 @@ class LauncherActivity : Activity() {
     @Suppress("DEPRECATION")
     private fun bindWidget(info: AppWidgetProviderInfo) {
         if (pendingWidget != AppWidgetManager.INVALID_APPWIDGET_ID) return
+        if (hasWidgetFromPackage(info.provider.packageName)) {
+            toast("O Limiar permite apenas um widget por aplicativo")
+            return
+        }
         runCatching {
             val id = widgetHost.allocateAppWidgetId()
             pendingWidget = id
@@ -1558,6 +1585,11 @@ class LauncherActivity : Activity() {
 
     private fun finishWidget(info: AppWidgetProviderInfo) {
         val id = pendingWidget
+        if (hasWidgetFromPackage(info.provider.packageName)) {
+            cancelWidget()
+            toast("O Limiar permite apenas um widget por aplicativo")
+            return
+        }
         val size = widgetSizes(info).firstOrNull()
         if (size == null) {
             cancelWidget()
