@@ -19,22 +19,19 @@ class TileBackdropTest {
     @Test fun explicitModesOverrideAndUnknownValuesInherit() {
         assertEquals(BackdropMode.SOLID, backdropMode(BackdropMode.TRANSPARENT, "SOLID"))
         assertEquals(BackdropMode.PARTITIONED, backdropMode(BackdropMode.PARTITIONED, null))
-        assertEquals(BackdropMode.FULL_SCREEN, backdropMode(BackdropMode.SOLID, "FULL_SCREEN"))
+        assertEquals(BackdropMode.PARTITIONED, backdropMode(BackdropMode.SOLID, "FULL_SCREEN"))
         assertEquals(BackdropMode.SOLID, backdropMode(BackdropMode.SOLID, "invalid"))
     }
 
-    @Test fun homeBackgroundChoicesIncludeAndroidWallpaperAndBothPhotoModes() {
+    @Test fun homeBackgroundChoicesKeepOnlyColorTransparencyAndSharedTilePhoto() {
         assertEquals(
-            listOf(
-                BackdropMode.SOLID,
-                BackdropMode.TRANSPARENT,
-                BackdropMode.PARTITIONED,
-                BackdropMode.FULL_SCREEN
-            ),
+            listOf(BackdropMode.SOLID, BackdropMode.TRANSPARENT, BackdropMode.PARTITIONED),
             homeBackdropChoices.map { it.first }
         )
-        assertEquals("Plano de fundo do Android", homeBackdropChoices[1].second)
-        assertEquals(true, usesSystemWallpaper(BackdropMode.TRANSPARENT))
+        assertEquals("Cor sólida", homeBackdropChoices[0].second)
+        assertEquals("Transparência sobre a cor do fundo", homeBackdropChoices[1].second)
+        assertEquals("Foto compartilhada nos blocos", homeBackdropChoices[2].second)
+        assertEquals(false, usesSystemWallpaper(BackdropMode.TRANSPARENT))
         assertEquals(false, usesSystemWallpaper(BackdropMode.SOLID))
         assertEquals(false, usesSystemWallpaper(BackdropMode.PARTITIONED))
         assertEquals(false, usesSystemWallpaper(BackdropMode.FULL_SCREEN))
