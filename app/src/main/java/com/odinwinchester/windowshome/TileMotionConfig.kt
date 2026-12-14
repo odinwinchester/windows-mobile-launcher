@@ -22,7 +22,7 @@ data class TileMotionConfig(
     val intervalMillis: Long = 5_500L,
     val sharedPhotoHoldMillis: Long = 3_000L,
     val photoExitEffects: List<TileMotionEffect> = listOf(TileMotionEffect.FLIP),
-    val sharedPhotoPauseMillis: Long = 8_000L
+    val sharedPhotoPauseMillis: Long = 16_000L
 ) {
     init {
         require(effects.isNotEmpty() && effects.distinct().size == effects.size)
@@ -93,7 +93,7 @@ data class TileMotionConfig(
                 intervalMillis = json.optLong("interval_ms", 6_500L),
                 sharedPhotoHoldMillis = json.optLong("shared_photo_hold_ms", 3_000L),
                 photoExitEffects = effects("photo_exit_effects", listOf(TileMotionEffect.FLIP)),
-                sharedPhotoPauseMillis = json.optLong("shared_photo_pause_ms", 8_000L)
+                sharedPhotoPauseMillis = json.optLong("shared_photo_pause_ms", 16_000L)
             )
         }
     }
