@@ -1305,6 +1305,8 @@ class LauncherActivity : Activity() {
             pendingHomeBackgroundMode = null
             pendingHomeBackgroundPhoto = null
             pendingHomeBackgroundOpacity = null
+            pendingHomeBackgroundColor = null
+            pendingHomeBackgroundPhotoRemoved = false
             releaseUnusedImageAccess()
             dialog.dismiss()
         }
@@ -1365,6 +1367,9 @@ class LauncherActivity : Activity() {
             metroAction("Remover fotografia salva") {
                 pendingHomeBackgroundPhoto = null
                 pendingHomeBackgroundPhotoRemoved = true
+                selectedMode = BackdropMode.SOLID
+                pendingHomeBackgroundMode = selectedMode
+                group.check(radios.first().id)
                 preview.update(selectedMode, selectedOpacity, selectedColor, selectedBackgroundColor)
             }
         }
