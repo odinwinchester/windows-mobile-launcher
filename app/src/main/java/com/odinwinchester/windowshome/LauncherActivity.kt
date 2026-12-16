@@ -1328,7 +1328,6 @@ class LauncherActivity : Activity() {
         val animationPreview = SharedPhotoAnimationPreviewView(this) {
             appearance.sharedPhotos.firstOrNull()?.let(Uri::parse)?.let { data.image(it, 1200) }
         }.apply { visibility = View.GONE }
-        previewFrame.addView(animationPreview, android.widget.FrameLayout.LayoutParams(-1, -1))
         page.addView(previewFrame, LinearLayout.LayoutParams(-1, dp(188)))
 
         sectionTitle("Aparência da tela inicial")
@@ -1397,20 +1396,20 @@ class LauncherActivity : Activity() {
             pickMosaicPhotos(reopenSettings = true)
         }
         metroAction("Pré-visualizar animação") {
-            preview.visibility = View.GONE
-            animationPreview.visibility = View.VISIBLE
+            previewFrame.removeView(preview)
+            previewFrame.addView(animationPreview, android.widget.FrameLayout.LayoutParams(-1, -1))
         }
         metroAction("Voltar à prévia de aparência") {
-            animationPreview.visibility = View.GONE
-            preview.visibility = View.VISIBLE
+            previewFrame.removeView(animationPreview)
+            previewFrame.addView(preview, android.widget.FrameLayout.LayoutParams(-1, -1))
         }
         if (appearance.sharedPhotos.isNotEmpty()) {
             metroAction("Limpar Mosaico") {
                 appearance.sharedPhotos = emptyList()
                 releaseUnusedImageAccess()
                 render()
-                animationPreview.visibility = View.GONE
-                preview.visibility = View.VISIBLE
+                previewFrame.removeView(animationPreview)
+                if (preview.parent == null) previewFrame.addView(preview, android.widget.FrameLayout.LayoutParams(-1, -1))
                 toast("Mosaico limpo")
             }
         }
