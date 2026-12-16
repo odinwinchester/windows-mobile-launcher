@@ -1319,7 +1319,9 @@ class LauncherActivity : Activity() {
         val preview = HomeBackgroundPreviewView(this, selectedMode, {
             if (pendingHomeBackgroundPhotoRemoved) null
             else (pendingHomeBackgroundPhoto ?: boardPhotoUri)?.let { data.image(it, 900) }
-        }, selectedOpacity, selectedColor, selectedBackgroundColor).also { homeBackgroundPreview = it }
+        }, selectedOpacity, selectedColor,
+            if (appearance.lightTheme && selectedBackgroundColor == Color.BLACK) Color.WHITE else selectedBackgroundColor
+        ).also { homeBackgroundPreview = it }
         page.addView(preview, LinearLayout.LayoutParams(-1, dp(188)))
 
         sectionTitle("Aparência da tela inicial")
@@ -1344,7 +1346,8 @@ class LauncherActivity : Activity() {
                 selectedBackgroundColor) { color ->
                 selectedBackgroundColor = color ?: Color.BLACK
                 pendingHomeBackgroundColor = selectedBackgroundColor
-                preview.update(selectedMode, selectedOpacity, selectedColor, selectedBackgroundColor)
+                preview.update(selectedMode, selectedOpacity, selectedColor,
+                    if (appearance.lightTheme && selectedBackgroundColor == Color.BLACK) Color.WHITE else selectedBackgroundColor)
             }
         }
         metroAction("Restaurar fundo preto") {
@@ -1387,7 +1390,8 @@ class LauncherActivity : Activity() {
                     selectedOpacity = value
                     pendingHomeBackgroundOpacity = value
                     opacityLabel.text = "$value%"
-                    preview.update(selectedMode, value, selectedColor, selectedBackgroundColor)
+                    preview.update(selectedMode, value, selectedColor,
+                        if (appearance.lightTheme && selectedBackgroundColor == Color.BLACK) Color.WHITE else selectedBackgroundColor)
                 }
                 override fun onStartTrackingTouch(bar: android.widget.SeekBar) = Unit
                 override fun onStopTrackingTouch(bar: android.widget.SeekBar) = Unit
