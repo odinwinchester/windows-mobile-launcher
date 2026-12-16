@@ -150,6 +150,11 @@ internal class AppearancePreferences(private val store: SharedPreferences) {
             store.edit().putString("shared_photo_sequence", SharedPhotoSequenceCodec.encode(value)).apply()
         }
 
+    /** Disabling the mosaic returns tiles to their classic faces without deleting saved photos. */
+    var sharedPhotosEnabled: Boolean
+        get() = store.getBoolean("shared_photos_enabled", true)
+        set(value) { store.edit().putBoolean("shared_photos_enabled", value).apply() }
+
     fun removeWallpaper() {
         store.edit().remove("board_photo").putBoolean("show_system_wallpaper", false).apply()
     }

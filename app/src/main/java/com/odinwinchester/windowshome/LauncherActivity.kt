@@ -99,6 +99,7 @@ class LauncherActivity : Activity() {
     private var pendingHomeBackgroundColor: Int? = null
     private var pendingHomeBackgroundPhotoRemoved = false
     private var reopenHomeBackgroundAfterMosaic = false
+    private var reopenHomeBackgroundAfterGallery = false
     private var homeBackgroundPreview: HomeBackgroundPreviewView? = null
     private var homeScroll = 0
     private val tileVisualStates = mutableMapOf<String, TileVisualState>()
@@ -599,7 +600,7 @@ class LauncherActivity : Activity() {
             }
             tileFaces = faces
             val widgetTileIds = tiles.filter { widgetId(it.app) != null }.mapTo(mutableSetOf(), Tile::id)
-            val sharedPhotoUris = appearance.sharedPhotos.toList()
+            val sharedPhotoUris = if (appearance.sharedPhotosEnabled) appearance.sharedPhotos.toList() else emptyList()
             var activeSharedPhotoUri = sharedPhotoUris.firstOrNull()
             val hasPhotoWindows = SharedPhotoGeometry.windows(
                 tiles, stride, inset, gap, widgetTileIds
@@ -1384,8 +1385,22 @@ class LauncherActivity : Activity() {
         }
         sectionTitle("Conteúdo dos blocos")
         metroAction("Fotos da galeria") {
+            reopenHomeBackgroundAfterGallery = true
             dialog.dismiss()
-            openPhotosGallery()
+            pickPhotos(null)
+        }
+        metroAction(if (appearance.sharedPhotosEnabled) "Usar modo clássico" else "Ativar Mosaico") {
+            if (appearance.sharedPhotosEnabled) {
+                appearance.sharedPhotosEnabled = false
+                render()
+                toast("Modo clássico ativado; fotos do Mosaico preservadas")
+            } else if (appearance.sharedPhotos.isNotEmpty()) {
+                appearance.sharedPhotosEnabled = true
+                render()
+                toast("Mosaico ativado")
+            } else {
+                toast("Selecione fotos para o Mosaico primeiro")
+            }
         }
         metroAction("Selecionar fotos para o Mosaico") {
             reopenHomeBackgroundAfterMosaic = true
@@ -2153,23 +2168,28 @@ class LauncherActivity : Activity() {
             forcePartitionOnPick = false
             return
         }
-        if (requestCode != 40 || resultCode != RESULT_OK || result == null) return
-        val limit = if (photoForTile == null) 9 else 1
-        val picked = result.clipData?.let { clips -> (0 until minOf(clips.itemCount, limit)).map { clips.getItemAt(it).uri } }
-            ?: listOfNotNull(result.data)
-        val verified = picked.distinct().filter {
-            runCatching {
-                contentResolver.takePersistableUriPermission(it, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }.isSuccess
-        }
-        if (verified.isEmpty()) { toast("As imagens selecionadas não estão disponíveis"); return }
-        val custom = tiles.firstOrNull { it.id == photoForTile }
-        if (custom != null) replace(custom.copy(image = verified.first().toString())) else {
-            if (photoForTile == null) {
-                setPhotos(verified)
+        if (requestCode != 40) return
+        if (resultCode == RESULT_OK && result != null) {
+            val limit = if (photoForTile == null) 9 else 1
+            val picked = result.clipData?.let { clips -> (0 until minOf(clips.itemCount, limit)).map { clips.getItemAt(it).uri } }
+                ?: listOfNotNull(result.data)
+            val verified = picked.distinct().filter {
+                runCatching {
+                    contentResolver.takePersistableUriPermission(it, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }.isSuccess
+            }
+            if (verified.isEmpty()) toast("As imagens selecionadas não estão disponíveis")
+            else {
+                val custom = tiles.firstOrNull { it.id == photoForTile }
+                if (custom != null) replace(custom.copy(image = verified.first().toString()))
+                else if (photoForTile == null) setPhotos(verified)
             }
         }
         photoForTile = null
+        if (reopenHomeBackgroundAfterGallery) {
+            reopenHomeBackgroundAfterGallery = false
+            showHomeBackgroundSettings { activate(Tile(kind = Kind.PHOTOS)) }
+        }
     }
 
     private fun setPhotos(selection: List<Uri>) {
