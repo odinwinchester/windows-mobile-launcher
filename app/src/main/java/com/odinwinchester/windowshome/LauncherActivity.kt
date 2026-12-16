@@ -1256,7 +1256,7 @@ class LauncherActivity : Activity() {
         metroMenu(if (tileId == null) "Plano de fundo" else "Aparência do bloco", actions)
     }
 
-    private fun showHomeBackgroundSettings(openPhotosGallery: () -> Unit = { activate(Tile(kind = Kind.PHOTOS)) }) {
+    private fun showHomeBackgroundSettings() {
         if (pendingHomeBackgroundMode == null) pendingHomeBackgroundMode = appearance.homeBackdrop
         if (pendingHomeBackgroundPhoto == null) pendingHomeBackgroundPhoto = boardPhotoUri
         if (pendingHomeBackgroundOpacity == null) pendingHomeBackgroundOpacity = appearance.opacity()
@@ -1761,7 +1761,7 @@ class LauncherActivity : Activity() {
         AppearanceSettings(this, appearance, ::selectAppearanceColor, ::refreshWindowWallpaper, ::startEditing,
             ::addOptions, ::pinSettings, ::requestHomeRole, ::aboutLauncher,
             { kind -> activate(Tile(kind = kind)) }, ::refreshIcons,
-            { showHomeBackgroundSettings { activate(Tile(kind = Kind.PHOTOS)) } }, ::selectHomeBackgroundColor, { updates.show() }, ::showBackupOptions, ::applyThemePresetSelection).show()
+            ::showHomeBackgroundSettings, ::selectHomeBackgroundColor, { updates.show() }, ::showBackupOptions, ::applyThemePresetSelection).show()
     }
 
     private fun showMosaicAnimationPreview() {
@@ -2135,7 +2135,7 @@ class LauncherActivity : Activity() {
             }
             if (reopenHomeBackgroundAfterMosaic) {
                 reopenHomeBackgroundAfterMosaic = false
-                showHomeBackgroundSettings { activate(Tile(kind = Kind.PHOTOS)) }
+                showHomeBackgroundSettings()
             }
             return
         }
@@ -2149,7 +2149,7 @@ class LauncherActivity : Activity() {
                     pendingHomeBackgroundPhoto = uri
                 } else if (uri != null) toast("A fotografia não está disponível")
             }
-            showHomeBackgroundSettings { activate(Tile(kind = Kind.PHOTOS)) }
+            showHomeBackgroundSettings()
             return
         }
         if (requestCode == 44) {
