@@ -375,8 +375,7 @@ internal class AppearanceSettings(
                 action("Temas") { open(Section.THEMES) }
             }
             Section.START -> {
-                action("Cor de fundo") { onBackgroundColor() }
-                action("Imagem atrás dos blocos") { onWallpaper() }
+                action("Plano de fundo") { onWallpaper() }
                 category("▧", "Fotografia nos blocos", "Mosaico compartilhado e animação da imagem") { open(Section.PHOTOS) }
                 action("Organizar início") { dismiss(); editHome() }
                 action("Adicionar blocos") { dismiss(); addTiles() }
