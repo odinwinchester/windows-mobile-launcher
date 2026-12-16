@@ -2144,7 +2144,7 @@ class LauncherActivity : Activity() {
         photoForTile = null
         if (reopenHomeBackgroundAfterGallery) {
             reopenHomeBackgroundAfterGallery = false
-            showHomeBackgroundSettings { activate(Tile(kind = Kind.PHOTOS)) }
+            showHomeBackgroundSettings()
         }
     }
 
