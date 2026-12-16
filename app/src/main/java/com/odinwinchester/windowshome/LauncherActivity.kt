@@ -96,6 +96,8 @@ class LauncherActivity : Activity() {
     private var pendingHomeBackgroundMode: BackdropMode? = null
     private var pendingHomeBackgroundPhoto: Uri? = null
     private var pendingHomeBackgroundOpacity: Int? = null
+    private var pendingHomeBackgroundColor: Int? = null
+    private var pendingHomeBackgroundPhotoRemoved = false
     private var homeBackgroundPreview: HomeBackgroundPreviewView? = null
     private var homeScroll = 0
     private val tileVisualStates = mutableMapOf<String, TileVisualState>()
@@ -1256,10 +1258,12 @@ class LauncherActivity : Activity() {
         if (pendingHomeBackgroundMode == null) pendingHomeBackgroundMode = appearance.homeBackdrop
         if (pendingHomeBackgroundPhoto == null) pendingHomeBackgroundPhoto = boardPhotoUri
         if (pendingHomeBackgroundOpacity == null) pendingHomeBackgroundOpacity = appearance.opacity()
+        if (pendingHomeBackgroundColor == null) pendingHomeBackgroundColor = appearance.backgroundColor
 
         var selectedMode = pendingHomeBackgroundMode ?: BackdropMode.SOLID
         var selectedOpacity = pendingHomeBackgroundOpacity ?: appearance.opacity()
-        val selectedColor = appearance.tileColor ?: 0xff0063b1.toInt()
+        var selectedColor = appearance.tileColor ?: 0xff0063b1.toInt()
+        var selectedBackgroundColor = pendingHomeBackgroundColor ?: appearance.backgroundColor
         val dialog = android.app.Dialog(this, R.style.AppTheme)
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1311,8 +1315,9 @@ class LauncherActivity : Activity() {
             setAccessibilityHeading(true)
         })
         val preview = HomeBackgroundPreviewView(this, selectedMode, {
-            (pendingHomeBackgroundPhoto ?: boardPhotoUri)?.let { data.image(it, 900) }
-        }, selectedOpacity, selectedColor).also { homeBackgroundPreview = it }
+            if (pendingHomeBackgroundPhotoRemoved) null
+            else (pendingHomeBackgroundPhoto ?: boardPhotoUri)?.let { data.image(it, 900) }
+        }, selectedOpacity, selectedColor, selectedBackgroundColor).also { homeBackgroundPreview = it }
         page.addView(preview, LinearLayout.LayoutParams(-1, dp(188)))
 
         sectionTitle("Aparência da tela inicial")
@@ -1331,21 +1336,37 @@ class LauncherActivity : Activity() {
             }.also(group::addView)
         }
         page.addView(group)
+        sectionTitle("Cor do fundo")
+        metroAction("Escolher cor do fundo") {
+            showColorGrid("Cor do fundo", solidTileColors.map { it.name to it.argb },
+                selectedBackgroundColor) { color ->
+                selectedBackgroundColor = color ?: Color.BLACK
+                pendingHomeBackgroundColor = selectedBackgroundColor
+                preview.update(selectedMode, selectedOpacity, selectedColor, selectedBackgroundColor)
+            }
+        }
+        metroAction("Restaurar fundo preto") {
+            selectedBackgroundColor = Color.BLACK
+            pendingHomeBackgroundColor = selectedBackgroundColor
+            preview.update(selectedMode, selectedOpacity, selectedColor, selectedBackgroundColor)
+        }
+
         sectionTitle("Fotografia")
         metroAction("Escolher fotografia") {
             selectedMode = BackdropMode.PARTITIONED
             pendingHomeBackgroundMode = selectedMode
             pendingHomeBackgroundOpacity = selectedOpacity
+            pendingHomeBackgroundColor = selectedBackgroundColor
+            pendingHomeBackgroundPhotoRemoved = false
             dialog.dismiss()
             pickHomeBackgroundPhoto()
         }
-        metroAction("Mais opções de fundo") {
-            pendingHomeBackgroundMode = null
-            pendingHomeBackgroundPhoto = null
-            pendingHomeBackgroundOpacity = null
-            releaseUnusedImageAccess()
-            dialog.dismiss()
-            showAdvancedHomeBackdropOptions()
+        if (pendingHomeBackgroundPhoto != null || boardPhotoUri != null) {
+            metroAction("Remover fotografia salva") {
+                pendingHomeBackgroundPhoto = null
+                pendingHomeBackgroundPhotoRemoved = true
+                preview.update(selectedMode, selectedOpacity, selectedColor, selectedBackgroundColor)
+            }
         }
         sectionTitle("Transparência automática dos blocos")
         val opacityLabel = label("$selectedOpacity%", 15f).apply {
@@ -1361,7 +1382,7 @@ class LauncherActivity : Activity() {
                     selectedOpacity = value
                     pendingHomeBackgroundOpacity = value
                     opacityLabel.text = "$value%"
-                    preview.update(selectedMode, value, selectedColor)
+                    preview.update(selectedMode, value, selectedColor, selectedBackgroundColor)
                 }
                 override fun onStartTrackingTouch(bar: android.widget.SeekBar) = Unit
                 override fun onStopTrackingTouch(bar: android.widget.SeekBar) = Unit
@@ -1374,7 +1395,7 @@ class LauncherActivity : Activity() {
                 selectedMode = choices[index].first
                 pendingHomeBackgroundMode = selectedMode
                 slider.isEnabled = selectedMode != BackdropMode.SOLID
-                preview.update(selectedMode, selectedOpacity, selectedColor)
+                preview.update(selectedMode, selectedOpacity, selectedColor, selectedBackgroundColor)
             }
         }
         choices.indexOfFirst { it.first == selectedMode }.takeIf { it >= 0 }?.let { group.check(radios[it].id) }
@@ -1390,13 +1411,22 @@ class LauncherActivity : Activity() {
                 pickHomeBackgroundPhoto()
                 return@metroAction
             }
-            pendingHomeBackgroundPhoto?.let { appearance.boardPhoto = it.toString() }
+            if (pendingHomeBackgroundPhotoRemoved) {
+                appearance.boardPhoto = null
+                boardPhotoUri = null
+            } else pendingHomeBackgroundPhoto?.let {
+                appearance.boardPhoto = it.toString()
+                boardPhotoUri = it
+            }
+            appearance.backgroundColor = selectedBackgroundColor
             appearance.showSystemWallpaper = false
             appearance.applyHomeBackdrop(selectedMode)
             appearance.setOpacity(null, selectedOpacity)
             pendingHomeBackgroundMode = null
             pendingHomeBackgroundPhoto = null
             pendingHomeBackgroundOpacity = null
+            pendingHomeBackgroundColor = null
+            pendingHomeBackgroundPhotoRemoved = false
             releaseUnusedImageAccess()
             refreshBackdrops()
             coordinator.redraw()
@@ -1406,6 +1436,8 @@ class LauncherActivity : Activity() {
             pendingHomeBackgroundMode = null
             pendingHomeBackgroundPhoto = null
             pendingHomeBackgroundOpacity = null
+            pendingHomeBackgroundColor = null
+            pendingHomeBackgroundPhotoRemoved = false
             releaseUnusedImageAccess()
             dialog.dismiss()
         }
@@ -1415,6 +1447,8 @@ class LauncherActivity : Activity() {
             pendingHomeBackgroundMode = null
             pendingHomeBackgroundPhoto = null
             pendingHomeBackgroundOpacity = null
+            pendingHomeBackgroundColor = null
+            pendingHomeBackgroundPhotoRemoved = false
             releaseUnusedImageAccess()
         }
         dialog.setOnDismissListener {
@@ -2044,6 +2078,7 @@ class LauncherActivity : Activity() {
                 if (uri != null && runCatching {
                         contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }.isSuccess) {
+                    pendingHomeBackgroundPhotoRemoved = false
                     pendingHomeBackgroundPhoto = uri
                 } else if (uri != null) toast("A fotografia não está disponível")
             }
