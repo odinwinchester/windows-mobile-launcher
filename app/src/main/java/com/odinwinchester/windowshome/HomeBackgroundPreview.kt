@@ -45,16 +45,18 @@ internal class HomeBackgroundPreviewView(
     private var mode: BackdropMode,
     private val photo: () -> Bitmap?,
     private var opacity: Int,
-    private var tileColor: Int
+    private var tileColor: Int,
+    private var backgroundColor: Int
 ) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val photoBounds = RectF()
     private val tileBounds = RectF()
 
-    fun update(mode: BackdropMode, opacity: Int, tileColor: Int) {
+    fun update(mode: BackdropMode, opacity: Int, tileColor: Int, backgroundColor: Int) {
         this.mode = mode
         this.opacity = opacity.coerceIn(0, 100)
         this.tileColor = tileColor
+        this.backgroundColor = backgroundColor
         invalidate()
     }
 
@@ -74,7 +76,7 @@ internal class HomeBackgroundPreviewView(
         val screenLeft = (width - screenWidth) / 2f
         val screenTop = (height - screenHeight) / 2f
         photoBounds.set(screenLeft, screenTop, screenLeft + screenWidth, screenTop + screenHeight)
-        canvas.drawColor(Color.rgb(18, 22, 28))
+        canvas.drawColor(backgroundColor)
         val bitmap = photo()
         if (mode == BackdropMode.FULL_SCREEN && bitmap != null) drawPhoto(canvas, bitmap)
         val columns = 6
