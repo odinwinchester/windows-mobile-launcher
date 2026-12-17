@@ -1322,14 +1322,15 @@ class LauncherActivity : Activity() {
             if (pendingHomeBackgroundPhotoRemoved) null
             else (pendingHomeBackgroundPhoto ?: boardPhotoUri)?.let { data.image(it, 900) }
         }, selectedOpacity, selectedColor,
-            if (appearance.lightTheme && selectedBackgroundColor == Color.BLACK) Color.WHITE else selectedBackgroundColor
-        ).also { homeBackgroundPreview = it }
-        val previewFrame = android.widget.FrameLayout(this)
-        previewFrame.addView(preview, android.widget.FrameLayout.LayoutParams(-1, -1))
-        val animationPreview = SharedPhotoAnimationPreviewView(this) {
-            appearance.sharedPhotos.firstOrNull()?.let(Uri::parse)?.let { data.image(it, 1200) }
-        }.apply { visibility = View.GONE }
-        page.addView(previewFrame, LinearLayout.LayoutParams(-1, dp(188)))
+            if (appearance.lightTheme && selectedBackgroundColor == Color.BLACK) Color.WHITE else selectedBackgroundColor,
+            sharedPhoto = {
+                appearance.sharedPhotos.firstOrNull()?.let(Uri::parse)?.let { data.image(it, 1200) }
+            }
+        ).also {
+            homeBackgroundPreview = it
+            it.setSharedPhotoAnimation(appearance.sharedPhotosEnabled && appearance.sharedPhotos.isNotEmpty())
+        }
+        page.addView(preview, LinearLayout.LayoutParams(-1, dp(188)))
 
         sectionTitle("Aparência da tela inicial")
         val choices = homeBackdropChoices
@@ -1392,10 +1393,12 @@ class LauncherActivity : Activity() {
         metroAction(if (appearance.sharedPhotosEnabled) "Usar modo clássico" else "Ativar Mosaico") {
             if (appearance.sharedPhotosEnabled) {
                 appearance.sharedPhotosEnabled = false
+                preview.setSharedPhotoAnimation(false)
                 render()
                 toast("Modo clássico ativado; fotos do Mosaico preservadas")
             } else if (appearance.sharedPhotos.isNotEmpty()) {
                 appearance.sharedPhotosEnabled = true
+                preview.setSharedPhotoAnimation(true)
                 render()
                 toast("Mosaico ativado")
             } else {
@@ -1410,21 +1413,13 @@ class LauncherActivity : Activity() {
             dialog.dismiss()
             pickMosaicPhotos(reopenSettings = true)
         }
-        metroAction("Pré-visualizar animação") {
-            previewFrame.removeView(preview)
-            previewFrame.addView(animationPreview, android.widget.FrameLayout.LayoutParams(-1, -1))
-        }
-        metroAction("Voltar à prévia de aparência") {
-            previewFrame.removeView(animationPreview)
-            previewFrame.addView(preview, android.widget.FrameLayout.LayoutParams(-1, -1))
-        }
+        // The shared-photo effect is rendered directly over the existing home-screen preview.
         if (appearance.sharedPhotos.isNotEmpty()) {
             metroAction("Limpar Mosaico") {
                 appearance.sharedPhotos = emptyList()
                 releaseUnusedImageAccess()
                 render()
-                previewFrame.removeView(animationPreview)
-                if (preview.parent == null) previewFrame.addView(preview, android.widget.FrameLayout.LayoutParams(-1, -1))
+                preview.setSharedPhotoAnimation(false)
                 toast("Mosaico limpo")
             }
         }
