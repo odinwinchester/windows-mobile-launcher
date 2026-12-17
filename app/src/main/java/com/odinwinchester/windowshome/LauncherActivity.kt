@@ -1417,6 +1417,7 @@ class LauncherActivity : Activity() {
         if (appearance.sharedPhotos.isNotEmpty()) {
             metroAction("Limpar Mosaico") {
                 appearance.sharedPhotos = emptyList()
+                appearance.sharedPhotosEnabled = false
                 releaseUnusedImageAccess()
                 render()
                 preview.setSharedPhotoAnimation(false)
