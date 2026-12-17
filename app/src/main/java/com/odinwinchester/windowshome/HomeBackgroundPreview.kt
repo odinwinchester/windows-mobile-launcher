@@ -54,6 +54,8 @@ internal class HomeBackgroundPreviewView(
     private val tileBounds = RectF()
     private var sharedAnimationEnabled = false
     private var animationProgress = 0f
+    private var cachedSharedBitmap: Bitmap? = null
+    private val sharedPhotoApertures = Path()
     private val spans = arrayOf(
         intArrayOf(0, 0, 2, 1), intArrayOf(2, 0, 2, 1), intArrayOf(4, 0, 2, 1),
         intArrayOf(0, 1, 1, 1), intArrayOf(1, 1, 2, 1), intArrayOf(3, 1, 3, 1),
@@ -150,8 +152,10 @@ internal class HomeBackgroundPreviewView(
 
     /** Reveals one continuous photo through the exact same tile geometry as the static preview. */
     private fun drawSharedPhotoEffect(canvas: Canvas, gap: Float, cellW: Float, cellH: Float) {
-        val bitmap = sharedPhoto()?.takeIf { it.width > 0 && it.height > 0 } ?: return
-        val apertures = Path()
+        val bitmap = cachedSharedBitmap ?: sharedPhoto()?.takeIf { it.width > 0 && it.height > 0 }
+            ?.also { cachedSharedBitmap = it } ?: return
+        val apertures = sharedPhotoApertures
+        apertures.reset()
         for ((column, row, span, rowSpan) in spans) {
             val left = photoBounds.left + column * (cellW + gap)
             val top = photoBounds.top + row * (cellH + gap)
