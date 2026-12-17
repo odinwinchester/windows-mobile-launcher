@@ -150,6 +150,11 @@ internal class AppearancePreferences(private val store: SharedPreferences) {
             store.edit().putString("shared_photo_sequence", SharedPhotoSequenceCodec.encode(value)).apply()
         }
 
+    /** Disabling the mosaic returns tiles to their classic faces without deleting saved photos. */
+    var sharedPhotosEnabled: Boolean
+        get() = store.getBoolean("shared_photos_enabled", true)
+        set(value) { store.edit().putBoolean("shared_photos_enabled", value).apply() }
+
     fun removeWallpaper() {
         store.edit().remove("board_photo").putBoolean("show_system_wallpaper", false).apply()
     }
@@ -239,15 +244,11 @@ internal class AppearanceSettings(
     private val checkUpdates: () -> Unit,
     private val backup: () -> Unit,
     private val presets: (Int) -> Unit,
-    private val openMosaic: () -> Unit,
-    private val previewMosaic: () -> Unit,
-    private val clearMosaic: () -> Unit,
-    private val hasMosaic: () -> Boolean
 ) : Dialog(activity, R.style.AppTheme) {
     private enum class Section(val title: String) {
         SETTINGS("configurações"), PERSONALIZATION("personalização"), START("início"),
         COLORS("cor de destaque"), ICONS("ícones"), LIVE_TILES("blocos dinâmicos"),
-        PHOTOS("fotos"), SYSTEM("sistema"), MAINTENANCE("cópia de segurança e atualização"),
+        SYSTEM("sistema"), MAINTENANCE("cópia de segurança e atualização"),
         ABOUT("sobre"), THEMES("temas"), APPEARANCE_THEME("tema")
     }
 
@@ -375,9 +376,7 @@ internal class AppearanceSettings(
                 action("Temas") { open(Section.THEMES) }
             }
             Section.START -> {
-                action("Cor de fundo") { onBackgroundColor() }
-                action("Imagem atrás dos blocos") { onWallpaper() }
-                category("▧", "Fotografia nos blocos", "Mosaico compartilhado e animação da imagem") { open(Section.PHOTOS) }
+                action("Plano de fundo") { onWallpaper() }
                 action("Organizar início") { dismiss(); editHome() }
                 action("Adicionar blocos") { dismiss(); addTiles() }
                 action("Fixar Configurações do Limiar") { dismiss(); pinSettings() }
@@ -395,14 +394,6 @@ internal class AppearanceSettings(
                 action("Violeta Translúcido") { presets(2); display(Section.THEMES) }
                 action("Imagem nos blocos") { presets(3); display(Section.THEMES) }
                 description("Escolha a aparência da tela inicial. A fotografia aparece através dos blocos translúcidos.")
-            }
-            Section.PHOTOS -> {
-                action("Fotos da galeria") { dismiss(); configureTile(Kind.PHOTOS) }
-                action("Mosaico") { dismiss(); openMosaic() }
-                action("Pré-visualizar animação") { dismiss(); previewMosaic() }
-                description("A fotografia é uma única imagem contínua: cada bloco deve revelar apenas sua região correspondente, sem miniaturas repetidas.")
-                if (hasMosaic()) action("Limpar Mosaico") { dismiss(); clearMosaic() }
-                description("O Mosaico revela uma fotografia contínua através dos blocos da tela inicial.")
             }
             Section.SYSTEM -> {
                 action("Usar como tela inicial") { dismiss(); requestHome() }
